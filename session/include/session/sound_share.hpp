@@ -12,11 +12,12 @@ namespace session {
 // Sends what this computer plays and hears, and plays what comes from the other.
 class SoundShare {
 public:
-  // Each of them works until what it returns is gone.
   struct Devices {
-    std::function<std::shared_ptr<void>(sound::OnSamples)> system;
-    std::function<std::shared_ptr<void>(sound::OnSamples)> microphone;
-    std::function<std::shared_ptr<void>(sound::Fill)> speaker;
+    std::function<sound::Device(sound::OnSamples)> system;
+    std::function<sound::Device(sound::OnSamples)> microphone;
+    std::function<sound::Device(sound::Fill)> speaker;
+    // For the microphone of the other computer.
+    std::function<sound::Device(sound::Fill)> voice;
   };
   [[nodiscard]] static Devices realDevices();
 

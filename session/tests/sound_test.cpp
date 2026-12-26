@@ -26,12 +26,12 @@ struct Fake {
         return held;
       };
     };
-    return {.system = record(system),
-            .microphone = record(microphone),
-            .speaker = [this](sound::Fill fill) -> std::shared_ptr<void> {
-              speakers.push_back(std::move(fill));
-              return std::make_shared<int>();
-            }};
+    const auto play = [this](sound::Fill fill) -> std::shared_ptr<void> {
+      speakers.push_back(std::move(fill));
+      return std::make_shared<int>();
+    };
+    return {
+        .system = record(system), .microphone = record(microphone), .speaker = play, .voice = play};
   }
 };
 

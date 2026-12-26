@@ -43,7 +43,8 @@ struct Pair {
             .look = [] { return std::nullopt; },
             .devices = {.system = [](const auto&) { return std::make_shared<int>(); },
                         .microphone = [](const auto&) { return std::make_shared<int>(); },
-                        .speaker = [](const auto&) { return std::make_shared<int>(); }}};
+                        .speaker = [](const auto&) { return std::make_shared<int>(); },
+                        .voice = [](const auto&) { return std::make_shared<int>(); }}};
   }
 
   Pair() {

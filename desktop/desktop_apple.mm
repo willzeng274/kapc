@@ -252,6 +252,30 @@ void onActivate(std::function<void()> activate) {
               }];
 }
 
+namespace {
+
+constexpr NSString* kDriver = @"kapc-microphone.driver";
+constexpr NSString* kDrivers = @"/Library/Audio/Plug-Ins/HAL/";
+
+} // namespace
+
+bool hasMicrophoneDevice() {
+  return [NSFileManager.defaultManager fileExistsAtPath:[kDrivers stringByAppendingString:kDriver]];
+}
+
+bool installMicrophoneDevice() {
+  NSString* const from = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:kDriver];
+  // coreaudiod only looks for drivers when it starts, and macOS starts it again.
+  NSString* const script = [NSString
+      stringWithFormat:@"do shell script \"mkdir -p \" & quoted form of \"%@\" & \" && cp -R \" & "
+                       @"quoted form of \"%@\" & \" \" & quoted form of \"%@\" & "
+                       @"\" && killall coreaudiod\" with administrator privileges",
+                       kDrivers, from, kDrivers];
+  NSDictionary* error = nil;
+  [[[NSAppleScript alloc] initWithSource:script] executeAndReturnError:&error];
+  return error == nil;
+}
+
 bool startsAtLogin() {
   return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
 }

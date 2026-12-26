@@ -1,3 +1,4 @@
+#include "later.hpp"
 #include "recording.hpp"
 
 #include <algorithm>
@@ -29,40 +30,40 @@ void Recording::onData(void* const context, SDL_AudioStream* const stream, int, 
   }
 }
 
-struct Microphone::State {
-  Recording recording;
-};
-
-Microphone::Microphone(OnSamples onSamples)
-    : state_{new State{.recording{SDL_AUDIO_DEVICE_DEFAULT_RECORDING, std::move(onSamples)}}} {}
-Microphone::~Microphone() = default;
-bool Microphone::works() const {
-  return state_->recording.works();
+Device recordMicrophone(OnSamples onSamples) {
+  return later<std::span<const float>>(std::move(onSamples), [](OnSamples use) {
+    return std::make_shared<Recording>(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, std::move(use));
+  });
 }
 
-struct Speaker::State {
+namespace {
+
+struct Speaker {
   Fill fill;
   std::vector<float> samples;
   OwnedStream stream{nullptr, &SDL_DestroyAudioStream}; // Last, because it uses the others.
 
+  explicit Speaker(Fill use) : fill{std::move(use)} {
+    stream.reset(
+        SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &kFormat, &onData, this));
+    SDL_ResumeAudioStreamDevice(stream.get());
+  }
+
   static void onData(void* const context, SDL_AudioStream* const stream, const int needed, int) {
-    auto& state = *static_cast<State*>(context);
-    state.samples.resize(static_cast<std::size_t>(std::max(needed, 0) / kSampleSize));
-    state.fill(state.samples);
-    SDL_PutAudioStreamData(stream, state.samples.data(),
-                           static_cast<int>(state.samples.size()) * kSampleSize);
+    auto& speaker = *static_cast<Speaker*>(context);
+    // Silence, if nobody fills it any more.
+    speaker.samples.assign(static_cast<std::size_t>(std::max(needed, 0) / kSampleSize), 0);
+    speaker.fill(speaker.samples);
+    SDL_PutAudioStreamData(stream, speaker.samples.data(),
+                           static_cast<int>(speaker.samples.size()) * kSampleSize);
   }
 };
 
-Speaker::Speaker(Fill fill) : state_{std::make_unique<State>()} {
-  state_->fill = std::move(fill);
-  state_->stream.reset(SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &kFormat,
-                                                 &State::onData, state_.get()));
-  SDL_ResumeAudioStreamDevice(state_->stream.get());
-}
-Speaker::~Speaker() = default;
-bool Speaker::works() const {
-  return state_->stream != nullptr;
+} // namespace
+
+Device play(Fill fill) {
+  return later<std::span<float>>(
+      std::move(fill), [](Fill use) { return std::make_shared<Speaker>(std::move(use)); });
 }
 
 } // namespace sound

@@ -43,6 +43,19 @@ endif()
 
 option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare with")
 
+# Its own identifier. It must stay the same, because macOS remembers by it what the
+# program may do.
+set(KAPC_IDENTIFIER dev.wzeng.kapc)
+
+if(APPLE)
+  # Only a real one lets macOS remember, over updates, what the program may do.
+  set(KAPC_SIGN_AS "-" CACHE STRING "A Developer ID in the keychain, or - for none")
+  set(SIGN codesign --force --sign "${KAPC_SIGN_AS}")
+  if(NOT KAPC_SIGN_AS STREQUAL "-")
+    list(APPEND SIGN --options runtime --timestamp)
+  endif()
+endif()
+
 add_subdirectory(kapb)
 add_subdirectory(net)
 add_subdirectory(video)

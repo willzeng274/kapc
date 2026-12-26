@@ -115,6 +115,12 @@ bool isAllowed(Permission) {
 }
 void ask(Permission) {}
 void onActivate(std::function<void()>) {}
+bool hasMicrophoneDevice() {
+  return false;
+}
+bool installMicrophoneDevice() {
+  return false;
+}
 
 namespace {
 

@@ -480,6 +480,12 @@ void MainPage::drawSettings(const Model& model) {
     }
     ImGui::PopID();
   }
+  quiet("Other programs on this Mac can use the microphone of the computer that uses it.");
+  if (desktop::hasMicrophoneDevice()) {
+    quiet("The microphone for that is installed.");
+  } else if (ImGui::Button("Install the microphone")) {
+    desktop::installMicrophoneDevice();
+  }
 #endif
 }
 

@@ -41,7 +41,8 @@ session::Session::Parts fakeParts() {
           .look = [] { return std::nullopt; },
           .devices = {.system = [](const auto&) { return std::make_shared<int>(); },
                       .microphone = [](const auto&) { return std::make_shared<int>(); },
-                      .speaker = [](const auto&) { return std::make_shared<int>(); }}};
+                      .speaker = [](const auto&) { return std::make_shared<int>(); },
+                      .voice = [](const auto&) { return std::make_shared<int>(); }}};
 }
 
 // A computer with a program that runs on it. Settings stay when it starts again.
