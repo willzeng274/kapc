@@ -1,0 +1,44 @@
+#pragma once
+
+#include <input/injector.hpp>
+#include <net/link.hpp>
+
+#include <cstdint>
+#include <optional>
+
+namespace session {
+
+// Uses the mouse and keyboard of another computer.
+class Controller {
+public:
+  struct Place {
+    std::uint32_t screen{};
+    // From 0 at the left and top to 1 at the right and bottom.
+    double x{};
+    double y{};
+  };
+
+  void take(net::Link& link);
+  void stop(net::Link& link);
+  // Nothing until the other computer answered.
+  [[nodiscard]] std::optional<bool> allowed() const { return allowed_; }
+
+  // Only the newest place is sent when the network is busy.
+  void move(const Place& place, net::Link& link);
+  void button(input::Button button, bool down, int clicks, net::Link& link);
+  void key(input::Key key, bool down, net::Link& link);
+  void scroll(int right, int down, bool smooth, net::Link& link);
+  void pinch(input::Phase phase, double larger, net::Link& link);
+
+  // False if the message is about something else.
+  bool on(net::ByteView message);
+  void update(net::Link& link);
+
+private:
+  void sendMove(net::Link& link);
+
+  std::optional<bool> allowed_;
+  std::optional<Place> place_; // Not sent yet.
+};
+
+} // namespace session

@@ -1,0 +1,125 @@
+#include "connected.hpp"
+
+#include <native.hpp>
+#include <session/control_host.hpp>
+#include <session/controller.hpp>
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+using input::Button;
+using input::Injector;
+
+namespace {
+
+using Log = std::vector<std::string>;
+
+// Writes down what it is told to do.
+class Paper final : public Injector::Native {
+public:
+  explicit Paper(Log& log) : log_{log} {}
+  void move(const double x, const double y, const std::set<Button>&) override {
+    log_.push_back("move " + std::to_string(std::lround(x)) + " " + std::to_string(std::lround(y)));
+  }
+  void button(const Button button, const bool down, const int clicks) override {
+    log_.push_back("button " + std::to_string(static_cast<int>(button)) +
+                   (down ? " down " : " up ") + std::to_string(clicks));
+  }
+  void scroll(const int right, const int down, const bool smooth) override {
+    log_.push_back("scroll " + std::to_string(right) + " " + std::to_string(down) +
+                   (smooth ? " smooth" : ""));
+  }
+  void key(int, const input::Key key, const bool down, bool) override {
+    log_.push_back("key " + std::to_string(key & 0xFF) + (down ? " down" : " up"));
+  }
+  void pinch(input::Phase, const double larger) override {
+    log_.push_back("pinch " + std::to_string(std::lround(larger * 100)));
+  }
+
+private:
+  Log& log_;
+};
+
+// Side b uses the mouse and keyboard of side a.
+struct Controlling {
+  Connected both;
+  Log log;
+  bool allowed{true};
+  session::ControlHost host{[this]() -> std::optional<Injector> {
+    return allowed ? std::optional{Injector{std::make_unique<Paper>(log)}} : std::nullopt;
+  }};
+  session::Controller controller;
+
+  Controlling() {
+    both.a.onMessage = [this](const net::MessageReceived& received) {
+      host.on(received.message, both.a.link());
+    };
+    both.b.onMessage = [this](const net::MessageReceived& received) {
+      controller.on(received.message);
+    };
+    both.b.update = [this](net::Time) {
+      controller.update(both.b.link());
+      return net::Time::max();
+    };
+    host.setScreens(
+        {{.id = 7, .name = "", .pixels = {}, .place = {1000, 500}},
+         {.id = 9, .name = "", .pixels = {}, .left = -800, .top = 20, .place = {800, 600}}});
+  }
+};
+
+} // namespace
+
+TEST_CASE("the mouse and keyboard work in the right order and place") {
+  Controlling test;
+  auto& link = test.both.b.link();
+  auto& controller = test.controller;
+  controller.take(link);
+  REQUIRE(test.both.runUntil([&] { return controller.allowed().has_value(); }));
+  CHECK(*controller.allowed());
+
+  controller.move({.screen = 9, .x = 0.5, .y = 0.5}, link);
+  controller.button(Button::left, true, 2, link);
+  controller.button(Button::left, false, 2, link);
+  controller.key(0x70004, true, link);
+  controller.key(0x70004, false, link);
+  controller.scroll(-3, 240, true, link);
+  controller.pinch(input::Phase::begin, 0, link);
+  controller.pinch(input::Phase::end, 0.25, link);
+  CHECK(test.both.runUntil([&] { return test.log.size() == 8; }));
+  CHECK(test.log == Log{"move -400 320", "button 1 down 2", "button 1 up 2", "key 4 down",
+                        "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25"});
+}
+
+TEST_CASE("the mouse never leaves the screen") {
+  Controlling test;
+  test.controller.take(test.both.b.link());
+  test.controller.move({.screen = 7, .x = 5, .y = -5}, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return !test.log.empty(); }));
+  CHECK(test.log == Log{"move 1000 0"});
+}
+
+TEST_CASE("only the newest place is sent when moves come faster than packets") {
+  Controlling test;
+  test.controller.take(test.both.b.link());
+  for (int step = 0; step <= 500; ++step) {
+    test.controller.move({.screen = 7, .x = step / 1000.0, .y = 0}, test.both.b.link());
+  }
+  CHECK(test.both.runUntil([&] { return !test.log.empty() && test.log.back() == "move 500 0"; }));
+  CHECK(test.log.size() < 10);
+}
+
+TEST_CASE("what is down goes up when control ends") {
+  Controlling test;
+  auto& link = test.both.b.link();
+  test.controller.take(link);
+  test.controller.key(0x700E3, true, link);
+  test.controller.stop(link);
+  test.controller.key(0x70004, true, link);
+  REQUIRE(test.both.runUntil([&] { return test.log.size() == 2; }));
+  // Something to wait for that comes after all of it.
+  test.allowed = false;
+  test.controller.take(link);
+  CHECK(test.both.runUntil([&] { return test.controller.allowed() == false; }));
+  CHECK(test.log == Log{"key 227 down", "key 227 up"});
+}

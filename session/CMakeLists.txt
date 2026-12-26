@@ -1,8 +1,8 @@
 kapb_schema_library(session_schema session.kapb)
 
-add_library(session STATIC screen_host.cpp screen_viewer.cpp)
+add_library(session STATIC control_host.cpp controller.cpp screen_host.cpp screen_viewer.cpp)
 target_include_directories(session PUBLIC include)
-target_link_libraries(session PUBLIC net video PRIVATE session_schema warnings)
+target_link_libraries(session PUBLIC input net video PRIVATE session_schema warnings)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

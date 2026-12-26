@@ -51,3 +51,61 @@ message Video = 5 {
   delay: u32               # Microseconds that a recent picture took to be shown.
   data: bytes<8000000>
 }
+
+# ---- mouse and keyboard ----
+#
+# All in the input stream, so they arrive in this order and before anything else.
+# The keys and buttons that are down go up again when the connection ends.
+
+message TakeControl = 10 {
+}
+
+message StopControl = 11 {
+}
+
+# The answer to TakeControl.
+message Controlled = 12 {
+  allowed: bool            # By the system. macOS asks the user first.
+}
+
+message Move = 13 {
+  screen: u32
+  x: u16                   # From 0 at the left to 65535 at the right.
+  y: u16                   # From 0 at the top to 65535 at the bottom.
+}
+
+enum Button : u8 {
+  left = 1
+  right = 2
+  middle = 3
+  back = 4
+  forward = 5
+}
+
+message Press = 14 {
+  button: Button
+  down: bool
+  clicks: u8               # 2 for the second press of a double click.
+}
+
+message Type = 15 {
+  key: u32                 # The page and usage of a USB keyboard.
+  down: bool               # Again while it is down to repeat it.
+}
+
+message Scroll = 16 {
+  right: i32               # In 120ths of a step of a wheel.
+  down: i32
+  smooth: bool             # From a trackpad.
+}
+
+enum Phase : u8 {
+  begin = 1
+  change = 2
+  end = 3
+}
+
+message Pinch = 17 {
+  phase: Phase
+  larger: i32              # In millionths of the size.
+}
