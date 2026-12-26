@@ -20,4 +20,6 @@ target_include_directories(
   imgui SYSTEM PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends"
                       "${imgui_SOURCE_DIR}/misc/cpp"
 )
+# For app/ui/accessibility.hpp.
+target_compile_definitions(imgui PUBLIC IMGUI_ENABLE_TEST_ENGINE)
 target_link_libraries(imgui PUBLIC SDL3::SDL3-static)

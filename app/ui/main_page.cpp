@@ -24,15 +24,33 @@ void pushId(const net::Key& key) {
   ImGui::PushID(start, start + key.size());
 }
 
-void quiet(const std::string& text) {
-  ImGui::PushStyleColor(ImGuiCol_Text, Theme::kQuiet);
+void plain(const std::string& text) {
   ImGui::TextWrapped("%s", text.c_str());
+  Accessibility::name(text);
+}
+
+void coloured(const std::string& text, const ImU32 colour) {
+  ImGui::PushStyleColor(ImGuiCol_Text, colour);
+  plain(text);
   ImGui::PopStyleColor();
+}
+
+void quiet(const std::string& text) {
+  coloured(text, Theme::kQuiet);
+}
+
+// hint is what the field is for.
+bool field(const char* const id, const char* const hint, std::string& text,
+           const ImGuiInputTextFlags flags = 0) {
+  const bool done = ImGui::InputTextWithHint(id, hint, &text, flags);
+  Accessibility::name(hint);
+  Accessibility::value(text);
+  return done;
 }
 
 void title(const std::string& text) {
   ImGui::PushFont(nullptr, Theme::kTitle);
-  ImGui::TextUnformatted(text.c_str());
+  plain(text);
   ImGui::PopFont();
 }
 
@@ -125,9 +143,7 @@ void MainPage::draw(const Model& model) {
   }
   if (!model.problem.empty()) {
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Text, Theme::kBad);
-    ImGui::TextWrapped("%s", model.problem.c_str());
-    ImGui::PopStyleColor();
+    coloured(model.problem, Theme::kBad);
   }
   ImGui::EndChild();
   ImGui::End();
@@ -145,13 +161,14 @@ void MainPage::drawList(const Model& model) {
     if (ImGui::InvisibleButton("computer", {-1, kRowHeight})) {
       select(computer.key);
     }
+    const auto status = statusOf(computer);
+    Accessibility::name(status.empty() ? computer.name : computer.name + ", " + status);
     const bool isSelected = !showsSettings_ && computer.key == selected_;
     if (isSelected || ImGui::IsItemHovered()) {
       canvas->AddRectFilled(place, end, isSelected ? Theme::kHover : Theme::kRaised,
                             ImGui::GetStyle().FrameRounding);
     }
     const float line = ImGui::GetTextLineHeight();
-    const auto status = statusOf(computer);
     const float top = place.y + (kRowHeight - (status.empty() ? 1 : 2) * line) / 2;
     canvas->AddCircleFilled({place.x + 10, top + line / 2}, kDot, colourOf(computer));
     canvas->AddText({place.x + 24, top}, Theme::kText, computer.name.c_str());
@@ -179,8 +196,8 @@ void MainPage::drawAddress() {
     ImGui::SetKeyboardFocusHere();
   }
   ImGui::SetNextItemWidth(260);
-  const bool entered = ImGui::InputTextWithHint("##address", "desk.local", &address_,
-                                                ImGuiInputTextFlags_EnterReturnsTrue);
+  const bool entered =
+      field("##address", "desk.local", address_, ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::SameLine();
   if ((mainButton("Call") || entered) && !address_.empty()) {
     node_.call(address_);
@@ -202,8 +219,7 @@ void MainPage::drawRequests(const Model& model) {
     ImGui::BeginChild("request", {0, 0},
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s %s", computer.name.c_str(),
-                asks ? "wants to use this computer" : "uses this computer");
+    plain(computer.name + (asks ? " wants to use this computer" : " uses this computer"));
     if (asks) {
       if (mainButton("Allow")) {
         node_.answer(computer.key, true);
@@ -283,7 +299,7 @@ void MainPage::drawPairing(const Computer& computer) {
     if (ImGui::IsWindowAppearing() || code_.empty()) {
       ImGui::SetKeyboardFocusHere();
     }
-    ImGui::InputText("##code", &code_, ImGuiInputTextFlags_CharsDecimal);
+    field("##code", "Code", code_, ImGuiInputTextFlags_CharsDecimal);
     ImGui::PopFont();
     constexpr std::size_t kDigits = 6;
     if (code_.size() >= kDigits) {
@@ -293,7 +309,7 @@ void MainPage::drawPairing(const Computer& computer) {
   } else {
     quiet("wants to pair with this computer. Type this code there, and approve it here.");
     ImGui::PushFont(nullptr, Theme::kCode);
-    ImGui::TextUnformatted(computer.code.c_str());
+    plain(computer.code);
     ImGui::PopFont();
     if (mainButton("Approve")) {
       node_.approve(computer.key);
@@ -337,6 +353,7 @@ void MainPage::drawFiles(const Computer& computer) {
     ImGui::PushID(static_cast<int>(file.id) * 2 + (file.sending ? 1 : 0));
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(file.name.c_str());
+    Accessibility::name(file.name);
     ImGui::SameLine();
     const bool isOpen = file.state == FileState::offered || file.state == FileState::moving;
     if (file.state == FileState::moving) {
@@ -399,6 +416,7 @@ void MainPage::drawMessages(const Computer& computer) {
     ImGui::PushTextWrapPos(start + used + 1);
     ImGui::PushStyleColor(ImGuiCol_Text, byUs ? Theme::kQuiet : Theme::kText);
     ImGui::TextUnformatted(text.c_str());
+    Accessibility::name(text);
     ImGui::PopStyleColor();
     ImGui::PopTextWrapPos();
   }
@@ -407,8 +425,7 @@ void MainPage::drawMessages(const Computer& computer) {
   }
   ImGui::EndChild();
   ImGui::SetNextItemWidth(-1);
-  if (ImGui::InputTextWithHint("##message", "Message", &message_,
-                               ImGuiInputTextFlags_EnterReturnsTrue) &&
+  if (field("##message", "Message", message_, ImGuiInputTextFlags_EnterReturnsTrue) &&
       !message_.empty()) {
     node_.act(computer.key, [text = std::exchange(message_, {})](auto& session, auto& link) {
       session.say(text, link);
@@ -421,7 +438,7 @@ void MainPage::drawSettings(const Model& model) {
   title("Settings");
   quiet("Name of this computer");
   ImGui::SetNextItemWidth(260);
-  if (ImGui::InputText("##name", &name_)) {
+  if (field("##name", "Name", name_)) {
     node_.changeSettings([name = name_](Settings& settings) { settings.name = name; });
   }
   const auto toggle = [&](const char* const text, bool Settings::* const which) {
@@ -454,6 +471,7 @@ void MainPage::drawSettings(const Model& model) {
     const bool allowed = desktop::isAllowed(permission);
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(text);
+    Accessibility::name(text + std::string{allowed ? ": allowed" : ""});
     ImGui::SameLine(kListWidth);
     if (allowed) {
       ImGui::TextDisabled("Allowed");

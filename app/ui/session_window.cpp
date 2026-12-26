@@ -220,15 +220,14 @@ void SessionWindow::drawBar() {
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
   const auto delay = std::lround(static_cast<double>(computer_.delay.count()) / 1000);
-  if (computer_.stage != Stage::connected) {
-    ImGui::Text("Looking for %s", computer_.name.c_str());
-  } else if (computer_.ours == Access::refused) {
-    ImGui::Text("%s refused", computer_.name.c_str());
-  } else if (computer_.ours != Access::allowed) {
-    ImGui::Text("Someone has to allow it on %s", computer_.name.c_str());
-  } else {
-    ImGui::Text("%s, %ld ms", computer_.name.c_str(), delay);
-  }
+  const auto status = computer_.stage != Stage::connected ? "Looking for " + computer_.name
+                      : computer_.ours == Access::refused ? computer_.name + " refused"
+                      : computer_.ours != Access::allowed
+                          ? "Someone has to allow it on " + computer_.name
+                          : computer_.name + ", " + std::to_string(delay) + " ms";
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(status.c_str());
+  Accessibility::name(status);
   const bool isOpen = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
                                              ImGuiHoveredFlags_AllowWhenBlockedByPopup |
                                              ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) ||

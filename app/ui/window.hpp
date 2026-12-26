@@ -1,9 +1,12 @@
 #pragma once
 
+#include "accessibility.hpp"
+
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 
 namespace app {
@@ -50,6 +53,7 @@ private:
   SDL_Window* window_{};
   SDL_Renderer* renderer_{};
   ImGuiContext* context_{};
+  std::unique_ptr<Accessibility> accessibility_;
   int again_{};
 };
 

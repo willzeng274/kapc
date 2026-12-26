@@ -5,9 +5,11 @@ add_library(core STATIC node.cpp settings.cpp)
 target_include_directories(core PUBLIC .)
 target_link_libraries(core PUBLIC session PRIVATE stored_schema warnings)
 
+include(Accesskit)
 include(Imgui)
 add_library(
   ui STATIC
+  ui/accessibility.cpp
   ui/application.cpp
   ui/keyboard.cpp
   ui/main_page.cpp
@@ -21,6 +23,9 @@ else()
   target_sources(ui PRIVATE ui/texture_ffmpeg.cpp)
 endif()
 target_link_libraries(ui PUBLIC core imgui PRIVATE warnings)
+if(TARGET accesskit)
+  target_link_libraries(ui PRIVATE accesskit)
+endif()
 
 # Its own identifier. It must stay the same, because macOS remembers by it what the
 # program may do.
