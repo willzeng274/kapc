@@ -44,8 +44,7 @@ Program::Program(Tell tell, QObject* const parent)
     : QObject{parent}, tell_{std::move(tell)}, preferences_{tell_}, devices_{kDevice, isSameDevice},
       users_{kDevice, isSameDevice},
       nearby_{{{"name", [](const auto& near) { return near.name; }},
-               {"inTailnet", [](const auto& near) { return !near.address.isEmpty(); }},
-               {"online", [](const auto& near) { return near.isOnline; }}},
+               {"inTailnet", [](const auto& near) { return !near.address.isEmpty(); }}},
               [](const auto& one, const auto& other) {
                 return one.key == other.key && one.address == other.address;
               }} {}
@@ -137,13 +136,10 @@ void Program::updateNearby() {
     }
   }
   for (const auto& computer : tailnet_) {
-    if (!listed.contains(computer.name.toLower()) &&
+    if (computer.isOnline && !listed.contains(computer.name.toLower()) &&
         std::ranges::none_of(computer.addresses,
                              [&](const auto& address) { return listed.contains(address); })) {
-      near.push_back({.key = {},
-                      .address = computer.addresses.first(),
-                      .name = computer.name,
-                      .isOnline = computer.isOnline});
+      near.push_back({.key = {}, .address = computer.addresses.first(), .name = computer.name});
     }
   }
   nearby_.set(near);

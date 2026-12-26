@@ -12,6 +12,7 @@ struct Injector::Native {
   virtual void scroll(int right, int down, bool smooth) = 0;
   virtual void key(int code, Key key, bool down, bool repeats) = 0;
   virtual void pinch(Phase, double) {}
+  [[nodiscard]] virtual bool isAllowed() const { return true; }
 
   static std::unique_ptr<Native> make();
 };

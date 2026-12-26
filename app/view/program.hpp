@@ -87,7 +87,6 @@ private:
     net::Key key{};  // Empty if only Tailscale knows it.
     QString address; // For Tailscale.
     QString name;
-    bool isOnline{true};
     bool operator==(const Near&) const = default;
   };
   void updateNearby();

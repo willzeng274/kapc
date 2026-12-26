@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <desktop/power.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -85,6 +87,7 @@ ScreenHost::~ScreenHost() = default;
 
 std::shared_ptr<void> ScreenHost::takeFromScreen(const Wanted& wanted,
                                                  video::Capture::OnPicture onPicture) {
+  desktop::turnScreenOn(); // There are no pictures while it is off.
   return std::make_shared<video::Capture>(wanted.screen, wanted.withPointer, wanted.perSecond,
                                           std::move(onPicture));
 }

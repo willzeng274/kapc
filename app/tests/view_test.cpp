@@ -190,7 +190,7 @@ TEST_CASE("what is said appears, and shows whether it arrived") {
   CHECK(reset.isEmpty());
 }
 
-TEST_CASE("computers nearby and in the tailnet are listed once, and not when paired") {
+TEST_CASE("computers nearby and in the tailnet are listed once, unless they are away or paired") {
   Two two;
   auto& program = two.laptop.program;
   const auto names = [&] {
@@ -203,14 +203,15 @@ TEST_CASE("computers nearby and in the tailnet are listed once, and not when pai
   program.look();
   CHECK(two.eventually([&] { return names() == QStringList{"Desk"}; }));
   program.setTailnet({{.name = "desk", .addresses = {"desk.example.ts.net"}, .isOnline = true},
+                      {.name = "tower", .addresses = {"tower.example.ts.net"}, .isOnline = true},
                       {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.9"}}});
-  CHECK(names() == QStringList{"Desk", "phone"});
+  CHECK(names() == QStringList{"Desk", "tower"});
   program.pairNearby(0);
   CHECK(two.eventually([&] { return two.desk.program.pairing() != nullptr; }));
   program.pairing()->cancelPairing();
   CHECK(two.eventually([&] { return two.desk.program.pairing() == nullptr; }));
   two.pair();
-  CHECK(two.eventually([&] { return names() == QStringList{"phone"}; }));
+  CHECK(two.eventually([&] { return names() == QStringList{"tower"}; }));
 }
 
 TEST_CASE("what Tailscale prints is understood") {

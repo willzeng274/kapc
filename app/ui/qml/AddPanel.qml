@@ -54,7 +54,6 @@ SidePanel {
             required property int index
             required property string name
             required property bool inTailnet
-            required property bool online
 
             width: ListView.view.width
             height: 48
@@ -92,7 +91,7 @@ SidePanel {
                     small: true
                     text: qsTr("Pair")
                     hint: qsTr("Pair with %1").arg(found.name)
-                    whyNot: found.online ? add.whyNot : qsTr("The device is offline")
+                    whyNot: add.whyNot
                     onTriggered: add.program.pairNearby(found.index)
                 }
             }

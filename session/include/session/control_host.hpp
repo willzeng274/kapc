@@ -36,6 +36,8 @@ public:
 
 private:
   void start(net::Link& link);
+  // Someone can allow it or take that back at any time.
+  void checkPermission(net::Link& link);
 
   // Only an answer to the current check can renew control. A late answer
   // must never let events queued during a disconnection through.
@@ -50,6 +52,7 @@ private:
   Look look_;
   std::optional<desktop::Pointer> pointer_;
   net::Time lookAt_{};
+  net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
   bool isWanted_{};
   bool isPaused_{};

@@ -141,6 +141,9 @@ void Application::lookAfterDesktop() {
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {
+  if (event->type() == QEvent::Quit) {
+    window_->setProperty("isQuitting", true);
+  }
   if (event->type() == QEvent::ApplicationActivate && !window_->isVisible()) {
     window_->show(); // A click on the icon, for example in the Dock.
   }

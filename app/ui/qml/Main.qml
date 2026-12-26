@@ -12,6 +12,8 @@ MainWindow {
     required property Program program
     property int page: Main.Devices
 
+    // By the system or with ⌘Q. Refusing would keep the whole computer from restarting.
+    property bool isQuitting: false
     readonly property bool isFullScreen: visibility === Window.FullScreen
     readonly property bool hasTitle: page !== Main.Session && !isFullScreen
 
@@ -52,7 +54,7 @@ MainWindow {
     }
 
     onClosing: close => {
-        const whyNot = program.whyNotClose();
+        const whyNot = isQuitting ? "" : program.whyNotClose();
         close.accepted = whyNot === "";
         if (whyNot)
             program.say(whyNot);

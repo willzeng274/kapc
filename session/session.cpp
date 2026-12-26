@@ -168,7 +168,12 @@ net::Time Session::update(net::Link& link, const net::Time now) {
   viewer_.update(link);
   controller_.update(link);
   sound_.update(link);
-  return std::min(host_.update(link, now), control_.update(link, now));
+  const bool wasControlled = control_.isControlled();
+  const auto next = control_.update(link, now);
+  if (control_.isControlled() != wasControlled) {
+    showControl();
+  }
+  return std::min(host_.update(link, now), next);
 }
 
 } // namespace session

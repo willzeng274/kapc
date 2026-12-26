@@ -26,6 +26,8 @@ public:
   explicit Injector(std::unique_ptr<Native> native);
   // Nothing if this program may not do it.
   [[nodiscard]] static std::optional<Injector> make();
+  // False once someone took the permission back.
+  [[nodiscard]] bool isAllowed() const;
   ~Injector();
   Injector(Injector&&) noexcept;
   Injector& operator=(Injector&&) noexcept;

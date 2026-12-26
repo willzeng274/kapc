@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import kapc.ui
 import kapc.view
 
 Item {
@@ -37,7 +38,7 @@ Item {
 
     Rectangle {
         width: Math.min(page.width - 56, 720)
-        height: Math.min(list.contentHeight, page.height - y - 20)
+        height: Math.min(list.contentHeight, page.height - y - 20 - blocked.height)
         anchors.horizontalCenter: parent.horizontalCenter
         y: 12
         visible: list.count > 0
@@ -67,6 +68,32 @@ Item {
                     device.use();
                     page.sessionAsked();
                 }
+            }
+        }
+    }
+
+    // Without this, all of them would just look offline.
+    Loader {
+        id: blocked
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 20
+        anchors.horizontalCenter: parent.horizontalCenter
+        active: page.visible && Window.visibility !== Window.Hidden
+        sourceComponent: Row {
+            Permissions {
+                id: permissions
+            }
+            visible: !permissions.reachesNetwork
+            spacing: Theme.size.gutter
+            Words {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("macOS blocks the local network for kapc")
+                color: Theme.color.busy
+            }
+            ActionButton {
+                text: qsTr("Settings")
+                hint: qsTr("Allow kapc under Local Network. If it is on already, turn it off and on again.")
+                onTriggered: permissions.openNetworkSettings()
             }
         }
     }

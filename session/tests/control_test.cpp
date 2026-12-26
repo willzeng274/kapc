@@ -18,7 +18,7 @@ using Log = std::vector<std::string>;
 // Writes down what it is told to do.
 class Paper final : public Injector::Native {
 public:
-  explicit Paper(Log& log) : log_{log} {}
+  Paper(Log& log, const bool& allowed) : log_{log}, allowed_{allowed} {}
   void move(const double x, const double y, const std::set<Button>&) override {
     log_.push_back("move " + std::to_string(std::lround(x)) + " " + std::to_string(std::lround(y)));
   }
@@ -37,8 +37,11 @@ public:
     log_.push_back("pinch " + std::to_string(std::lround(larger * 100)));
   }
 
+  [[nodiscard]] bool isAllowed() const override { return allowed_; }
+
 private:
   Log& log_;
+  const bool& allowed_;
 };
 
 // Side b uses the mouse and keyboard of side a.
@@ -47,11 +50,12 @@ struct Controlling {
   Log log;
   bool allowed{true};
   std::optional<desktop::Pointer> pointer;
-  session::ControlHost host{[this]() -> std::optional<Injector> {
-                              return allowed ? std::optional{Injector{std::make_unique<Paper>(log)}}
-                                             : std::nullopt;
-                            },
-                            [this] { return pointer; }};
+  session::ControlHost host{
+      [this]() -> std::optional<Injector> {
+        return allowed ? std::optional{Injector{std::make_unique<Paper>(log, allowed)}}
+                       : std::nullopt;
+      },
+      [this] { return pointer; }};
   session::Controller controller;
 
   Controlling() {
@@ -126,6 +130,21 @@ TEST_CASE("what is down goes up when control ends") {
   test.controller.take(link);
   CHECK(test.both.runUntil([&] { return test.controller.allowed() == false; }));
   CHECK(test.log == Log{"key 227 down", "key 227 up"});
+}
+
+TEST_CASE("control ends when the permission is taken back, and goes on when it is given again") {
+  Controlling test;
+  auto& link = test.both.b.link();
+  test.controller.take(link);
+  test.controller.key(0x700E3, true, link);
+  REQUIRE(test.both.runUntil([&] { return test.log.size() == 1; }));
+  test.allowed = false;
+  CHECK(test.both.runUntil([&] { return test.controller.allowed() == false; }));
+  CHECK(test.log == Log{"key 227 down", "key 227 up"});
+  test.allowed = true;
+  CHECK(test.both.runUntil([&] { return test.controller.allowed() == true; }));
+  test.controller.key(0x70004, true, link);
+  CHECK(test.both.runUntil([&] { return test.log.size() == 3; }));
 }
 
 TEST_CASE("the pointer looks the same on both sides") {

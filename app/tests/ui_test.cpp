@@ -241,6 +241,10 @@ TEST_CASE("the window stays open during a session, and says why") {
   CHECK(two.laptop.program->window()->isVisible());
   CHECK(waitFor(
       [&] { return atLaptop.sees("End or decline the current session before closing kapc."); }));
+  // Unless all of it should end, for example because the computer restarts.
+  QEvent quit{QEvent::Quit};
+  static_cast<QObject*>(two.laptop.program.get())->eventFilter(qGuiApp, &quit);
+  CHECK(two.laptop.program->window()->close());
 }
 
 TEST_CASE("a message can have several lines, and there is no toast for one that is seen") {
