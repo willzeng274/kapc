@@ -44,6 +44,7 @@ private:
   Keyboard keyboard_;
   bool overPicture_{};
   bool overBar_{};
+  bool staysOpen_{};
 
   std::mutex mutex_; // For the next one.
   std::optional<video::Picture> next_;

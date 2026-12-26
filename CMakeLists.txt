@@ -67,3 +67,4 @@ add_subdirectory(session)
 add_subdirectory(app)
 
 include(Format)
+include(Package)

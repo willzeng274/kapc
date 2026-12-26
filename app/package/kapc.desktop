@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=kapc
+Comment=Use one computer from another
+Exec=kapc
+Icon=kapc
+Categories=Network;RemoteAccess;

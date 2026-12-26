@@ -91,8 +91,8 @@ void SessionWindow::applyUse() {
 // While the mouse is over the picture, both work there and not here.
 void SessionWindow::updateGrab() {
   const bool hasFocus = (SDL_GetWindowFlags(window_.native()) & SDL_WINDOW_INPUT_FOCUS) != 0;
-  keyboard_.turn(use_.control && computer_.stage == Stage::connected && hasFocus && overPicture_ &&
-                 !overBar_);
+  keyboard_.turn(use_.control && computer_.mayControl == true && shown_ && hasFocus &&
+                 overPicture_ && !overBar_);
 }
 
 void SessionWindow::showPointer() {
@@ -208,7 +208,8 @@ void SessionWindow::drawPicture() {
   }
 }
 
-// A small handle at the top that opens when the mouse is over it.
+// A small handle at the top that opens when the mouse is over it, or for good when
+// it is pressed.
 void SessionWindow::drawBar() {
   const auto* const screen = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos({screen->WorkPos.x + screen->WorkSize.x / 2, screen->WorkPos.y},
@@ -225,10 +226,14 @@ void SessionWindow::drawBar() {
                       : computer_.ours != Access::allowed
                           ? "Someone has to allow it on " + computer_.name
                           : computer_.name + ", " + std::to_string(delay) + " ms";
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(status.c_str());
-  Accessibility::name(status);
-  const bool isOpen = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+  // The name after ### stays the same, so that it is the same button.
+  ImGui::PushStyleColor(ImGuiCol_Button, 0);
+  if (ImGui::Button((status + "###status").c_str())) {
+    staysOpen_ = !staysOpen_;
+  }
+  ImGui::PopStyleColor();
+  const bool isOpen = staysOpen_ ||
+                      ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
                                              ImGuiHoveredFlags_AllowWhenBlockedByPopup |
                                              ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) ||
                       ImGui::IsPopupOpen("screens");

@@ -14,7 +14,8 @@ if(WIN32)
     target_link_libraries(ffmpeg INTERFACE "${ffmpeg_build_SOURCE_DIR}/lib/lib${LIBRARY}.dll.a")
   endforeach()
   # Programs only start with the DLLs next to them.
-  file(COPY "${ffmpeg_build_SOURCE_DIR}/bin/" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+  set(FFMPEG_DLLS "${ffmpeg_build_SOURCE_DIR}/bin" CACHE INTERNAL "")
+  file(COPY "${FFMPEG_DLLS}/" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
        FILES_MATCHING PATTERN "*.dll")
 else()
   find_package(PkgConfig REQUIRED)
