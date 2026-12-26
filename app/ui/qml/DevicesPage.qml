@@ -61,7 +61,7 @@ Item {
 
                 width: ListView.view.width
                 last: index === ListView.view.count - 1
-                whyNotUse: page.program.used ? qsTr("Already in a session") : ""
+                whyNotUse: page.program.inSession ? qsTr("Already in a session") : ""
                 onTalkAsked: page.show(DevicesPage.Talk, device)
                 onSettingsAsked: page.show(DevicesPage.Settings, device)
                 onUseAsked: {

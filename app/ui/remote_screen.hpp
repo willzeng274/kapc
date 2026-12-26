@@ -23,7 +23,8 @@ class RemoteScreen : public QQuickItem {
   Q_OBJECT
   QML_ELEMENT
   Q_PROPERTY(view::Program* program READ program WRITE setProgram NOTIFY programChanged REQUIRED)
-  // Whether there is something to see yet, and how large that is.
+  // Whether there is something to see yet, and how large that screen is. Pictures of it
+  // can be smaller, and that changes all the time.
   Q_PROPERTY(bool hasPicture READ hasPicture NOTIFY pictureSizeChanged)
   Q_PROPERTY(QSize pictureSize READ pictureSize NOTIFY pictureSizeChanged)
 
@@ -34,7 +35,7 @@ public:
   [[nodiscard]] view::Program* program() const { return program_; }
   void setProgram(view::Program* program);
   [[nodiscard]] bool hasPicture() const { return shown_.has_value(); }
-  [[nodiscard]] QSize pictureSize() const;
+  [[nodiscard]] QSize pictureSize() const { return size_; }
 
   // The keyboard works on the other computer now, wherever Qt sends the keys.
   [[nodiscard]] static bool hasKeyboard() { return holder_ != nullptr; }
@@ -65,6 +66,7 @@ private:
   // Works out who the mouse and the keyboard are for, after anything changed.
   void follow();
   void setHolding(bool on);
+  void updateSize();
   void showPointer();
   void move(const QPointF& to);
   void press(QMouseEvent* event, bool down);
@@ -79,6 +81,7 @@ private:
   QPointer<view::Program> program_;
   QPointer<view::Device> device_;
   std::optional<video::Picture> shown_;
+  QSize size_;
   bool isNew_{};
   bool isOver_{};
   std::set<input::Button> buttons_;

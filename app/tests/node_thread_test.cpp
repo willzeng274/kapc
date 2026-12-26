@@ -30,7 +30,7 @@ session::Session::Parts withoutDevices() {
           [](const auto&, const auto& onPicture) {
             onPicture(
                 video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699), {320, 180}));
-            return std::make_shared<int>();
+            return std::make_shared<session::ScreenHost::Pictures>();
           },
       .makeInjector = [] { return input::Injector{std::make_unique<Nothing>()}; },
       .look = [] { return std::nullopt; },

@@ -81,8 +81,10 @@ void Program::set(const app::View& view) {
   devices_.set(devices);
   users_.set(users);
   updateNearby();
-  if (used != used_ || asking != asking_ || pairing != pairing_) {
+  const bool isUsed = !users.empty();
+  if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_) {
     used_ = used;
+    isUsed_ = isUsed;
     asking_ = asking;
     pairing_ = pairing;
     emit changed();

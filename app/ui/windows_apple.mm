@@ -7,6 +7,15 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 
+// Qt counts from the top, also when it tells screen readers where something is.
+@interface KapcTopDownView : NSView
+@end
+@implementation KapcTopDownView
+- (BOOL)isFlipped {
+  return YES;
+}
+@end
+
 namespace ui {
 namespace {
 
@@ -92,6 +101,7 @@ void FloatingWindow::setFloating(const bool on) {
     panel.backgroundColor = NSColor.clearColor;
     panel.releasedWhenClosed = NO;
     panel.acceptsMouseMovedEvents = YES;
+    panel.contentView = [[KapcTopDownView alloc] init];
     native_->panel = panel;
     native_->inside = QWindow::fromWinId(reinterpret_cast<WId>((__bridge void*)panel.contentView));
     setParent(native_->inside);
@@ -112,9 +122,10 @@ void FloatingWindow::setFloating(const bool on) {
 }
 
 void FloatingWindow::applyPlace() {
-  if (native_->panel == nil) {
-    return;
+  if (native_->panel == nil) { // Without the windows of macOS, as in tests.
+    return setPosition(origin());
   }
+  native_->panel.ignoresMouseEvents = place_ == Beside;
   setPosition(0, 0);
   auto frame = toNative({origin(), size()});
   if (wasMoved_) { // Around the same middle.
@@ -122,6 +133,15 @@ void FloatingWindow::applyPlace() {
     frame.origin = NSMakePoint(NSMidX(now) - frame.size.width / 2, NSMinY(now));
   }
   [native_->panel setFrame:frame display:YES];
+}
+
+QPoint FloatingWindow::corner() const {
+  if (native_->panel == nil) {
+    return position();
+  }
+  const auto frame = native_->panel.frame;
+  const auto height = NSScreen.screens.firstObject.frame.size.height;
+  return {static_cast<int>(NSMinX(frame)), static_cast<int>(height - NSMaxY(frame))};
 }
 
 void FloatingWindow::startMove() {

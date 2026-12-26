@@ -52,7 +52,7 @@ QString Person::everything() const {
   return result;
 }
 
-void Person::press(const QString& name) {
+QPoint Person::middleOf(const QString& name) const {
   // A panel can be sliding in from outside the window. Click when the
   // target can receive the event and its centre has stopped moving.
   QRect place;
@@ -66,7 +66,15 @@ void Person::press(const QString& name) {
   });
   REQUIRE_MESSAGE(ready, "could not click ", name.toStdString(),
                   ", visible: ", everything().toStdString());
-  QTest::mouseClick(window_, Qt::LeftButton, {}, window_->mapFromGlobal(place.center()));
+  return window_->mapFromGlobal(place.center());
+}
+
+void Person::press(const QString& name) {
+  QTest::mouseClick(window_, Qt::LeftButton, {}, middleOf(name));
+}
+
+void Person::hover(const QString& name) {
+  QTest::mouseMove(window_, middleOf(name));
 }
 
 void Person::type(const QString& field, const QString& text) {

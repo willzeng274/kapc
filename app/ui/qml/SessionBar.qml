@@ -55,4 +55,11 @@ FloatingWindow {
             }
         }
     }
+
+    readonly property var withHints: Array.from(buttons.children).filter(each => each.fullHint !== undefined)
+    Component.onCompleted: withHints.forEach(button => button.showsHint = false)
+    BarHint {
+        bar: bar
+        over: bar.floating ? bar.withHints.find(button => button.hovered && button.visible) ?? null : null
+    }
 }

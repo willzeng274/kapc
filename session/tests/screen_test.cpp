@@ -45,7 +45,7 @@ struct Watching {
                                onPicture(std::nullopt);
                              }
                              give = std::move(onPicture);
-                             const auto held = std::make_shared<int>();
+                             const auto held = std::make_shared<session::ScreenHost::Pictures>();
                              taking = held;
                              return held;
                            }};

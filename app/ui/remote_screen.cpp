@@ -84,7 +84,7 @@ void RemoteScreen::setProgram(view::Program* const program) {
       setHolding(false); // While it still knows where the keys are down.
       device_ = next;
       shown_.reset();
-      emit pictureSizeChanged();
+      updateSize();
       if (device_) {
         connect(device_, &view::Device::changed, this, &RemoteScreen::follow);
         connect(device_, &view::Device::pictureCame, this, &RemoteScreen::show);
@@ -100,19 +100,40 @@ void RemoteScreen::setProgram(view::Program* const program) {
   emit programChanged();
 }
 
-QSize RemoteScreen::pictureSize() const {
-  return shown_ ? QSize{shown_->size().width, shown_->size().height} : QSize{};
+void RemoteScreen::updateSize() {
+  QSize next;
+  if (shown_ && device_) {
+    const QSize picture{shown_->size().width, shown_->size().height};
+    const auto hasShapeOf = [&](const QSize screen) {
+      // Encoders round to even sizes.
+      constexpr int kRounding = 2;
+      const auto fits = screen.scaled(picture, Qt::KeepAspectRatio);
+      return !screen.isEmpty() && picture.width() - fits.width() <= kRounding &&
+             picture.height() - fits.height() <= kRounding;
+    };
+    const auto& computer = device_->computer();
+    const auto screen = std::ranges::find(computer.screens, computer.watched, &video::Screen::id);
+    const auto wanted = screen == computer.screens.end()
+                            ? QSize{}
+                            : QSize{screen->pixels.width, screen->pixels.height};
+    // Just after a change of the screen this is still a picture of the one before.
+    next = hasShapeOf(wanted) ? wanted : hasShapeOf(size_) ? size_ : picture;
+  }
+  if (next != size_) {
+    size_ = next;
+    emit pictureSizeChanged();
+  }
 }
 
 // ---- the picture ----
 
 void RemoteScreen::show(const video::Picture& picture) {
-  const auto before = pictureSize();
+  const bool isFirst = !shown_;
   shown_ = picture;
   isNew_ = true;
   QQuickItem::update();
-  if (pictureSize() != before) {
-    emit pictureSizeChanged();
+  updateSize();
+  if (isFirst) {
     follow();
   }
 }
@@ -155,6 +176,7 @@ bool RemoteScreen::canControl() const {
 }
 
 void RemoteScreen::follow() {
+  updateSize();
   if (!canControl()) {
     releaseButtons();
   }

@@ -15,6 +15,13 @@ Item {
     signal settingsAsked
 
     readonly property bool isUsed: device.state !== Device.Unused
+    // After someone asked for it. It also tries by itself, which is nothing to look at.
+    readonly property bool isChecking: patience.running && !device.online
+
+    Timer {
+        id: patience
+        interval: 4000
+    }
 
     implicitHeight: 54
 
@@ -51,8 +58,8 @@ Item {
         Dot {
             implicitWidth: 7
             implicitHeight: 7
-            name: row.device.online ? qsTr("Online") : qsTr("Offline")
-            color: row.device.online ? Theme.color.online : Theme.color.offline
+            name: row.device.online ? qsTr("Online") : row.isChecking ? qsTr("Checking") : qsTr("Offline")
+            color: row.device.online ? Theme.color.online : row.isChecking ? Theme.color.busy : Theme.color.offline
         }
         Rectangle {
             Layout.preferredWidth: 24
@@ -77,7 +84,7 @@ Item {
                 font.weight: Font.Medium
             }
             Words {
-                text: row.device.connection
+                text: row.isChecking ? qsTr("Checking…") : row.device.connection
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.tiny
             }
@@ -103,10 +110,13 @@ Item {
             onTriggered: row.useAsked()
         }
         IconButton {
-            visible: !row.device.online && !row.isUsed
+            visible: !row.device.online && !row.isUsed && !row.isChecking
             iconName: "refresh"
             hint: qsTr("Look for this device now")
-            onTriggered: row.device.refresh()
+            onTriggered: {
+                patience.restart();
+                row.device.refresh();
+            }
         }
         IconButton {
             iconName: "more"

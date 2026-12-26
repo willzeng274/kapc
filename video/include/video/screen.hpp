@@ -37,6 +37,8 @@ public:
   using OnPicture = std::function<void(std::optional<Picture>)>;
 
   Capture(std::uint32_t screen, bool withPointer, int mostPerSecond, OnPicture onPicture);
+  // False if this system only does that from the start.
+  bool showPointer(bool shows);
   // Waits for onPicture, which is not called afterwards.
   ~Capture();
   Capture(Capture&&) noexcept;

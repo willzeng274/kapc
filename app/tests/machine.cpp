@@ -61,8 +61,11 @@ session::Session::Parts Machine::parts() {
       .take =
           [this](const auto&, const auto&) {
             ++watching;
-            return std::shared_ptr<void>{&watching,
-                                         [](void* count) { --*static_cast<int*>(count); }};
+            return std::shared_ptr<session::ScreenHost::Pictures>{new session::ScreenHost::Pictures,
+                                                                  [this](auto* gone) {
+                                                                    --watching;
+                                                                    delete gone;
+                                                                  }};
           },
       .makeInjector = [this] { return input::Injector{std::make_unique<Hands>(*this)}; },
       .look = [] { return std::nullopt; },

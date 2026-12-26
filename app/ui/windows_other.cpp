@@ -31,7 +31,12 @@ void FloatingWindow::setFloating(const bool on) {
   emit floatingChanged();
 }
 
+QPoint FloatingWindow::corner() const {
+  return position();
+}
+
 void FloatingWindow::applyPlace() {
+  setFlag(Qt::WindowTransparentForInput, place_ == Beside);
   if (!wasMoved_) {
     setPosition(origin());
   }

@@ -101,7 +101,7 @@ struct Computer {
                   std::vector<std::uint32_t> pixels(640 * 360,
                                                     wanted.screen == 7 ? 0xFF2F5D8A : 0xFF8A5D2F);
                   onPicture(video::fromPixels(pixels, {640, 360}));
-                  return std::make_shared<int>();
+                  return std::make_shared<session::ScreenHost::Pictures>();
                 },
             .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
             .look = [] { return std::nullopt; },
@@ -117,10 +117,11 @@ struct Computer {
     waitFor([&] {
       for (auto* const window : QGuiApplication::allWindows()) {
         auto* const each = qobject_cast<ui::FloatingWindow*>(window);
-        shown =
-            each != nullptr && each->isFloating() && qmlEngine(each) == qmlEngine(program->window())
-                ? each
-                : shown;
+        shown = each != nullptr && each->isFloating() &&
+                        each->property("place").toInt() != ui::FloatingWindow::Beside &&
+                        qmlEngine(each) == qmlEngine(program->window())
+                    ? each
+                    : shown;
       }
       return shown != nullptr;
     });
@@ -245,6 +246,49 @@ TEST_CASE("the window stays open during a session, and says why") {
   QEvent quit{QEvent::Quit};
   static_cast<QObject*>(two.laptop.program.get())->eventFilter(qGuiApp, &quit);
   CHECK(two.laptop.program->window()->close());
+}
+
+TEST_CASE("a session does not move or resize anything while it goes on") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  atDesk.press("Allow");
+  auto& program = two.laptop.program->program();
+  REQUIRE(waitFor([&] {
+    return program.used() != nullptr && program.used()->state() == view::Device::State::Shown;
+  }));
+  // The one that is used cannot use the other one at the same time.
+  atDesk.press("Control screen");
+  CHECK(two.desk.program->program().used() == nullptr);
+
+  // Pictures get smaller while the network is slow.
+  auto* const window = two.laptop.program->window();
+  const auto place = window->geometry();
+  program.used()->show(
+      video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF2F5D8A), {320, 180}));
+  CHECK(window->geometry() == place);
+
+  // A hint is beside the bar, so everything in the bar can still be pressed.
+  auto atBar = two.laptop.atBar();
+  atBar.hover("Yield keyboard and pointer");
+  ui::FloatingWindow* hint = nullptr;
+  CHECK(waitFor([&] {
+    for (auto* const each : QGuiApplication::allWindows()) {
+      auto* const floating = qobject_cast<ui::FloatingWindow*>(each);
+      if (floating != nullptr && floating->isFloating() &&
+          floating->property("place").toInt() == ui::FloatingWindow::Beside) {
+        hint = floating;
+      }
+    }
+    return hint != nullptr;
+  }));
+  REQUIRE(hint != nullptr);
+  CHECK(!hint->geometry().intersects(atBar.window()->geometry()));
+  atBar.press("Yield keyboard and pointer");
+  CHECK(waitFor([&] { return !program.used()->controls(); }));
+  CHECK(window->geometry() == place);
 }
 
 TEST_CASE("a message can have several lines, and there is no toast for one that is seen") {

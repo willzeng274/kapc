@@ -38,8 +38,11 @@ struct Pair {
                   onPicture(video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699),
                                               {320, 180}));
                   ++taking;
-                  return std::shared_ptr<void>{&taking,
-                                               [](void* count) { --*static_cast<int*>(count); }};
+                  return std::shared_ptr<session::ScreenHost::Pictures>{
+                      new session::ScreenHost::Pictures, [this](auto* gone) {
+                        --taking;
+                        delete gone;
+                      }};
                 },
             .makeInjector = [] { return input::Injector{std::make_unique<Nothing>()}; },
             .look = [] { return std::nullopt; },

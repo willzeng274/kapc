@@ -69,7 +69,7 @@ struct ScreenHost::Watched {
   std::chrono::microseconds delay{};
   // When everything so far would have been sent at the limit of the viewer.
   net::Time paidUntil{};
-  std::shared_ptr<void> pictures; // Last, because it uses the others.
+  std::shared_ptr<Pictures> pictures; // Last, because it uses the others.
 
   void hurry(const bool isControlled) {
     sender.hurry(prefer == Rather::fast || (prefer == Rather::either && isControlled));
@@ -85,11 +85,16 @@ ScreenHost::ScreenHost(std::function<void()> wake, Take take)
     : wake_{std::move(wake)}, take_{std::move(take)} {}
 ScreenHost::~ScreenHost() = default;
 
-std::shared_ptr<void> ScreenHost::takeFromScreen(const Wanted& wanted,
-                                                 video::Capture::OnPicture onPicture) {
+std::shared_ptr<ScreenHost::Pictures>
+ScreenHost::takeFromScreen(const Wanted& wanted, video::Capture::OnPicture onPicture) {
   desktop::turnScreenOn(); // There are no pictures while it is off.
-  return std::make_shared<video::Capture>(wanted.screen, wanted.withPointer, wanted.perSecond,
-                                          std::move(onPicture));
+  struct FromScreen final : Pictures {
+    video::Capture capture;
+    explicit FromScreen(video::Capture taking) : capture{std::move(taking)} {}
+    bool showPointer(const bool shows) override { return capture.showPointer(shows); }
+  };
+  return std::make_shared<FromScreen>(
+      video::Capture{wanted.screen, wanted.withPointer, wanted.perSecond, std::move(onPicture)});
 }
 
 void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Link& link) {
@@ -124,7 +129,8 @@ void ScreenHost::pause(const bool on) {
 }
 
 void ScreenHost::showPointer(const bool shows) {
-  if (std::exchange(withPointer_, shows) != shows && watched_) {
+  if (std::exchange(withPointer_, shows) != shows && watched_ &&
+      !(watched_->pictures && watched_->pictures->showPointer(shows))) {
     watched_->startAgain();
   }
 }

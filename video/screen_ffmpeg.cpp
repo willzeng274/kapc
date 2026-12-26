@@ -195,6 +195,9 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
         }
       }};
 }
+bool Capture::showPointer(bool) {
+  return false;
+}
 Capture::~Capture() {
   if (state_) {
     state_->wanted = false;

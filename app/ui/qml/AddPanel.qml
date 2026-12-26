@@ -9,7 +9,8 @@ SidePanel {
 
     required property Program program
 
-    readonly property string whyNot: program.pairing ? qsTr("Another pairing is in progress") : ""
+    readonly property string whyNot: program.inSession ? qsTr("End the current session first")
+                                 : program.pairing ? qsTr("Another pairing is in progress") : ""
 
     title: qsTr("Add a device")
 
