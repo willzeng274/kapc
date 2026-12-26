@@ -1,0 +1,23 @@
+schema hello = 7
+
+enum System : u8 {
+  macos = 1
+  windows = 2
+}
+
+struct Screen {
+  width: u16
+  height: u16
+}
+
+message Hello = 2 {
+  system: System
+  ready: bool
+  key: u8[2]
+  name: string<8>
+  icon: bytes<4>
+  screens: list<Screen, 3>
+}
+
+message Bye = 3 {
+}

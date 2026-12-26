@@ -1,0 +1,33 @@
+namespace bench_flatbuffers;
+
+enum Kind : ubyte { none = 0, key = 1, button = 2, move = 3, scroll = 4 }
+
+struct Event {
+  time: ulong;
+  kind: Kind;
+  code: ushort;
+  x: int;
+  y: int;
+}
+
+table Input {
+  session: ulong;
+  events: [Event];
+}
+
+table Video {
+  session: ulong;
+  frame: ulong;
+  index: ushort;
+  count: ushort;
+  keyframe: bool;
+  data: [ubyte];
+}
+
+table Introduction {
+  version: uint;
+  device: [ubyte];
+  key: [ubyte];
+  name: string;
+  system: string;
+}

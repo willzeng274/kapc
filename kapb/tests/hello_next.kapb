@@ -1,0 +1,30 @@
+# hello.kapb some time later.
+schema hello_next = 7
+
+enum System : u8 {
+  macos = 1
+  windows = 2
+  linux = 3
+}
+
+struct Screen {
+  width: u16
+  height: u16
+}
+
+message Hello = 2 {
+  system: System
+  ready: bool
+  key: u8[2]
+  name: string<8>
+  icon: bytes<4>
+  screens: list<Screen, 3>
+  added battery: u8
+  added owner: string<16>
+}
+
+message Bye = 3 {
+}
+
+message Again = 4 {
+}
