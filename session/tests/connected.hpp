@@ -31,8 +31,18 @@ public:
 
   // False if it did not happen within some seconds.
   bool runUntil(const std::function<bool()>& happened) {
-    constexpr std::chrono::seconds kPatience{10};
-    for (const auto end = net::Clock::now() + kPatience; net::Clock::now() < end;) {
+    return runUntil(happened, std::chrono::seconds{10});
+  }
+  void runFor(const std::chrono::milliseconds time) {
+    runUntil([] { return false; }, time);
+  }
+
+  Side a{open()};
+  Side b{open()};
+
+private:
+  bool runUntil(const std::function<bool()>& happened, const std::chrono::milliseconds patience) {
+    for (const auto end = net::Clock::now() + patience; net::Clock::now() < end;) {
       if (happened()) {
         return true;
       }
@@ -42,10 +52,6 @@ public:
     return false;
   }
 
-  Side a{open()};
-  Side b{open()};
-
-private:
   static net::Endpoint open() {
     auto socket = net::Socket::open(0);
     REQUIRE(socket);

@@ -4,7 +4,14 @@
 
 | Size | Pictures a second | Delay, usual (ms) | 95% | 99% | Rate (Mbps) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1920 x 1080 | 59 | 14.9 | 22.4 | 32.7 | 31.2 |
-| 3840 x 2160 | 50 | 26.9 | 40.3 | 53.8 | 76.3 |
+| 1920 x 1080 | 60 | 17.5 | 20.3 | 23.2 | 31.2 |
+| 3840 x 2160 | 47 | 30.9 | 42.2 | 49.1 | 149.0 |
+
+From it to a Mac mini, over 5 GHz Wi-Fi:
+
+| Size | Pictures a second | Delay, usual (ms) | 95% | 99% | Rate (Mbps) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1920 x 1080 | 53 | 20.7 | 32.7 | 78.0 | 39.1 |
+| 3840 x 2160 | 41 | 36.7 | 57.7 | 87.0 | 186.3 |
 
 Encoding takes most of it. See [the numbers for that](../../video/bench/results.md).

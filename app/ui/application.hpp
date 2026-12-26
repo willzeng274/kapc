@@ -9,6 +9,7 @@
 #include <desktop/power.hpp>
 #include <desktop/virtual_screen.hpp>
 
+#include <atomic>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -35,13 +36,18 @@ private:
   void lookAfterDesktop();
   void lookAfterClipboard();
   void makeTray();
+  // Makes the loop go on. From any thread.
+  void wake() const;
 
   std::filesystem::path settingsFile_;
   Uint32 wakeEvent_{};
   Window main_;
 
-  std::mutex mutex_; // For what other threads leave here.
+  // What other threads leave here. Before the node, because it starts at once.
+  std::atomic<bool> changed_{true}; // In what the node knows.
+  std::mutex mutex_;                // For the rest.
   std::string problem_;
+  Uint64 problemUntil_{};
   std::map<net::Key, video::Picture> pictures_;
   std::map<net::Key, bool> released_;
   std::optional<clipboard::Content> copied_;

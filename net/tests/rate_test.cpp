@@ -70,11 +70,13 @@ Result measure(Network& network, const std::chrono::milliseconds time) {
     result.longWait = side.waits[side.waits.size() * 95 / 100];
   }
   if (std::getenv("KAPC_SHOW") != nullptr) {
-    std::printf("  used %3.0f%%  wait %5.1f ms  95%% %5.1f ms  rate %6.1f Mbps  lost %llu\n",
-                result.arrived * 100, static_cast<double>(result.usualWait.count()) / 1000,
-                static_cast<double>(result.longWait.count()) / 1000,
-                side.link.statistics().bytesPerSecond * 8 / 1e6,
-                static_cast<unsigned long long>(side.link.statistics().packetsLost));
+    std::printf(
+        "  used %3.0f%%  wait %5.1f ms  95%% %5.1f ms  rate %6.1f Mbps  lost %llu of %llu\n",
+        result.arrived * 100, static_cast<double>(result.usualWait.count()) / 1000,
+        static_cast<double>(result.longWait.count()) / 1000,
+        side.link.statistics().bytesPerSecond * 8 / 1e6,
+        static_cast<unsigned long long>(side.link.statistics().packetsLost),
+        static_cast<unsigned long long>(side.link.statistics().packetsSent));
   }
   return result;
 }
@@ -127,6 +129,24 @@ TEST_CASE("Wi-Fi that freezes is not mistaken for a full network") {
                               static_cast<double>(options.freezeEvery.count());
     CHECK(result.arrived / open > 0.5);
     CHECK(result.usualWait < 50ms);
+  }
+}
+
+TEST_CASE("few packets are lost when queues are too short to notice them") {
+  // macOS drops what waits for long to go out over Wi-Fi.
+  for (const double megabits : {20.0, 200.0}) {
+    CAPTURE(megabits);
+    Network network{
+        {.delay = 3ms, .jitter = 5ms, .bytesPerSecond = perSecond(megabits), .longestQueue = 12ms}};
+    Video video{network};
+    measure(network, 3s);
+    const auto before = network.a().link.statistics();
+    const auto result = measure(network, megabits > 100 ? 5s : 20s);
+    const auto after = network.a().link.statistics();
+    const auto lost = static_cast<double>(after.packetsLost - before.packetsLost) /
+                      static_cast<double>(after.packetsSent - before.packetsSent);
+    CHECK(lost < 0.05);
+    CHECK(result.arrived > 0.5);
   }
 }
 

@@ -50,7 +50,9 @@ void interleave(const CMSampleBufferRef sample, std::vector<float>& out) {
 
 } // namespace
 
-struct SystemSound::State {
+namespace {
+
+struct State {
   std::mutex mutex;
   OnSamples onSamples; // Empty once it is no longer wanted.
   std::vector<float> samples;
@@ -66,9 +68,11 @@ struct SystemSound::State {
   }
 };
 
-SystemSound::SystemSound(OnSamples onSamples) : state_{std::make_shared<State>()} {
-  state_->onSamples = std::move(onSamples);
-  const auto state = state_;
+} // namespace
+
+Device recordSystem(OnSamples onSamples) {
+  const auto state = std::make_shared<State>();
+  state->onSamples = std::move(onSamples);
   const auto start = ^(SCShareableContent* content, NSError*) {
     SCDisplay* const display = content.displays.firstObject;
     const std::lock_guard lock{state->mutex};
@@ -101,15 +105,14 @@ SystemSound::SystemSound(OnSamples onSamples) : state_{std::make_shared<State>()
   [SCShareableContent getShareableContentExcludingDesktopWindows:NO
                                              onScreenWindowsOnly:NO
                                                completionHandler:start];
-}
-
-SystemSound::~SystemSound() {
-  const std::lock_guard lock{state_->mutex};
-  state_->onSamples = nullptr;
-  [state_->stream stopCaptureWithCompletionHandler:nil];
-  // The output and the state hold on to each other.
-  state_->stream = nil;
-  state_->output = nil;
+  return Device{state.get(), [state](void*) {
+                  const std::lock_guard lock{state->mutex};
+                  state->onSamples = nullptr;
+                  [state->stream stopCaptureWithCompletionHandler:nil];
+                  // The output and the state hold on to each other.
+                  state->stream = nil;
+                  state->output = nil;
+                }};
 }
 
 } // namespace sound

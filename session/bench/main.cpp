@@ -70,7 +70,7 @@ void watch() {
     const auto event = endpoint.run(Clock::now() + 1h);
     if (const auto* connected = event ? std::get_if<net::Connected>(&*event) : nullptr) {
       id = connected->id;
-      viewer.watch(0, *endpoint.link(id));
+      viewer.watch(0, 0, *endpoint.link(id));
     }
     auto* const link = endpoint.link(id);
     if (link == nullptr) {

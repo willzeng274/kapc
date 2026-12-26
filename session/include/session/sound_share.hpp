@@ -12,11 +12,12 @@ namespace session {
 // Sends what this computer plays and hears, and plays what comes from the other.
 class SoundShare {
 public:
-  // Each of them works until what it returns is gone.
   struct Devices {
-    std::function<std::shared_ptr<void>(sound::OnSamples)> system;
-    std::function<std::shared_ptr<void>(sound::OnSamples)> microphone;
-    std::function<std::shared_ptr<void>(sound::Fill)> speaker;
+    std::function<sound::Device(sound::OnSamples)> system;
+    std::function<sound::Device(sound::OnSamples)> microphone;
+    std::function<sound::Device(sound::Fill)> speaker;
+    // For the microphone of the other computer.
+    std::function<sound::Device(sound::Fill)> voice;
   };
   [[nodiscard]] static Devices realDevices();
 
@@ -26,14 +27,14 @@ public:
 
   // What the other computer plays.
   void listen(bool on, net::Link& link);
-  // Stops sending what this one plays.
-  void stopSystem();
+  // Stops everything that only a computer may do that uses this one.
+  void stopForThem();
   // Sends the microphone of this one.
   void speak(bool on);
 
   // False if the message is about something else.
   bool on(net::ByteView message);
-  void onDatagram(net::ByteView data);
+  void onDatagram(net::ByteView data, bool mayUseUs);
   void update(net::Link& link);
 
 private:

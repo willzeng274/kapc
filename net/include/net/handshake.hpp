@@ -34,9 +34,6 @@ public:
   [[nodiscard]] std::optional<Bytes> read(ByteView message);
 
   [[nodiscard]] bool isFinished() const { return step_ == kSteps; }
-  [[nodiscard]] bool isOurTurn() const {
-    return !isFinished() && (step_ % 2 == 0) == (role_ == Role::caller);
-  }
 
   // Once finished.
   struct Ciphers {

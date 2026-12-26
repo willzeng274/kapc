@@ -19,8 +19,6 @@ public:
   Recording(const Recording&) = delete;
   Recording& operator=(const Recording&) = delete;
 
-  [[nodiscard]] bool works() const { return stream_ != nullptr; }
-
 private:
   static void onData(void* context, SDL_AudioStream* stream, int more, int total);
 

@@ -35,6 +35,11 @@ constexpr std::size_t kSmallestPiece = 32;
 constexpr auto kClockPrecision = 1ms;
 constexpr auto kFirstRoundTrip = 333ms;
 
+// How long to wait longer after a packet was called lost too early, and for how
+// long to look out for such packets.
+constexpr auto kPatienceLasts = 10s;
+constexpr auto kForgetLost = 1s;
+
 // Reports are held back a little so that one covers several packets. At 5 ms a
 // repeat is hardly later, and a full-speed video needs 200 of them a second.
 constexpr auto kReportDelay = 5ms;
@@ -50,10 +55,6 @@ constexpr std::size_t kReportsPerPing = 8;
 constexpr auto kQuiet = 5s;
 constexpr auto kSilentTooLong = 15s;
 
-// Video goes out faster than the rate, so that the end of a frame is not late. It
-// has pauses to make up for it, and a large transfer does not. Google Congestion
-// Control uses the same factor.
-constexpr double kVideoFaster = 2.5;
 // Timers are not exact, so packets may be this much too early.
 constexpr auto kBurst = 2ms;
 
@@ -192,7 +193,7 @@ struct Link::State {
       maySend = std::max(maySend, now - kBurst) +
                 std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{
                     static_cast<double>(sealed.size()) /
-                    (rate.bytesPerSecond() * (hasVideo ? kVideoFaster : 1))});
+                    (rate.bytesPerSecond() * (hasVideo ? rate.burst() : 1))});
       onTheWay += sealed.size();
       rate.sent(sealed.size(), now);
       lastAsked = now;
@@ -219,7 +220,18 @@ struct Link::State {
   // Nearly every packet that arrives is reported within this time.
   [[nodiscard]] Microseconds longestTrip() const {
     const auto smooth = roundTrip.value_or(kFirstRoundTrip);
-    return smooth + std::max<Microseconds>(4 * variation.value_or(smooth / 2), kClockPrecision);
+    return smooth + std::max<Microseconds>(4 * variation.value_or(smooth / 2), kClockPrecision) +
+           patience;
+  }
+
+  // One that was called lost arrived after all. Wait for longer from now on, but
+  // not for more than another round trip. RACK does the same for TCP (RFC 8985).
+  void wasOnlyLate(const Microseconds trip, const Time now) {
+    --statistics.packetsLost;
+    rate.notLost();
+    patience = std::min(patience + std::max(trip - longestTrip(), Microseconds{0}),
+                        roundTrip.value_or(kFirstRoundTrip));
+    patienceUntil = now + kPatienceLasts;
   }
 
   // When the oldest packet has been missing for so long that we ask about it.
@@ -262,6 +274,12 @@ struct Link::State {
 
   void findLost(const Time now) {
     lostAt.reset();
+    if (now >= patienceUntil) {
+      patience = {};
+    }
+    while (!calledLost.empty() && now - calledLost.begin()->second > kForgetLost) {
+      calledLost.erase(calledLost.begin());
+    }
     for (auto at = sent.begin(); at != sent.end() && at->first < largestArrived;) {
       const auto deadline = at->second.sent + longestTrip() + kReportDelay;
       if (now < deadline) {
@@ -272,6 +290,7 @@ struct Link::State {
       if (at->second.needsReport) {
         ++statistics.packetsLost;
         rate.lost();
+        calledLost.emplace(at->first, at->second.sent);
       }
       settle(at->second, false);
       at = sent.erase(at);
@@ -297,6 +316,13 @@ struct Link::State {
       const auto ago = report.arrivals[index].ago;
       const auto number = report.first + index;
       const auto found = ago == kNotArrived ? sent.end() : sent.find(number);
+      if (ago != kNotArrived && ago != kArrivedLongAgo) {
+        if (const auto late = calledLost.find(number); late != calledLost.end()) {
+          wasOnlyLate(
+              std::chrono::duration_cast<Microseconds>(now - late->second - ArrivalStep{ago}), now);
+          calledLost.erase(late);
+        }
+      }
       if (found == sent.end()) {
         continue;
       }
@@ -415,6 +441,9 @@ struct Link::State {
   std::map<Number, SentPacket> sent;
   Number largestArrived{};
   std::optional<Time> lostAt;
+  std::map<Number, Time> calledLost; // And when they were sent.
+  Microseconds patience{};
+  Time patienceUntil{};
   Time lastReceived;
   Time lastSent;
   Time lastAsked{};

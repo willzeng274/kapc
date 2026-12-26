@@ -66,7 +66,8 @@ void setStyle() {
 Window::Window(const std::string& title, const int width, const int height,
                const SDL_WindowFlags flags) {
   window_ = SDL_CreateWindow(title.c_str(), width, height,
-                             flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
+                             flags | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                 SDL_WINDOW_RESIZABLE);
   renderer_ = window_ == nullptr ? nullptr : SDL_CreateRenderer(window_, nullptr);
   if (renderer_ == nullptr) {
     SDL_DestroyWindow(window_);
@@ -92,9 +93,14 @@ Window::Window(const std::string& title, const int width, const int height,
   ImGui_ImplSDL3_InitForSDLRenderer(window_, renderer_);
   ImGui_ImplSDLRenderer3_Init(renderer_);
   ImGui::SetCurrentContext(before);
+  accessibility_ = std::make_unique<Accessibility>(window_, context_);
+  if ((flags & SDL_WINDOW_HIDDEN) == 0) {
+    SDL_ShowWindow(window_);
+  }
 }
 
 Window::~Window() {
+  accessibility_.reset();
   auto* const before = ImGui::GetCurrentContext();
   ImGui::SetCurrentContext(context_);
   ImGui_ImplSDLRenderer3_Shutdown();
@@ -123,9 +129,11 @@ void Window::draw(const std::function<void()>& under, const std::function<void()
   again_ = again_ > 0 ? again_ - 1 : 0;
   ImGui_ImplSDLRenderer3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  accessibility_->begin();
   ImGui::NewFrame();
   content();
   ImGui::Render();
+  accessibility_->end();
   const auto scale = ImGui::GetIO().DisplayFramebufferScale;
   SDL_SetRenderScale(renderer_, 1, 1);
   SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);

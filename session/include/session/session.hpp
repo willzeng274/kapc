@@ -33,6 +33,7 @@ public:
     ControlHost::Make makeInjector = input::Injector::make;
     ControlHost::Look look = desktop::currentPointer;
     SoundShare::Devices devices = SoundShare::realDevices();
+    std::vector<Said> said{}; // In a connection before this one.
   };
   explicit Session(const Parts& parts);
 
@@ -58,6 +59,10 @@ public:
   [[nodiscard]] const std::vector<Said>& said() const { return said_; }
   FileShare& files() { return files_; }
   SoundShare& sound() { return sound_; }
+  // One of them uses the other. Only then they have one clipboard.
+  [[nodiscard]] bool isSharing() const {
+    return ours_ == Access::allowed || theirs_ == Access::allowed;
+  }
   // What was copied there, once.
   [[nodiscard]] std::optional<clipboard::Content> copied() { return clipboard_.take(); }
 

@@ -21,4 +21,10 @@ bool setStartsAtLogin(bool starts);
 // Dock. Only on macOS, where that is how to get a closed window back.
 void onActivate(std::function<void()> activate);
 
+// A device for other programs on macOS, that sounds like the microphone of the
+// computer that uses this one.
+[[nodiscard]] bool hasMicrophoneDevice();
+// macOS asks for the password. False if it did not work.
+bool installMicrophoneDevice();
+
 } // namespace desktop

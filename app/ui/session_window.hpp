@@ -26,6 +26,8 @@ public:
   void release();
   void handle(const SDL_Event& event);
   void draw();
+  // There is a new picture, or something moves.
+  [[nodiscard]] bool needsDrawing();
 
 private:
   void drawBar();
@@ -44,6 +46,8 @@ private:
   Keyboard keyboard_;
   bool overPicture_{};
   bool overBar_{};
+  bool staysOpen_{};
+  Uint64 seenAt_{};
 
   std::mutex mutex_; // For the next one.
   std::optional<video::Picture> next_;

@@ -1,3 +1,4 @@
+#include "later.hpp"
 #include "recording.hpp"
 
 #include <string_view>
@@ -25,13 +26,15 @@ SDL_AudioDeviceID findSpeaker() {
 
 } // namespace
 
-struct SystemSound::State {
-  Recording recording;
-};
-
 // It cannot leave out what this program plays itself, as macOS does.
-SystemSound::SystemSound(OnSamples onSamples)
-    : state_{new State{.recording{findSpeaker(), std::move(onSamples)}}} {}
-SystemSound::~SystemSound() = default;
+Device recordSystem(OnSamples onSamples) {
+  return later<std::span<const float>>(std::move(onSamples), [](OnSamples use) {
+    return std::make_shared<Recording>(findSpeaker(), std::move(use));
+  });
+}
+
+Device playAsMicrophone(Fill fill) {
+  return play(std::move(fill));
+}
 
 } // namespace sound

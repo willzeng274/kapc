@@ -26,12 +26,16 @@ public:
   void sent(std::size_t size, Time now);
   void arrived(std::size_t size, Time sent, TheirTime arrived, Time now);
   void lost();
+  // One of those only took long.
+  void notLost();
   // There was something to send, but too much is on its way already.
   void heldBack(Time now) { heldBackAt_ = now; }
   // Call after a group of the above.
   void update(std::chrono::microseconds roundTrip, Time now);
 
   [[nodiscard]] double bytesPerSecond() const { return rate_; }
+  // How much faster than that a video frame may go out.
+  [[nodiscard]] double burst() const { return burst_; }
   // How long packets are waiting in a queue at the moment.
   [[nodiscard]] std::chrono::microseconds waiting() const { return waiting_; }
   // The most that may be on its way.
@@ -57,6 +61,8 @@ private:
   void slowTo(double rate, Time now);
 
   double rate_;
+  double burst_;
+  double usualLoss_{};
   double limit_{}; // What arrived the last time it was too much. 0 if never.
   Time changedAt_;
   Time heldBackAt_{};
@@ -68,6 +74,7 @@ private:
   std::deque<Sent> sent_;
   std::size_t arrivedCount_{};
   std::size_t lostCount_{};
+  Time lossesSince_{};
 
   // The shortest trip, over this and the previous period.
   std::chrono::microseconds shortest_{std::chrono::microseconds::max()};

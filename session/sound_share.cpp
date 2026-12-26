@@ -18,7 +18,7 @@ struct SoundShare::Outgoing {
   sound::Encoder encoder; // Only used by the thread of the device.
   std::mutex mutex;
   std::deque<sound::Packet> packets;
-  std::shared_ptr<void> device; // Last, because it uses the others.
+  sound::Device device; // Last, because it uses the others.
 
   template <typename Open> Outgoing(const Open& open, const std::function<void()>& wake) {
     device = open([this, wake](const std::span<const float> samples) {
@@ -51,24 +51,18 @@ struct SoundShare::Outgoing {
 
 struct SoundShare::Incoming {
   sound::Player player;
-  std::shared_ptr<void> device; // Last, because it uses the other.
+  sound::Device device; // Last, because it uses the other.
 
-  explicit Incoming(const Devices& devices) {
-    device = devices.speaker([this](const std::span<float> samples) { player.play(samples); });
+  template <typename Open> explicit Incoming(const Open& open) {
+    device = open([this](const std::span<float> samples) { player.play(samples); });
   }
 };
 
 SoundShare::Devices SoundShare::realDevices() {
-  return {.system =
-              [](sound::OnSamples onSamples) {
-                return std::make_shared<sound::SystemSound>(std::move(onSamples));
-              },
-          .microphone =
-              [](sound::OnSamples onSamples) {
-                return std::make_shared<sound::Microphone>(std::move(onSamples));
-              },
-          .speaker =
-              [](sound::Fill fill) { return std::make_shared<sound::Speaker>(std::move(fill)); }};
+  return {.system = sound::recordSystem,
+          .microphone = sound::recordMicrophone,
+          .speaker = sound::play,
+          .voice = sound::playAsMicrophone};
 }
 
 SoundShare::SoundShare(std::function<void()> wake, Devices devices)
@@ -83,8 +77,9 @@ void SoundShare::listen(const bool on, net::Link& link) {
   send(WantSound{.on = on}, net::Stream::control, link);
 }
 
-void SoundShare::stopSystem() {
+void SoundShare::stopForThem() {
   system_.reset();
+  fromMicrophone_.reset();
 }
 
 void SoundShare::speak(const bool on) {
@@ -102,14 +97,15 @@ bool SoundShare::on(const net::ByteView message) {
   return true;
 }
 
-void SoundShare::onDatagram(const net::ByteView data) {
+void SoundShare::onDatagram(const net::ByteView data, const bool mayUseUs) {
   const auto message = kapb::decode<Sound>(data);
-  if (!message || (message->source == Source::system && !listens_)) {
+  if (!message || !(message->source == Source::system ? listens_ : mayUseUs)) {
     return;
   }
   auto& incoming = message->source == Source::system ? fromSystem_ : fromMicrophone_;
   if (!incoming) {
-    incoming = std::make_unique<Incoming>(devices_);
+    incoming = std::make_unique<Incoming>(message->source == Source::system ? devices_.speaker
+                                                                            : devices_.voice);
   }
   incoming->player.give({.number = message->number,
                          .sound = {message->sound.begin(), message->sound.end()},

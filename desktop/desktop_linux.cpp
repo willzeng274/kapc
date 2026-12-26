@@ -1,3 +1,5 @@
+#include "solid.hpp"
+
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
@@ -7,7 +9,6 @@
 #include <X11/extensions/dpms.h>
 #include <X11/extensions/scrnsaver.h>
 
-#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -58,15 +59,8 @@ std::optional<Pointer> currentPointer() {
                   .pixels = {}};
   const auto count = static_cast<std::size_t>(image->width) * image->height;
   for (std::size_t at = 0; at < count; ++at) {
-    // Each is in a long, with colours multiplied by how solid they are.
-    const auto pixel = static_cast<std::uint32_t>(image->pixels[at]);
-    const auto alpha = pixel >> 24;
-    std::uint32_t colours = 0;
-    for (const unsigned shift : {0U, 8U, 16U}) {
-      const auto colour = pixel >> shift & 0xFF;
-      colours |= (alpha == 0 ? 0 : std::min(colour * 255 / alpha, 255U)) << shift;
-    }
-    pointer.pixels.push_back(alpha << 24 | colours);
+    const auto pixel = static_cast<std::uint32_t>(image->pixels[at]); // Each is in a long.
+    pointer.pixels.push_back(withColours(pixel, pixel >> 24));
   }
   return pointer;
 }
@@ -95,6 +89,12 @@ bool isAllowed(Permission) {
 }
 void ask(Permission) {}
 void onActivate(std::function<void()>) {}
+bool hasMicrophoneDevice() {
+  return false;
+}
+bool installMicrophoneDevice() {
+  return false;
+}
 
 namespace {
 

@@ -14,6 +14,7 @@ using session::Access;
 // Most of a laptop screen, and it can be made larger.
 constexpr int kWidth = 1280;
 constexpr int kHeight = 800;
+constexpr Uint64 kWatchUnseen = 3000; // Milliseconds
 
 std::optional<input::Button> toButton(const Uint8 button) {
   switch (button) {
@@ -73,6 +74,18 @@ void SessionWindow::show(video::Picture picture) {
 
 void SessionWindow::update(const Computer& computer) {
   computer_ = computer;
+  // Covered windows are not worth any energy. Not at once, or switching between
+  // windows would flicker.
+  const auto flags = SDL_GetWindowFlags(window_.native());
+  const bool isSeen =
+      (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) == 0;
+  if (isSeen) {
+    seenAt_ = SDL_GetTicks();
+  }
+  if (const bool watch = isSeen || SDL_GetTicks() - seenAt_ < kWatchUnseen; watch != use_.watch) {
+    use_.watch = watch;
+    applyUse();
+  }
   updateGrab();
   showPointer();
 }
@@ -91,8 +104,8 @@ void SessionWindow::applyUse() {
 // While the mouse is over the picture, both work there and not here.
 void SessionWindow::updateGrab() {
   const bool hasFocus = (SDL_GetWindowFlags(window_.native()) & SDL_WINDOW_INPUT_FOCUS) != 0;
-  keyboard_.turn(use_.control && computer_.stage == Stage::connected && hasFocus && overPicture_ &&
-                 !overBar_);
+  keyboard_.turn(use_.control && computer_.mayControl == true && shown_ && hasFocus &&
+                 overPicture_ && !overBar_);
 }
 
 void SessionWindow::showPointer() {
@@ -186,6 +199,11 @@ void SessionWindow::handle(const SDL_Event& event) {
   }
 }
 
+bool SessionWindow::needsDrawing() {
+  const std::lock_guard lock{mutex_};
+  return next_ || window_.isRestless();
+}
+
 void SessionWindow::draw() {
   {
     const std::lock_guard lock{mutex_};
@@ -208,7 +226,8 @@ void SessionWindow::drawPicture() {
   }
 }
 
-// A small handle at the top that opens when the mouse is over it.
+// A small handle at the top that opens when the mouse is over it, or for good when
+// it is pressed.
 void SessionWindow::drawBar() {
   const auto* const screen = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos({screen->WorkPos.x + screen->WorkSize.x / 2, screen->WorkPos.y},
@@ -220,16 +239,19 @@ void SessionWindow::drawBar() {
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
   const auto delay = std::lround(static_cast<double>(computer_.delay.count()) / 1000);
-  if (computer_.stage != Stage::connected) {
-    ImGui::Text("Looking for %s", computer_.name.c_str());
-  } else if (computer_.ours == Access::refused) {
-    ImGui::Text("%s refused", computer_.name.c_str());
-  } else if (computer_.ours != Access::allowed) {
-    ImGui::Text("Someone has to allow it on %s", computer_.name.c_str());
-  } else {
-    ImGui::Text("%s, %ld ms", computer_.name.c_str(), delay);
+  const auto status = computer_.stage != Stage::connected ? "Looking for " + computer_.name
+                      : computer_.ours == Access::refused ? computer_.name + " refused"
+                      : computer_.ours != Access::allowed
+                          ? "Someone has to allow it on " + computer_.name
+                          : computer_.name + ", " + std::to_string(delay) + " ms";
+  // The name after ### stays the same, so that it is the same button.
+  ImGui::PushStyleColor(ImGuiCol_Button, 0);
+  if (ImGui::Button((status + "###status").c_str())) {
+    staysOpen_ = !staysOpen_;
   }
-  const bool isOpen = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
+  ImGui::PopStyleColor();
+  const bool isOpen = staysOpen_ ||
+                      ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows |
                                              ImGuiHoveredFlags_AllowWhenBlockedByPopup |
                                              ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) ||
                       ImGui::IsPopupOpen("screens");

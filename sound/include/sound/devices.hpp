@@ -10,41 +10,19 @@ namespace sound {
 using OnSamples = std::function<void(std::span<const float>)>;
 using Fill = std::function<void(std::span<float>)>;
 
+// Works until the last copy is gone. After that nothing is called any more. It does
+// not start at once, because macOS may have to ask the user first, and never if
+// there is no such device or the user says no.
+using Device = std::shared_ptr<void>;
+
 // These need SDL, started with SDL_INIT_AUDIO and SDL_HINT_AUDIO_INCLUDE_MONITORS.
 
 // What this computer plays, without what this program plays itself on macOS.
-class SystemSound {
-public:
-  explicit SystemSound(OnSamples onSamples);
-  // Waits for onSamples, which is not called afterwards.
-  ~SystemSound();
-
-private:
-  struct State;
-  std::shared_ptr<State> state_;
-};
-
-class Microphone {
-public:
-  explicit Microphone(OnSamples onSamples);
-  ~Microphone();
-  // False if there is none, or this program may not use it.
-  [[nodiscard]] bool works() const;
-
-private:
-  struct State;
-  std::unique_ptr<State> state_;
-};
-
-class Speaker {
-public:
-  explicit Speaker(Fill fill);
-  ~Speaker();
-  [[nodiscard]] bool works() const;
-
-private:
-  struct State;
-  std::unique_ptr<State> state_;
-};
+[[nodiscard]] Device recordSystem(OnSamples onSamples);
+[[nodiscard]] Device recordMicrophone(OnSamples onSamples);
+[[nodiscard]] Device play(Fill fill);
+// Other programs can record this like a microphone, if sound/driver is installed on
+// macOS. Otherwise it is the same as play.
+[[nodiscard]] Device playAsMicrophone(Fill fill);
 
 } // namespace sound

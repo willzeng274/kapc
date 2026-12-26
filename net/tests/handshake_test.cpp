@@ -78,8 +78,6 @@ TEST_CASE("the handshake matches the published example") {
   Handshake* writer = &pair.caller;
   Handshake* reader = &pair.answerer;
   for (std::size_t at = 0; at < kHandshakeMessages; ++at) {
-    CHECK(writer->isOurTurn());
-    CHECK(!reader->isOurTurn());
     const auto message = writer->write(fromHex(kMessages[at].payload));
     CHECK(message == fromHex(kMessages[at].sealed));
     CHECK(reader->read(message) == fromHex(kMessages[at].payload));

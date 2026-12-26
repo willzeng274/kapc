@@ -26,12 +26,12 @@ struct Fake {
         return held;
       };
     };
-    return {.system = record(system),
-            .microphone = record(microphone),
-            .speaker = [this](sound::Fill fill) -> std::shared_ptr<void> {
-              speakers.push_back(std::move(fill));
-              return std::make_shared<int>();
-            }};
+    const auto play = [this](sound::Fill fill) -> std::shared_ptr<void> {
+      speakers.push_back(std::move(fill));
+      return std::make_shared<int>();
+    };
+    return {
+        .system = record(system), .microphone = record(microphone), .speaker = play, .voice = play};
   }
 };
 
@@ -48,7 +48,7 @@ struct Sounding {
   }
   static void connect(Connected::Side& side, SoundShare& share) {
     side.onMessage = [&](const net::MessageReceived& received) { share.on(received.message); };
-    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data); };
+    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data, true); };
     side.update = [&](net::Time) {
       share.update(side.link());
       return net::Time::max();

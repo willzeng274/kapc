@@ -34,6 +34,7 @@ message Screens = 1 {
 message Watch = 2 {
   number: u32              # One more each time. Video that was asked for says it back.
   screen: u32
+  most: u32                # Bytes in a second. 0 for as fast as the network allows.
 }
 
 message StopWatching = 3 {

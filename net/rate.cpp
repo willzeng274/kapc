@@ -33,11 +33,19 @@ constexpr auto kSudden = 40ms;
 // held back then says nothing about how fast it is.
 constexpr auto kPause = 40ms;
 
-// Google Congestion Control uses the same 0.85, and ignores losses up to 2% to
-// 10%, because Wi-Fi loses packets without being full.
+// Google Congestion Control uses the same 0.85.
 constexpr double kAfterQueue = 0.85;
+constexpr double kAfterSomeLost = 0.9;
+// Wi-Fi loses packets without being full. So only losses count that are this much
+// more than twice the usual ones. With many, only what arrived was not too much.
+constexpr double kSomeLost = 0.02;
 constexpr double kManyLost = 0.1;
-// With fewer, a few unlucky losses in a row look like many.
+// The usual losses are an average over about twenty measurements. When they are
+// more than this, it is not only the Wi-Fi.
+constexpr double kNewShare = 0.05;
+constexpr double kMostUsual = 0.05;
+// With fewer, a few unlucky losses in a row look like many. And not in less time
+// than kWindow, because that can be one burst of a fast connection.
 constexpr std::size_t kEnoughToCountLosses = 250;
 
 // Steps up, at most once per kStep. Fast until the limit is known, careful near
@@ -46,6 +54,7 @@ constexpr auto kStep = 50ms;
 constexpr double kStepUnknown = 1.25;
 constexpr double kStepBelow = 1.1;
 constexpr double kStepNear = 1.01;
+constexpr double kStepAbove = 1.04;
 constexpr double kNearFrom = 0.9;
 constexpr double kNearTo = 1.1;
 // Only grow while most of the rate is used. Otherwise nothing was tested.
@@ -54,12 +63,21 @@ constexpr double kUsed = 0.7;
 // Routes change, so the shortest trip is forgotten after one or two of these.
 constexpr auto kPeriod = 10s;
 
+// How much faster than the rate a frame goes out, so that the end of it is not
+// late. The pauses between frames make up for it. Google Congestion Control uses
+// 2.5. But some queues are too short for that, for example that of macOS for Wi-Fi.
+constexpr double kMostBurst = 2.5;
+constexpr double kLeastBurst = 1.1;
+// Each time that few of kEnoughToCountLosses were lost.
+constexpr double kBurstStep = 1.01;
+
 // Room for a frame on top of what fits in the cable.
 constexpr auto kExtraOnTheWay = 40ms;
 
 } // namespace
 
-Rate::Rate(const Time now) : rate_{kFirst}, changedAt_{now}, periodStart_{now} {}
+Rate::Rate(const Time now)
+    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, periodStart_{now} {}
 
 void Rate::sent(const std::size_t size, const Time now) {
   sent_.push_back({now, size});
@@ -79,6 +97,10 @@ void Rate::arrived(const std::size_t size, const Time sent, const TheirTime arri
 
 void Rate::lost() {
   ++lostCount_;
+}
+
+void Rate::notLost() {
+  lostCount_ -= lostCount_ > 0 ? 1 : 0;
 }
 
 void Rate::forgetOld(const Time now) {
@@ -158,13 +180,23 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     return;
   }
 
-  if (const auto total = arrivedCount_ + lostCount_; total >= kEnoughToCountLosses) {
+  if (const auto total = arrivedCount_ + lostCount_;
+      total >= kEnoughToCountLosses && now - lossesSince_ >= kWindow) {
+    lossesSince_ = now;
     const auto share = static_cast<double>(lostCount_) / static_cast<double>(total);
     arrivedCount_ = 0;
     lostCount_ = 0;
-    if (share >= kManyLost) {
-      limit_ = rate_ * (1 - share);
-      slowTo(rate_ * (1 - share / 2), now);
+    const double unusual = share - 2 * usualLoss_;
+    usualLoss_ = std::min(usualLoss_ + (share - usualLoss_) * kNewShare, kMostUsual);
+    burst_ = unusual >= kSomeLost ? kLeastBurst : std::min(burst_ * kBurstStep, kMostBurst);
+    if (unusual >= kManyLost) {
+      limit_ = std::min(rate_, arrivingPerSecond());
+      slowTo(limit_ * kAfterQueue, now);
+      return;
+    }
+    if (unusual >= kSomeLost) {
+      limit_ = rate_;
+      slowTo(limit_ * kAfterSomeLost, now);
       return;
     }
   }
@@ -176,7 +208,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   const double step = limit_ == 0         ? kStepUnknown
                       : place < kNearFrom ? kStepBelow
                       : place < kNearTo   ? kStepNear
-                                          : kStepUnknown;
+                                          : kStepAbove;
   rate_ = std::min(rate_ * step, kMost);
   changedAt_ = now;
 }
