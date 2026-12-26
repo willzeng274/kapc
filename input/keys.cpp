@@ -1,6 +1,7 @@
 #include <input/keys.hpp>
 
 #include <algorithm>
+#include <iterator>
 
 namespace input {
 namespace {
