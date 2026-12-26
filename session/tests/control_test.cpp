@@ -46,15 +46,19 @@ struct Controlling {
   Connected both;
   Log log;
   bool allowed{true};
+  std::optional<desktop::Pointer> pointer;
   session::ControlHost host{[this]() -> std::optional<Injector> {
-    return allowed ? std::optional{Injector{std::make_unique<Paper>(log)}} : std::nullopt;
-  }};
+                              return allowed ? std::optional{Injector{std::make_unique<Paper>(log)}}
+                                             : std::nullopt;
+                            },
+                            [this] { return pointer; }};
   session::Controller controller;
 
   Controlling() {
     both.a.onMessage = [this](const net::MessageReceived& received) {
       host.on(received.message, both.a.link());
     };
+    both.a.update = [this](const net::Time now) { return host.update(both.a.link(), now); };
     both.b.onMessage = [this](const net::MessageReceived& received) {
       controller.on(received.message);
     };
@@ -122,4 +126,21 @@ TEST_CASE("what is down goes up when control ends") {
   test.controller.take(link);
   CHECK(test.both.runUntil([&] { return test.controller.allowed() == false; }));
   CHECK(test.log == Log{"key 227 down", "key 227 up"});
+}
+
+TEST_CASE("the pointer looks the same on both sides") {
+  Controlling test;
+  const auto shape = [](const std::uint32_t colour) {
+    return desktop::Pointer{.width = 3,
+                            .height = 2,
+                            .left = 1,
+                            .top = 1,
+                            .scale = 2,
+                            .pixels = std::vector<std::uint32_t>(6, colour)};
+  };
+  test.pointer = shape(0x80FF0000);
+  test.controller.take(test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.controller.pointer() == shape(0x80FF0000); }));
+  test.pointer = shape(0xFF00FF00);
+  CHECK(test.both.runUntil([&] { return test.controller.pointer() == shape(0xFF00FF00); }));
 }

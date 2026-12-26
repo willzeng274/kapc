@@ -8,10 +8,11 @@ add_library(
   file_share.cpp
   screen_host.cpp
   screen_viewer.cpp
+  session.cpp
   sound_share.cpp
 )
 target_include_directories(session PUBLIC include)
-target_link_libraries(session PUBLIC clipboard input net sound video PRIVATE session_schema warnings)
+target_link_libraries(session PUBLIC clipboard desktop input net sound video PRIVATE session_schema warnings)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

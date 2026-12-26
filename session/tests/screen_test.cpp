@@ -30,11 +30,14 @@ struct Watching {
   bool works{true};
   std::chrono::milliseconds slow{0};
   std::uint32_t asked{};
+  bool pointer{};
   std::weak_ptr<void> taking;
   video::Capture::OnPicture give;
 
   session::ScreenHost host{[this] { both.a.endpoint.wake(); },
-                           [this](const std::uint32_t screen, video::Capture::OnPicture onPicture) {
+                           [this](const std::uint32_t screen, const bool withPointer,
+                                  video::Capture::OnPicture onPicture) {
+                             pointer = withPointer;
                              ++started;
                              asked = screen;
                              if (works) {
@@ -108,6 +111,9 @@ TEST_CASE("the viewer sees the screen it asked for until it stops") {
   CHECK(test.asked == 7);
   test.give(plain(0xFF30A050));
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
+  CHECK(test.pointer);
+  test.host.showPointer(false);
+  CHECK(test.both.runUntil([&] { return !test.pointer; }));
   test.viewer.stop(test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.taking.expired(); }));
 }

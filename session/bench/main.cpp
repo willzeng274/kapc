@@ -108,7 +108,7 @@ int show(const std::string& host, const video::Size size) {
   }
   video::Capture::OnPicture give;
   session::ScreenHost screenHost{[&] { endpoint.wake(); },
-                                 [&](std::uint32_t, video::Capture::OnPicture onPicture) {
+                                 [&](std::uint32_t, bool, video::Capture::OnPicture onPicture) {
                                    give = std::move(onPicture);
                                    return nullptr;
                                  }};

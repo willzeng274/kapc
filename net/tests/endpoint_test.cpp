@@ -1,3 +1,5 @@
+#include "platform.hpp"
+
 #include <net/endpoint.hpp>
 
 #include <doctest/doctest.h>
@@ -54,6 +56,18 @@ TEST_CASE("a port can only be used once") {
   const auto first = net::Socket::open(0);
   REQUIRE(first);
   CHECK(!net::Socket::open(first->port()));
+}
+
+TEST_CASE("a port that another program uses for IPv4 cannot be used") {
+  net::startNetworking();
+  const auto other = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  sockaddr_in address{};
+  socklen_t size = sizeof(address);
+  address.sin_family = AF_INET;
+  REQUIRE(::bind(other, reinterpret_cast<const sockaddr*>(&address), size) == 0);
+  REQUIRE(::getsockname(other, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+  CHECK(!net::Socket::open(ntohs(address.sin_port)));
+  net::closeDescriptor(other);
 }
 
 TEST_CASE("one computer calls another") {

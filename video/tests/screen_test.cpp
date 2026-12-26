@@ -15,7 +15,7 @@ namespace {
 std::optional<video::Picture> first(const std::uint32_t screen) {
   std::promise<std::optional<video::Picture>> promise;
   bool isFirst = true;
-  const Capture capture{screen, 60, [&](auto picture) {
+  const Capture capture{screen, true, 60, [&](auto picture) {
                           if (isFirst) {
                             isFirst = false;
                             promise.set_value(std::move(picture));
@@ -50,7 +50,7 @@ TEST_CASE("a capture of a screen that does not exist ends") {
 TEST_CASE("a capture can stop at any time") {
   for (const auto& screen : video::screens()) {
     for (const auto after : {0ms, 5ms, 50ms}) {
-      const Capture capture{screen.id, 60, [](const auto&) {}};
+      const Capture capture{screen.id, false, 60, [](const auto&) {}};
       std::this_thread::sleep_for(after);
     }
   }

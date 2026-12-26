@@ -1,5 +1,6 @@
 #pragma once
 
+#include <desktop/pointer.hpp>
 #include <input/injector.hpp>
 #include <net/link.hpp>
 
@@ -23,6 +24,9 @@ public:
   // Nothing until the other computer answered.
   [[nodiscard]] std::optional<bool> allowed() const { return allowed_; }
 
+  // What the pointer looks like there.
+  [[nodiscard]] const std::optional<desktop::Pointer>& pointer() const { return pointer_; }
+
   // Only the newest place is sent when the network is busy.
   void move(const Place& place, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
@@ -38,6 +42,7 @@ private:
   void sendMove(net::Link& link);
 
   std::optional<bool> allowed_;
+  std::optional<desktop::Pointer> pointer_;
   std::optional<Place> place_; // Not sent yet.
 };
 

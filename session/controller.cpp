@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 namespace session {
 namespace {
@@ -19,12 +21,14 @@ std::uint16_t scaled(const double place) {
 
 void Controller::take(net::Link& link) {
   allowed_.reset();
+  pointer_.reset();
   place_.reset();
   send(TakeControl{}, net::Stream::input, link);
 }
 
 void Controller::stop(net::Link& link) {
   allowed_.reset();
+  pointer_.reset();
   place_.reset();
   send(StopControl{}, net::Stream::input, link);
 }
@@ -68,11 +72,27 @@ void Controller::pinch(const input::Phase phase, const double larger, net::Link&
 }
 
 bool Controller::on(const net::ByteView message) {
-  const auto controlled = kapb::decode<Controlled>(message);
-  if (controlled) {
+  if (const auto controlled = kapb::decode<Controlled>(message)) {
     allowed_ = controlled->allowed;
+    return true;
   }
-  return controlled.has_value();
+  if (const auto pointer = kapb::decode<Pointer>(message)) {
+    std::vector<std::uint32_t> pixels(std::size_t{pointer->width} * pointer->height);
+    const bool fits = pointer->pixels.size() == pixels.size() * sizeof(std::uint32_t) &&
+                      pointer->left < pointer->width && pointer->top < pointer->height &&
+                      pointer->scale > 0;
+    if (fits) {
+      std::memcpy(pixels.data(), pointer->pixels.data(), pointer->pixels.size());
+      pointer_ = {.width = pointer->width,
+                  .height = pointer->height,
+                  .left = pointer->left,
+                  .top = pointer->top,
+                  .scale = pointer->scale,
+                  .pixels = std::move(pixels)};
+    }
+    return true;
+  }
+  return false;
 }
 
 void Controller::update(net::Link& link) {

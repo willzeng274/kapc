@@ -9,12 +9,16 @@ namespace {
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
+// How often to look whether the pointer looks different. Later than this is seen.
+constexpr auto kLookEvery = std::chrono::milliseconds{50};
 
 } // namespace
 
 bool ControlHost::on(const net::ByteView message, net::Link& link) {
   if (kapb::decode<TakeControl>(message)) {
     injector_ = make_();
+    pointer_.reset();
+    lookAt_ = {};
     send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
     return true;
   }
@@ -55,6 +59,27 @@ bool ControlHost::on(const net::ByteView message, net::Link& link) {
     return true;
   }
   return false;
+}
+
+net::Time ControlHost::update(net::Link& link, const net::Time now) {
+  if (!injector_) {
+    return net::Time::max();
+  }
+  if (now >= lookAt_) {
+    lookAt_ = now + kLookEvery;
+    auto pointer = look_();
+    if (pointer && pointer != pointer_) {
+      send(Pointer{.width = static_cast<std::uint16_t>(pointer->width),
+                   .height = static_cast<std::uint16_t>(pointer->height),
+                   .left = static_cast<std::uint16_t>(pointer->left),
+                   .top = static_cast<std::uint16_t>(pointer->top),
+                   .scale = static_cast<std::uint8_t>(pointer->scale),
+                   .pixels = std::as_bytes(std::span{pointer->pixels})},
+           net::Stream::control, link);
+      pointer_ = std::move(pointer);
+    }
+  }
+  return lookAt_;
 }
 
 } // namespace session

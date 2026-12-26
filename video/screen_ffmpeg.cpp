@@ -107,13 +107,14 @@ namespace {
 
 using OwnedInput = std::unique_ptr<AVFormatContext, Free<avformat_close_input>>;
 
-OwnedInput openGrabber(const Screen& screen, const int mostPerSecond) {
+OwnedInput openGrabber(const Screen& screen, const bool withPointer, const int mostPerSecond) {
   avdevice_register_all();
   AVDictionary* options = nullptr;
   const auto size =
       std::to_string(screen.pixels.width) + "x" + std::to_string(screen.pixels.height);
   av_dict_set(&options, "video_size", size.c_str(), 0);
   av_dict_set_int(&options, "framerate", mostPerSecond, 0);
+  av_dict_set_int(&options, "draw_mouse", withPointer ? 1 : 0, 0);
   av_dict_set_int(&options, kLeft, screen.left, 0);
   av_dict_set_int(&options, kTop, screen.top, 0);
   AVFormatContext* input = nullptr;
@@ -145,13 +146,14 @@ struct Capture::State {
   std::thread thread;
 
   // Until it is no longer wanted, or fails.
-  void grab(const std::uint32_t id, const int mostPerSecond, const OnPicture& onPicture) const {
+  void grab(const std::uint32_t id, const bool withPointer, const int mostPerSecond,
+            const OnPicture& onPicture) const {
     const auto all = screens();
     const auto screen = std::ranges::find(all, id, &Screen::id);
     if (screen == all.end()) {
       return;
     }
-    const auto input = openGrabber(*screen, mostPerSecond);
+    const auto input = openGrabber(*screen, withPointer, mostPerSecond);
     const auto decoder = input ? openDecoder(*input) : nullptr;
     if (!decoder) {
       return;
@@ -178,11 +180,12 @@ struct Capture::State {
   }
 };
 
-Capture::Capture(const std::uint32_t screen, const int mostPerSecond, OnPicture onPicture)
+Capture::Capture(const std::uint32_t screen, const bool withPointer, const int mostPerSecond,
+                 OnPicture onPicture)
     : state_{std::make_shared<State>()} {
-  state_->thread =
-      std::thread{[&state = *state_, screen, mostPerSecond, onPicture = std::move(onPicture)] {
-        state.grab(screen, mostPerSecond, onPicture);
+  state_->thread = std::thread{
+      [&state = *state_, screen, withPointer, mostPerSecond, onPicture = std::move(onPicture)] {
+        state.grab(screen, withPointer, mostPerSecond, onPicture);
         if (state.wanted) {
           onPicture(std::nullopt);
         }
