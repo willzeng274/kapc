@@ -189,7 +189,7 @@ MainWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 62
         program: window.program
-        silent: program.messageFrom !== null && program.messageFrom === window.talksWith
+        talksWith: window.talksWith
         onOpenAsked: device => window.talkWith(device)
     }
     PairingDialog {

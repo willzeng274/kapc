@@ -90,6 +90,7 @@ bool isAllowed(Permission) {
   return true;
 }
 void ask(Permission) {}
+void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {
   return false;

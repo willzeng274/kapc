@@ -132,6 +132,7 @@ Item {
         onCloseAsked: page.panel = DevicesPage.None
     }
     DevicePanel {
+        program: page.program
         open: page.panel === DevicesPage.Settings
         device: page.device
         onCloseAsked: page.panel = DevicesPage.None

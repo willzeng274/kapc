@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import kapc.view
 
@@ -20,8 +21,10 @@ Rectangle {
         [qsTr("Decoder"), numbers.inHardware ? qsTr("Hardware") : qsTr("Software")]
     ]
 
-    width: 310
-    height: column.implicitHeight + 28
+    readonly property int padding: 14
+
+    implicitWidth: 336
+    implicitHeight: column.implicitHeight + 2 * padding
     radius: Theme.radius.large
     color: Theme.color.floating
     border.color: Theme.color.floatingBorder
@@ -31,53 +34,62 @@ Rectangle {
         hoverEnabled: true
     }
 
-    ColumnLayout {
-        id: column
+    Flickable {
+        id: area
         anchors.fill: parent
-        anchors.margins: 14
-        spacing: 10
+        anchors.margins: panel.padding
+        contentHeight: column.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: Scroller {}
 
-        Words {
-            text: qsTr("Stream")
-            font.weight: Font.DemiBold
-        }
-        Choice {
-            Layout.fillWidth: true
-            visible: panel.device.screens.length > 1
-            name: qsTr("Display")
-            model: panel.device.screens
-            chosen: panel.device.screen
-            onAsked: index => panel.device.screen = index
-        }
-        QualityRows {
-            Layout.fillWidth: true
-            source: panel.device
-            canInherit: true
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Theme.color.borderQuiet
-        }
-        Repeater {
-            model: panel.rows
-            RowLayout {
-                id: row
+        ColumnLayout {
+            id: column
+            width: area.width
+            spacing: 10
 
-                required property var modelData
-
+            Words {
+                text: qsTr("Stream")
+                font.weight: Font.DemiBold
+            }
+            Choice {
                 Layout.fillWidth: true
-                Words {
+                visible: panel.device.screens.length > 1
+                name: qsTr("Display")
+                model: panel.device.screens
+                chosen: panel.device.screen
+                onAsked: index => panel.device.screen = index
+            }
+            QualityRows {
+                Layout.fillWidth: true
+                source: panel.device
+                canInherit: true
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.color.borderQuiet
+            }
+            Repeater {
+                model: panel.rows
+                RowLayout {
+                    id: row
+
+                    required property var modelData
+
                     Layout.fillWidth: true
-                    text: row.modelData[0]
-                    color: Theme.color.muted
-                    font.pixelSize: Theme.font.tiny
-                }
-                Words {
-                    text: row.modelData[1]
-                    color: Theme.color.secondary
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.font.tiny
+                    Words {
+                        Layout.fillWidth: true
+                        text: row.modelData[0]
+                        color: Theme.color.muted
+                        font.pixelSize: Theme.font.tiny
+                    }
+                    Words {
+                        text: row.modelData[1]
+                        color: Theme.color.secondary
+                        font.pixelSize: Theme.font.tiny
+                        font.features: ({ "tnum": 1 }) // So that nothing moves while they change.
+                    }
                 }
             }
         }

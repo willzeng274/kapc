@@ -20,7 +20,7 @@ SidePanel {
         Layout.fillWidth: true
         SectionTitle {
             Layout.fillWidth: true
-            text: qsTr("Nearby and Tailscale")
+            text: qsTr("Nearby")
         }
         IconButton {
             iconName: "refresh"
@@ -53,7 +53,6 @@ SidePanel {
 
             required property int index
             required property string name
-            required property string address
             required property bool inTailnet
             required property bool online
 
@@ -84,8 +83,7 @@ SidePanel {
                         font.weight: Font.Medium
                     }
                     Words {
-                        Layout.fillWidth: true
-                        text: found.inTailnet ? "Tailscale · " + found.address : qsTr("On this network")
+                        text: found.inTailnet ? qsTr("Tailscale") : qsTr("LAN")
                         color: Theme.color.muted
                         font.pixelSize: Theme.font.tiny
                     }
@@ -102,7 +100,27 @@ SidePanel {
     }
 
     SectionTitle {
-        text: qsTr("By address")
+        text: qsTr("Add manually")
+    }
+    Segments {
+        id: route
+        name: qsTr("Add manually")
+        choices: [
+            { text: qsTr("LAN"), value: Device.Local },
+            { text: qsTr("Tailscale"), value: Device.Tailscale }
+        ]
+        chosen: Device.Local
+        onAsked: value => {
+            chosen = value;
+            address.clear();
+        }
+    }
+    TailnetChoice {
+        Layout.fillWidth: true
+        visible: route.chosen === Device.Tailscale
+        program: add.program
+        addresses: [address.text]
+        onPicked: picked => address.text = picked
     }
     RowLayout {
         Layout.fillWidth: true
@@ -117,7 +135,7 @@ SidePanel {
         ActionButton {
             id: pair
             text: qsTr("Pair")
-            hint: qsTr("Works on the local network, with Tailscale and with any other route")
+            hint: qsTr("Pair with the device at this address")
             whyNot: address.text.trim() ? add.whyNot : qsTr("Enter an address first")
             onTriggered: {
                 add.program.pair(address.text);

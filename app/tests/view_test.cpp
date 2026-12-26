@@ -192,23 +192,22 @@ TEST_CASE("what is said appears, and shows whether it arrived") {
 
 TEST_CASE("computers nearby and in the tailnet are listed once, and not when paired") {
   Two two;
+  auto& program = two.laptop.program;
   const auto names = [&] {
     QStringList result;
-    auto* const nearby = two.laptop.program.nearby();
-    for (int row = 0; row < nearby->rowCount(); ++row) {
-      result.append(nearby->index(row, 0).data(Qt::UserRole).toString());
+    for (int row = 0; row < program.nearby()->rowCount(); ++row) {
+      result.append(program.nearby()->index(row, 0).data(Qt::UserRole).toString());
     }
     return result;
   };
-  two.laptop.program.look();
+  program.look();
   CHECK(two.eventually([&] { return names() == QStringList{"Desk"}; }));
-  two.laptop.program.setTailnet(
-      {{.name = "desk", .address = "100.64.0.8", .host = "desk.example.ts.net", .isOnline = true},
-       {.name = "phone", .address = "100.64.0.9", .host = "phone.example.ts.net"}});
+  program.setTailnet({{.name = "desk", .addresses = {"desk.example.ts.net"}, .isOnline = true},
+                      {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.9"}}});
   CHECK(names() == QStringList{"Desk", "phone"});
-  two.laptop.program.pairNearby(0);
+  program.pairNearby(0);
   CHECK(two.eventually([&] { return two.desk.program.pairing() != nullptr; }));
-  two.laptop.program.pairing()->cancelPairing();
+  program.pairing()->cancelPairing();
   CHECK(two.eventually([&] { return two.desk.program.pairing() == nullptr; }));
   two.pair();
   CHECK(two.eventually([&] { return names() == QStringList{"phone"}; }));
@@ -226,10 +225,7 @@ TEST_CASE("what Tailscale prints is understood") {
     }})");
   CHECK(computers ==
         std::vector<view::TailnetComputer>{
-            {.name = "desk",
-             .address = "100.64.0.3",
-             .host = "desk.example.ts.net",
-             .isOnline = true},
-            {.name = "phone", .address = "100.64.0.2", .host = "phone.example.ts.net"}});
+            {.name = "desk", .addresses = {"desk.example.ts.net", "100.64.0.3"}, .isOnline = true},
+            {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.2", "fd7a::2"}}});
   CHECK(view::readTailnet("no such command").empty());
 }

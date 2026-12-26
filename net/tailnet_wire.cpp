@@ -267,4 +267,13 @@ bool isInTailnet(const Address& address) {
   return true;
 }
 
+bool isInTailnet(const std::string& host) {
+  Address address;
+  if (inet_pton(AF_INET6, host.c_str(), address.ip.data()) == 1 ||
+      inet_pton(AF_INET6, ("::ffff:" + host).c_str(), address.ip.data()) == 1) {
+    return isInTailnet(address);
+  }
+  return host.ends_with(".ts.net");
+}
+
 } // namespace net

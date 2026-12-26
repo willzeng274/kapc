@@ -48,6 +48,7 @@ struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
   std::string name{};
   std::string address{}; // Where it is now.
+  bool inTailnet{};      // Reached through Tailscale.
   bool known{};
   bool nearby{};
   Stage stage{};
@@ -147,7 +148,7 @@ public:
   void cancel(const net::Key& key);
   // The other computer does the same, as soon as it can be reached.
   void forget(net::Key key);
-  // Tries at once to reach a computer that is away.
+  // Tries at once to reach a computer that is away, or on the route that is set now.
   void refresh(const net::Key& key);
 
   // Asks for it, as soon as the other computer can be reached. Then goes on until
@@ -196,6 +197,11 @@ private:
   void onConnected(const net::Connected& connected);
   void onClosed(net::LinkId id, net::Time now);
   void onFound(const net::Found& found, net::Time now);
+  // Whether another route would be better than the one of this connection.
+  [[nodiscard]] bool shouldMove(const Peer& peer) const;
+  // By either of the two. Then nothing should interrupt it.
+  [[nodiscard]] bool isInUse(const Peer& peer) const;
+  [[nodiscard]] bool mayCall(const net::Key& key, const net::Address& address);
   void call(const net::Key& key, bool pairs);
   void callHosts(const std::string& name, const std::optional<net::Key>& key,
                  const std::vector<std::string>& hosts, bool pairs);

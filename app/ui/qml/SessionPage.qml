@@ -137,6 +137,7 @@ Item {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 10
+        height: Math.min(item?.implicitHeight ?? 0, parent.height - 2 * anchors.margins)
         active: page.showsStream && page.device !== null
         sourceComponent: StreamPanel {
             device: page.device

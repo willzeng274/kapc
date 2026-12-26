@@ -32,14 +32,14 @@ Permissions::Permissions(QObject* const parent)
 
 void Permissions::look() {
 #ifdef __APPLE__ // Others do not ask.
-  list_.set(
-      {{tr("Accessibility"), tr("To use the mouse and keyboard of this Mac"),
-        desktop::isAllowed(kPermissions[0])},
-       {tr("Screen Recording"), tr("To show this Mac on other devices, with its sound"),
-        desktop::isAllowed(kPermissions[1])},
-       {tr("Microphone"), tr("To speak on other devices"), desktop::isAllowed(kPermissions[2])},
-       {tr("Microphone device"), tr("So that others can speak on this Mac"),
-        desktop::hasMicrophoneDevice()}});
+  list_.set({{tr("Accessibility"), tr("Lets other devices use the mouse and keyboard of this Mac"),
+              desktop::isAllowed(kPermissions[0])},
+             {tr("Screen Recording"), tr("Lets other devices see and hear this Mac"),
+              desktop::isAllowed(kPermissions[1])},
+             {tr("Microphone"), tr("Lets you speak on other devices"),
+              desktop::isAllowed(kPermissions[2])},
+             {tr("Virtual microphone"), tr("Lets others speak in the apps of this Mac"),
+              desktop::hasMicrophoneDevice()}});
 #endif
   if (const bool starts = desktop::startsAtLogin(); starts != startsAtLogin_) {
     startsAtLogin_ = starts;
@@ -54,8 +54,9 @@ void Permissions::setStartsAtLogin(const bool on) {
 
 void Permissions::ask(const int row) {
   if (row >= 0 && row < static_cast<int>(std::size(kPermissions))) {
-    desktop::ask(kPermissions[row]);
-  } else {
+    const auto permission = kPermissions[row];
+    desktop::isAllowed(permission) ? desktop::openSettings(permission) : desktop::ask(permission);
+  } else if (!desktop::hasMicrophoneDevice()) {
     desktop::installMicrophoneDevice();
   }
   look();

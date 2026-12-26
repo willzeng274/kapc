@@ -48,6 +48,11 @@ net::Key Machine::key() const {
   return net::keyPairFrom(settings.secret).open;
 }
 
+std::string Machine::tailnetAddress() const {
+  const auto written = net::toString(world_.tailnetAddress(host_));
+  return written.substr(1, written.rfind(']') - 1);
+}
+
 session::Session::Parts Machine::parts() {
   const auto silence = [](const auto&) { return std::make_shared<int>(); };
   return {

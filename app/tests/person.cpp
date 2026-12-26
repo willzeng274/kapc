@@ -80,6 +80,11 @@ void Person::hold(const Qt::Key key, const Qt::KeyboardModifiers modifiers) {
   QTest::keyClick(window_, key, modifiers);
 }
 
+void Person::scroll(const int by) {
+  const QPoint middle{window_->width() / 2, window_->height() / 2};
+  QTest::wheelEvent(window_, middle, {0, by}, {0, by});
+}
+
 void Person::takePicture(const QString& name) const {
   if (const auto folder = qEnvironmentVariable("KAPC_PICTURES"); !folder.isEmpty()) {
     QTest::qWait(500); // Until nothing moves.

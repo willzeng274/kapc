@@ -17,6 +17,8 @@ public:
   // Waits until it is there. Fails the test if it does not come.
   void press(const QString& name);
   void type(const QString& field, const QString& text);
+  // In the middle of the window, up or down by so many pixels.
+  void scroll(int by);
   void hold(Qt::Key key, Qt::KeyboardModifiers modifiers = {});
 
   // All that can be seen, for when a test fails.

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 
 namespace net {
 
@@ -43,5 +44,7 @@ private:
 
 // Whether Tailscale gives out such addresses.
 [[nodiscard]] bool isInTailnet(const Address& address);
+// The same for a name or an address, without looking it up.
+[[nodiscard]] bool isInTailnet(const std::string& host);
 
 } // namespace net

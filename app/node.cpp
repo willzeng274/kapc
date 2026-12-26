@@ -1,5 +1,7 @@
 #include "node.hpp"
 
+#include <net/tailnet_wire.hpp>
+
 #include <algorithm>
 #include <set>
 
@@ -63,17 +65,23 @@ std::string hostOf(const std::string& address) {
   return host.starts_with('[') ? host.substr(1, host.size() - 2) : host;
 }
 
+// What Tailscale receives without a network interface comes from this computer.
+bool isThroughTailscale(const net::Address& address) {
+  return net::isInTailnet(address) || net::isLoopback(address);
+}
+
 } // namespace
 
 // A connection, from the first message on.
 struct Node::Peer {
   Peer(const net::Connected& connected, const session::Meeting::Call call, const bool known)
-      : id{connected.id}, key{connected.other}, address{net::toString(connected.address)},
-        meeting{call, known, connected.transcript} {}
+      : id{connected.id}, key{connected.other}, address{connected.address},
+        weCalled{connected.weCalled}, meeting{call, known, connected.transcript} {}
 
   net::LinkId id;
   net::Key key;
-  std::string address;
+  net::Address address;
+  bool weCalled;
   session::Meeting meeting;
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
@@ -175,6 +183,9 @@ void Node::forget(const net::Key key) {
 void Node::refresh(const net::Key& key) {
   if (settings_.find(key) != nullptr) {
     callAgainAt_[key] = endpoint_.now();
+    if (const auto* const peer = find(key); peer != nullptr && shouldMove(*peer)) {
+      call(key, false); // The connection before goes on until this one works.
+    }
   }
 }
 
@@ -541,7 +552,9 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     peers_.erase(peer);
     remember(*closed);
     callAgainAt_[closed->key] = now;
-    if (closed->meeting.stage() != Meet::done && closed->meeting.stage() != Meet::forgotten) {
+    // One that is paired already can close a connection that it does not need.
+    if (settings_.find(closed->key) == nullptr && closed->meeting.stage() != Meet::done &&
+        closed->meeting.stage() != Meet::forgotten) {
       parts_.onNotice({Notice::What::notPaired, closed->key, closed->meeting.name()});
     } else if (auto* const other = find(closed->key);
                other != nullptr && !other->session && other->meeting.stage() == Meet::done) {
@@ -567,7 +580,9 @@ void Node::onFound(const net::Found& found, const Time now) {
   found_[found.key] = {.name = found.name, .address = found.address, .at = now};
   changed_ = true;
   // It may be at an address that is not known, or that cannot be stored.
-  if (settings_.find(found.key) != nullptr && find(found.key) == nullptr) {
+  const auto* const peer = find(found.key);
+  if (settings_.find(found.key) != nullptr &&
+      (peer == nullptr || (shouldMove(*peer) && !isInUse(*peer)))) {
     const auto before =
         std::ranges::find(calls_, found.key, [](const auto& call) { return call->key; });
     before != calls_.end() ? callAddresses(**before, {found.address}) : call(found.key, false);
@@ -586,8 +601,46 @@ Time Node::forgetNearby(const Time now) {
   return next;
 }
 
+bool Node::shouldMove(const Peer& peer) const {
+  const auto* const known = settings_.find(peer.key);
+  if (known == nullptr || !peer.session) {
+    return false;
+  }
+  const bool inTailnet = isThroughTailscale(peer.address);
+  switch (known->route) {
+  case Route::either:
+    return inTailnet && peer.weCalled; // Otherwise the other computer chose it.
+  case Route::local:
+    return inTailnet;
+  case Route::tailnet:
+    return !inTailnet;
+  }
+  return false;
+}
+
+bool Node::isInUse(const Peer& peer) const {
+  return uses_.contains(peer.key) || (peer.session && peer.session->isSharing());
+}
+
+bool Node::mayCall(const net::Key& key, const net::Address& address) {
+  const auto* const known = settings_.find(key);
+  if (known == nullptr) {
+    return true;
+  }
+  switch (known->route) {
+  case Route::either: // While it is connected, only something better is worth it.
+    return find(key) == nullptr || !isThroughTailscale(address);
+  case Route::local:
+    return !isThroughTailscale(address);
+  case Route::tailnet:
+    return isThroughTailscale(address);
+  }
+  return true;
+}
+
 void Node::call(const net::Key& key, const bool pairs) {
-  if (find(key) != nullptr ||
+  const auto* const peer = find(key);
+  if ((peer != nullptr && !shouldMove(*peer)) ||
       std::ranges::any_of(calls_, [&](const auto& call) { return call->key == key; })) {
     return;
   }
@@ -622,7 +675,8 @@ void Node::callHosts(const std::string& name, const std::optional<net::Key>& key
 void Node::callAddresses(Call& call, const std::vector<net::Address>& addresses) {
   for (const auto& address : addresses) {
     if (call.called.size() < kMostAddresses &&
-        std::ranges::find(call.called, address) == call.called.end()) {
+        std::ranges::find(call.called, address) == call.called.end() &&
+        (!call.key || mayCall(*call.key, address))) {
       call.called.push_back(address);
       call.links.insert(endpoint_.call(address));
     }
@@ -674,14 +728,24 @@ void Node::startSession(Peer& peer) {
     std::ranges::for_each(others, [&](const auto id) { drop(id); });
   }
 
+  // One that is still trying would replace this one, maybe much later.
+  std::erase_if(calls_, [&](const auto& call) {
+    if (call->key != peer.key) {
+      return false;
+    }
+    std::ranges::for_each(call->links, [&](const auto id) { endpoint_.close(id); });
+    return true;
+  });
+
   auto* known = settings_.find(peer.key);
   if (known == nullptr) {
     settings_.known.push_back({.key = peer.key, .name = peer.meeting.name(), .addresses = {}});
     known = &settings_.known.back();
   }
-  const auto host = hostOf(peer.address);
+  const auto host = hostOf(net::toString(peer.address));
   // One that only works on one network interface has to be found again each time.
-  if (!host.starts_with("fe80:")) {
+  // Nobody else can be reached at the address of this computer for itself.
+  if (!host.starts_with("fe80:") && (peer.weCalled || !net::isLoopback(peer.address))) {
     std::erase(known->addresses, host);
     known->addresses.insert(known->addresses.begin(), host);
     known->addresses.resize(std::min(known->addresses.size(), kMostAddresses));
@@ -752,7 +816,8 @@ Time Node::callAgain(const Time now) {
   auto next = Time::max();
   bool looks = false;
   for (const auto& known : settings_.known) {
-    if (find(known.key) != nullptr) {
+    const auto* const peer = find(known.key);
+    if (peer != nullptr && (!shouldMove(*peer) || isInUse(*peer))) {
       callAgainAt_.erase(known.key);
       continue;
     }
@@ -760,7 +825,10 @@ Time Node::callAgain(const Time now) {
     if (now >= at) {
       at = now + (uses_.contains(known.key) ? Clock::duration{kCallUsedAfter} : kCallAfter);
       looks = true; // It may have another address now.
-      call(known.key, false);
+      // To move to the local network, it has to be found there first.
+      if (peer == nullptr || known.route != Route::either) {
+        call(known.key, false);
+      }
     }
     next = std::min(next, at);
   }
@@ -803,7 +871,8 @@ std::vector<Computer> Node::describe() {
       continue;
     }
     auto& computer = add(peer->key, peer->meeting.name());
-    computer.address = hostOf(peer->address);
+    computer.address = hostOf(net::toString(peer->address));
+    computer.inTailnet = isThroughTailscale(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();
       computer.stage = stage == Meet::typeCode        ? Stage::typeCode

@@ -37,6 +37,9 @@ public:
   // Gives it another address, as a new network does. What is on its way is lost.
   void move(Host host);
   void cut(Host host, bool isCut);
+  // Every computer is in a tailnet too. This one can only be reached there.
+  void leaveLocalNetwork(Host host, bool isAway);
+  [[nodiscard]] net::Address tailnetAddress(Host host) const;
 
   NetworkOptions options;
   std::mt19937_64& random() { return random_; }
@@ -53,6 +56,7 @@ private:
   struct Computer {
     std::uint16_t place{}; // The end of its address.
     bool isCut{};
+    bool isAway{}; // From the local network.
     std::function<void()> run;
     Plug* plug{};
   };
@@ -63,6 +67,7 @@ private:
   };
 
   void step(net::Time end);
+  [[nodiscard]] Host hostAt(const net::Address& address) const;
   void send(Host from, const net::Address& to, net::ByteView packet);
 
   std::mt19937_64 random_;

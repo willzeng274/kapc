@@ -49,6 +49,8 @@ Application::Application(Options options)
   desktopTimer_.start();
   lookAfterDesktop();
 
+  // As other programs of the system draw it. What Qt does by itself is spaced too widely.
+  QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
   engine_.setInitialProperties({{QStringLiteral("program"), QVariant::fromValue(&program_)}});
   engine_.loadFromModule("kapc.ui", "Main");
   if (engine_.rootObjects().isEmpty()) {

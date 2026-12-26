@@ -44,8 +44,7 @@ Program::Program(Tell tell, QObject* const parent)
     : QObject{parent}, tell_{std::move(tell)}, preferences_{tell_}, devices_{kDevice, isSameDevice},
       users_{kDevice, isSameDevice},
       nearby_{{{"name", [](const auto& near) { return near.name; }},
-               {"address", [](const auto& near) { return near.address; }},
-               {"inTailnet", [](const auto& near) { return near.inTailnet; }},
+               {"inTailnet", [](const auto& near) { return !near.address.isEmpty(); }},
                {"online", [](const auto& near) { return near.isOnline; }}},
               [](const auto& one, const auto& other) {
                 return one.key == other.key && one.address == other.address;
@@ -106,18 +105,30 @@ void Program::show(const net::Key& key, const video::Picture& picture) {
 }
 
 void Program::setTailnet(const std::vector<TailnetComputer>& computers) {
-  tailnet_ = computers;
-  updateNearby();
+  if (tailnet_ != computers) {
+    tailnet_ = computers;
+    updateNearby();
+    emit tailnetChanged();
+  }
+}
+
+QVariantList Program::tailnet() const {
+  QVariantList result;
+  for (const auto& computer : tailnet_) {
+    result.append(QVariantMap{{QStringLiteral("name"), computer.name},
+                              {QStringLiteral("online"), computer.isOnline},
+                              {QStringLiteral("addresses"), computer.addresses}});
+  }
+  return result;
 }
 
 void Program::updateNearby() {
-  // One can be found in both ways. Tailscale names it after itself too, in small letters.
+  // One can be found in both ways. Tailscale names it after itself, in small letters.
   std::set<QString> listed;
   std::vector<Near> near;
   for (const auto* const device : strangers_) {
-    listed.insert(device->address());
     listed.insert(device->name().toLower());
-    near.push_back({.key = device->key(), .name = device->name(), .address = device->address()});
+    near.push_back({.key = device->key(), .address = {}, .name = device->name()});
   }
   for (const auto& known : preferences_.settings().known) {
     listed.insert(QString::fromStdString(known.name).toLower());
@@ -126,12 +137,12 @@ void Program::updateNearby() {
     }
   }
   for (const auto& computer : tailnet_) {
-    if (!listed.contains(computer.address) && !listed.contains(computer.host) &&
-        !listed.contains(computer.name.toLower())) {
+    if (!listed.contains(computer.name.toLower()) &&
+        std::ranges::none_of(computer.addresses,
+                             [&](const auto& address) { return listed.contains(address); })) {
       near.push_back({.key = {},
+                      .address = computer.addresses.first(),
                       .name = computer.name,
-                      .address = computer.address,
-                      .inTailnet = true,
                       .isOnline = computer.isOnline});
     }
   }
@@ -234,7 +245,7 @@ void Program::pairNearby(const int row) {
     return;
   }
   const auto& near = nearby_.rows()[static_cast<std::size_t>(row)];
-  if (near.inTailnet) {
+  if (!near.address.isEmpty()) {
     pair(near.address);
   } else {
     tell_([key = near.key](app::Node& node) { node.pair(key); });

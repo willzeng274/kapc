@@ -25,6 +25,7 @@ message Known = 2 {
   quality: u8              # These are 0 for what is in Settings.
   per_second: u8
   least_per_second: u8
+  added route: u8          # From 1 to 3.
 }
 
 # Only for one that is not as it was at first.

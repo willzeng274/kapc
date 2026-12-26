@@ -238,6 +238,17 @@ void ask(const Permission permission) {
   }
 }
 
+void openSettings(const Permission permission) {
+  switch (permission) {
+  case Permission::seeScreen:
+    return openSettings(@"ScreenCapture");
+  case Permission::useInput:
+    return openSettings(@"Accessibility");
+  case Permission::microphone:
+    return openSettings(@"Microphone");
+  }
+}
+
 void onActivate(std::function<void()> activate) {
   static id observer = nil;
   [NSNotificationCenter.defaultCenter removeObserver:observer];

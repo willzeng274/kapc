@@ -84,6 +84,8 @@ TEST_CASE("paired computers connect by themselves, whichever starts first") {
       two.laptop.start();
       REQUIRE(two.world.runUntil([&] { return two.areConnected(); }, 1s));
     }
+    CHECK(!two.desk.wasTold(Notice::What::notPaired));
+    CHECK(!two.laptop.wasTold(Notice::What::notPaired));
   }
   SUBCASE("when one has another address") {
     two.desk.stop();
@@ -108,6 +110,70 @@ TEST_CASE("paired computers connect by themselves, whichever starts first") {
   CHECK(two.eventually([&] {
     return two.desk.sees(two.laptop).said.size() == 2 && two.laptop.sees(two.desk).said.size() == 2;
   }));
+}
+
+TEST_CASE("the local network is used when it is there, and Tailscale when it is not") {
+  Two two;
+  two.pair();
+  const auto isInTailnet = [&](const bool expected) {
+    return two.areConnected() && two.laptop.sees(two.desk).inTailnet == expected &&
+           two.desk.sees(two.laptop).inTailnet == expected;
+  };
+  const auto setRoute = [&](Machine& at, const Machine& to, const app::Route route) {
+    at.node().changeSettings([&](Settings& settings) { settings.find(to.key())->route = route; });
+    at.node().refresh(to.key());
+  };
+  two.laptop.node().changeSettings([&](Settings& settings) {
+    settings.find(two.desk.key())->addresses.push_back(two.desk.tailnetAddress());
+  });
+  CHECK(isInTailnet(false));
+  SUBCASE("by itself") {
+    two.world.leaveLocalNetwork(two.laptop.host(), true);
+    CHECK(two.eventually([&] { return isInTailnet(true); }));
+    SUBCASE("at once") {
+      two.world.leaveLocalNetwork(two.laptop.host(), false);
+    }
+    SUBCASE("but not while someone uses it") {
+      two.use();
+      two.world.leaveLocalNetwork(two.laptop.host(), false);
+      two.world.run(5min);
+      CHECK(isInTailnet(true));
+      two.laptop.node().stopUsing(two.desk.key());
+    }
+    CHECK(two.eventually([&] { return isInTailnet(false); }));
+  }
+  SUBCASE("or as someone chose, also during a session") {
+    two.use();
+    bool wasAway = false;
+    two.laptop.onView = [&] {
+      wasAway = wasAway || two.laptop.sees(two.desk).stage != Stage::connected;
+    };
+    setRoute(two.laptop, two.desk, app::Route::tailnet);
+    CHECK(two.eventually([&] { return isInTailnet(true) && two.isUsed(); }));
+    two.world.run(5min);
+    CHECK(isInTailnet(true));
+    setRoute(two.laptop, two.desk, app::Route::local);
+    CHECK(two.eventually([&] { return isInTailnet(false) && two.isUsed(); }));
+    CHECK(!wasAway);
+  }
+  SUBCASE("and one that is reached in both ways at once is not told about it") {
+    for (int round = 0; round < 20; ++round) {
+      two.laptop.crash();
+      two.laptop.start();
+      REQUIRE(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+    }
+    CHECK(!two.desk.wasTold(Notice::What::notPaired));
+    CHECK(!two.laptop.wasTold(Notice::What::notPaired));
+  }
+  SUBCASE("and what works is kept until the chosen one does") {
+    two.world.leaveLocalNetwork(two.laptop.host(), true);
+    CHECK(two.eventually([&] { return isInTailnet(true); }));
+    setRoute(two.laptop, two.desk, app::Route::local);
+    two.world.run(5min);
+    CHECK(isInTailnet(true));
+    two.world.leaveLocalNetwork(two.laptop.host(), false);
+    CHECK(two.eventually([&] { return isInTailnet(false); }));
+  }
 }
 
 TEST_CASE("when one forgets the other, both do") {

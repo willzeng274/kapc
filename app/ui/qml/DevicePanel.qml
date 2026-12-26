@@ -7,9 +7,11 @@ import kapc.view
 SidePanel {
     id: panel
 
+    required property Program program
     required property Device device // Nothing while it is closed.
 
     title: qsTr("Device settings")
+    onOpenChanged: program.look(open)
 
     Flickable {
         id: area
@@ -26,6 +28,7 @@ SidePanel {
             width: area.width
             active: panel.device !== null
             sourceComponent: DeviceSettings {
+                program: panel.program
                 device: panel.device
                 onForgotten: panel.closeAsked()
             }

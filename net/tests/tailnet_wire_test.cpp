@@ -112,7 +112,8 @@ std::optional<net::Wire::Received> receive(net::Wire& wire) {
 
 TEST_CASE("addresses of a tailnet are known") {
   const auto isIn = [](const char* const text) {
-    return net::isInTailnet(net::lookUp(text, 1).at(0));
+    CHECK(net::isInTailnet(text) == net::isInTailnet(net::lookUp(text, 1).at(0)));
+    return net::isInTailnet(text);
   };
   CHECK(isIn("100.64.0.1"));
   CHECK(isIn("100.127.255.254"));

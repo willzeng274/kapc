@@ -42,7 +42,7 @@ Flickable {
         spacing: Theme.size.gutter
 
         SectionTitle {
-            text: qsTr("Sessions")
+            text: qsTr("Defaults")
         }
         Card {
             QualityRows {
@@ -62,41 +62,16 @@ Flickable {
                     onAsked: value => page.preferences.prefer = value
                 }
             }
-            Words {
-                Layout.fillWidth: true
-                text: page.preferences.prefer === Preferences.Sharp
-                      ? qsTr("Keeps the picture sharp on a slow network, so motion can lag.")
-                      : page.preferences.prefer === Preferences.Fast
-                      ? qsTr("Keeps up with motion on a slow network, so the picture softens.")
-                      : qsTr("Keeps up with motion while you control the other device, and stays sharp while you only watch.")
-                color: Theme.color.muted
-                font.pixelSize: Theme.font.small
-                wrapMode: Text.Wrap
-            }
             ToggleRow {
                 text: qsTr("Clipboard sync")
                 on: page.preferences.clipboard
                 onAsked: on => page.preferences.clipboard = on
             }
             ToggleRow {
-                text: qsTr("Sound of the other device")
+                text: qsTr("Sound")
+                hint: qsTr("Plays the sound of the other device here")
                 on: page.preferences.sound
                 onAsked: on => page.preferences.sound = on
-            }
-        }
-
-        SectionTitle {
-            text: qsTr("This device")
-        }
-        Card {
-            FormRow {
-                text: qsTr("Name")
-                Field {
-                    implicitWidth: 220
-                    name: qsTr("Name of this device")
-                    text: page.preferences.name
-                    onEditingFinished: page.preferences.name = text
-                }
             }
             ToggleRow {
                 text: qsTr("Receive while closed")
@@ -116,6 +91,15 @@ Flickable {
                 on: page.preferences.virtualScreen
                 onAsked: on => page.preferences.virtualScreen = on
             }
+            FormRow {
+                text: qsTr("Name of this device")
+                Field {
+                    implicitWidth: Theme.size.column
+                    name: qsTr("Name of this device")
+                    text: page.preferences.name
+                    onEditingFinished: page.preferences.name = text
+                }
+            }
         }
 
         RowLayout {
@@ -131,7 +115,10 @@ Flickable {
             }
         }
         Card {
+            padding: 0
+            spacing: 0
             Repeater {
+                id: shortcutList
                 // In the order of Preferences.Action.
                 model: [qsTr("Take or yield control"), qsTr("Pause or resume"), qsTr("Full screen"),
                     qsTr("Messages and files"), qsTr("Stream settings"), qsTr("Stop or start sharing"),
@@ -141,6 +128,7 @@ Flickable {
                     required property int index
 
                     text: modelData
+                    last: index === shortcutList.count - 1
                     action: index
                     preferences: page.preferences
                 }
@@ -153,11 +141,13 @@ Flickable {
         }
         Card {
             visible: permissionList.count > 0
+            padding: 0
+            spacing: 0
             Repeater {
                 id: permissionList
                 model: permissions.list
 
-                RowLayout {
+                ListRow {
                     id: permission
 
                     required property int index
@@ -165,29 +155,21 @@ Flickable {
                     required property string why
                     required property bool allowed
 
-                    Layout.fillWidth: true
-                    spacing: Theme.size.gutter
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 1
-                        Words {
-                            text: permission.name
+                    text: name
+                    last: index === permissionList.count - 1
+                    Row {
+                        spacing: Theme.size.gutter
+                        Dot {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: permission.allowed ? qsTr("Allowed") : qsTr("Not allowed")
+                            color: permission.allowed ? Theme.color.online : Theme.color.busy
                         }
-                        Words {
-                            text: permission.why
-                            color: Theme.color.muted
-                            font.pixelSize: Theme.font.small
+                        ActionButton {
+                            width: 84
+                            text: permission.allowed ? qsTr("Settings") : qsTr("Allow")
+                            hint: permission.why
+                            onTriggered: permissions.ask(permission.index)
                         }
-                    }
-                    Dot {
-                        name: permission.allowed ? qsTr("Allowed") : qsTr("Not allowed")
-                        color: permission.allowed ? Theme.color.online : Theme.color.busy
-                    }
-                    ActionButton {
-                        visible: !permission.allowed
-                        text: qsTr("Allow")
-                        onTriggered: permissions.ask(permission.index)
                     }
                 }
             }

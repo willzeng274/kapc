@@ -1,7 +1,10 @@
 #include "device.hpp"
 
+#include <net/tailnet_wire.hpp>
+
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace view {
 namespace {
@@ -85,14 +88,29 @@ QString Device::id() const {
           .toHex());
 }
 
-int Device::latency() const {
-  return static_cast<int>(milliseconds(computer_.roundTrip) + 0.5);
+QString Device::connection() const {
+  if (!isOnline()) {
+    return tr("Offline");
+  }
+  return tr("%1 · %2 ms")
+      .arg(computer_.inTailnet ? tr("Tailscale") : tr("LAN"))
+      .arg(std::lround(milliseconds(computer_.roundTrip)));
 }
 
-QStringList Device::addresses() const {
+QString Device::localAddress() const {
+  // Computers find the IPv6 ones by themselves, and nobody can read them.
+  const auto found = std::ranges::find_if(known_.addresses, [](const auto& address) {
+    return !net::isInTailnet(address) && address.find(':') == std::string::npos;
+  });
+  return found == known_.addresses.end() ? QString{} : QString::fromStdString(*found);
+}
+
+QStringList Device::tailnetAddresses() const {
   QStringList result;
   for (const auto& address : known_.addresses) {
-    result.append(QString::fromStdString(address));
+    if (net::isInTailnet(address)) {
+      result.append(QString::fromStdString(address));
+    }
   }
   return result;
 }
@@ -298,9 +316,9 @@ void Device::addAddress(const QString& address) {
     refresh();
   }
 }
-void Device::removeAddress(const QString& address) {
-  changeKnown(
-      [text = address.toStdString()](app::Known& known) { std::erase(known.addresses, text); });
+void Device::setRoute(const Route route) {
+  changeKnown([route](app::Known& known) { known.route = static_cast<app::Route>(route); });
+  refresh();
 }
 
 void Device::say(const QString& text) {

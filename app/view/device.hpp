@@ -27,9 +27,12 @@ class Device final : public QObject {
   Q_PROPERTY(QString name READ name WRITE setName NOTIFY changed)
   Q_PROPERTY(bool known READ isKnown NOTIFY changed)
   Q_PROPERTY(bool online READ isOnline NOTIFY changed)
-  Q_PROPERTY(int latency READ latency NOTIFY changed)
-  Q_PROPERTY(QStringList addresses READ addresses NOTIFY changed)
-  Q_PROPERTY(QString address READ address NOTIFY changed)
+  // How it is reached now, for people.
+  Q_PROPERTY(QString connection READ connection NOTIFY changed)
+  Q_PROPERTY(Route route READ route WRITE setRoute NOTIFY changed)
+  // The newest name or IPv4 address on the local network, and all in Tailscale.
+  Q_PROPERTY(QString localAddress READ localAddress NOTIFY changed)
+  Q_PROPERTY(QStringList tailnetAddresses READ tailnetAddresses NOTIFY changed)
   Q_PROPERTY(Pairing pairing READ pairing NOTIFY changed)
   Q_PROPERTY(QString code READ code NOTIFY changed)
 
@@ -84,6 +87,10 @@ public:
   };
   Q_ENUM(State)
 
+  // In the order of app::Route.
+  enum class Route { Automatic = 1, Local, Tailscale };
+  Q_ENUM(Route)
+
   enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
@@ -100,9 +107,10 @@ public:
   [[nodiscard]] QString name() const { return QString::fromStdString(computer_.name); }
   [[nodiscard]] bool isKnown() const { return computer_.known; }
   [[nodiscard]] bool isOnline() const { return computer_.stage == app::Stage::connected; }
-  [[nodiscard]] int latency() const; // In milliseconds.
-  [[nodiscard]] QStringList addresses() const;
-  [[nodiscard]] QString address() const { return QString::fromStdString(computer_.address); }
+  [[nodiscard]] QString connection() const;
+  [[nodiscard]] Route route() const { return static_cast<Route>(known_.route); }
+  [[nodiscard]] QString localAddress() const;
+  [[nodiscard]] QStringList tailnetAddresses() const;
   [[nodiscard]] Pairing pairing() const;
   [[nodiscard]] QString code() const { return QString::fromStdString(computer_.code); }
 
@@ -147,6 +155,7 @@ public:
   [[nodiscard]] Controller controller() const;
 
   void setName(const QString& name);
+  void setRoute(Route route);
   void setPaused(bool on);
   void setControls(bool on);
   void setClipboard(bool on);
@@ -177,7 +186,6 @@ public slots:
   void refresh();
   void forget();
   void addAddress(const QString& address);
-  void removeAddress(const QString& address);
 
   void say(const QString& text);
   void clearTalk();

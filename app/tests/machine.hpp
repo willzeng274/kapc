@@ -27,6 +27,7 @@ public:
   app::Node& node() { return *node_; }
   [[nodiscard]] net::Key key() const;
   [[nodiscard]] std::string address() const { return std::to_string(host_); }
+  [[nodiscard]] std::string tailnetAddress() const;
   [[nodiscard]] World::Host host() const { return host_; }
 
   // What it knows about another one. Empty if that is nothing.

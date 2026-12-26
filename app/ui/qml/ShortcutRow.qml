@@ -1,10 +1,9 @@
 import QtQuick
-import QtQuick.Layouts
 import kapc.ui
 import kapc.view
 
 // An action and its shortcut, which can be replaced by pressing another.
-FormRow {
+ListRow {
     id: row
 
     required property Preferences preferences
@@ -23,11 +22,10 @@ FormRow {
             property bool wasRefused: false
 
             anchors.centerIn: parent
-            text: !input.waiting ? row.preferences.shortcuts[row.action]
+            // The signs for the keys are drawn close together, so they get a thin space.
+            text: !input.waiting ? row.preferences.shortcuts[row.action].replace(/([⌃⌥⇧⌘])/g, "$1\u2009")
                 : wasRefused ? qsTr("Try another") : qsTr("Press keys")
-            color: Theme.color.secondary
-            font.family: Theme.font.mono
-            font.pixelSize: Theme.font.small
+            color: input.waiting ? Theme.color.secondary : Theme.color.text
         }
         ShortcutInput {
             id: input

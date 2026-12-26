@@ -23,6 +23,7 @@ public:
   void setStartsAtLogin(bool on);
 
 public slots:
+  // Or shows where to take it back.
   void ask(int row);
 
 signals:

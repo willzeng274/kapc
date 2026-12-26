@@ -7,8 +7,6 @@ Item {
     id: row
 
     required property Device device
-    // An address of only this network means nothing to anyone.
-    readonly property string place: device.address.startsWith("fe80:") ? qsTr("On this network") : device.address
     required property bool last
     property string whyNotUse
 
@@ -35,6 +33,13 @@ Item {
         Accessible.name: qsTr("Open messages for %1").arg(row.device.name)
         Accessible.onPressAction: row.talkAsked()
         onClicked: row.talkAsked()
+    }
+
+    TextMetrics {
+        id: widest
+        font.pixelSize: Theme.font.small
+        font.weight: Font.Medium
+        text: qsTr("Control screen")
     }
 
     RowLayout {
@@ -72,14 +77,14 @@ Item {
                 font.weight: Font.Medium
             }
             Words {
-                text: row.device.online ? row.place + " · " + row.device.latency + " ms"
-                                        : qsTr("Offline")
+                text: row.device.connection
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.tiny
             }
         }
 
         ActionButton {
+            visible: row.device.online || row.isUsed
             small: true
             text: qsTr("Message")
             hint: qsTr("Messages and files")
@@ -87,6 +92,8 @@ Item {
         }
         ActionButton {
             visible: row.device.online || row.isUsed
+            // As wide as it ever gets, so that nothing moves.
+            Layout.preferredWidth: Math.ceil(widest.advanceWidth) + 22
             small: true
             kind: row.isUsed ? ActionButton.Live : ActionButton.Quiet
             text: !row.isUsed ? qsTr("Control screen")

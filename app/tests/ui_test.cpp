@@ -140,6 +140,13 @@ struct Two {
     atLaptop.takePicture("empty");
     atLaptop.press("Add device");
     atLaptop.takePicture("add");
+    laptop.program->program().setTailnet(
+        {{.name = "phone", .addresses = {"phone.example.ts.net"}},
+         {.name = "tower", .addresses = {"tower.example.ts.net"}, .isOnline = true}});
+    atLaptop.press("Add manually: Tailscale");
+    CHECK(waitFor([&] { return atLaptop.sees("Tailscale device") && atLaptop.sees("tower"); }));
+    atLaptop.takePicture("add tailscale");
+    atLaptop.press("Add manually: LAN");
     atLaptop.type("Name or IP address", "127.0.0.1");
     atLaptop.hold(Qt::Key_Return);
     REQUIRE(waitFor([&] { return atDesk.sees("Approve") && atLaptop.sees("Pairing code"); }));
@@ -172,6 +179,8 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atLaptop.press("Close");
   atLaptop.press("Settings");
   atLaptop.takePicture("settings");
+  atLaptop.scroll(-2000);
+  atLaptop.takePicture("settings end");
   atLaptop.press("Close settings");
 
   atLaptop.press("Control screen");
