@@ -10,6 +10,10 @@
 
 namespace video {
 
+bool maySeeScreens() {
+  return CGPreflightScreenCaptureAccess();
+}
+
 std::vector<Screen> screens() {
   std::uint32_t count = 0;
   CGGetActiveDisplayList(0, nullptr, &count);

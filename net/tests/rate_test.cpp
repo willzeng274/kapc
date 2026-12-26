@@ -132,6 +132,55 @@ TEST_CASE("Wi-Fi that freezes is not mistaken for a full network") {
   }
 }
 
+TEST_CASE("a pause with losses is not the speed of the network") {
+  // What a weak Wi-Fi did between two Macs. Most packets of a moment are lost, and few
+  // arrive in it.
+  Network network{{.delay = 5ms, .bytesPerSecond = perSecond(100), .longestQueue = 30ms}};
+  Video video{network};
+  measure(network, 5s);
+  for (int pause = 0; pause < 3; ++pause) {
+    network.options().loss = 0.8;
+    network.options().bytesPerSecond = perSecond(2);
+    network.run(150ms);
+    network.options().loss = 0;
+    network.options().bytesPerSecond = perSecond(100);
+    network.run(1s);
+    CHECK(network.a().link.statistics().bytesPerSecond > perSecond(15));
+    network.run(2s);
+  }
+  CHECK(measure(network, 5s).arrived > 0.6);
+}
+
+TEST_CASE("Wi-Fi as it was measured carries most of what it can") {
+  for (const double megabits : {5.0, 20.0, 50.0}) {
+    CAPTURE(megabits);
+    Network network{{.delay = 15ms,
+                     .bytesPerSecond = perSecond(megabits),
+                     .longestQueue = 100ms,
+                     .likeWifi = true}};
+    Video video{network};
+    measure(network, 5s);
+    const auto result = measure(network, 40s);
+    CHECK(result.arrived > 0.6);
+    CHECK(result.usualWait < 20ms);
+    CHECK(result.longWait < 80ms);
+  }
+}
+
+TEST_CASE("a queue is noticed also when everything arrives in bunches") {
+  // A busy Wi-Fi collects packets and lets them go together.
+  Network network{{.delay = 5ms,
+                   .bytesPerSecond = perSecond(40),
+                   .longestQueue = 1s,
+                   .freezeEvery = 90ms,
+                   .freezeFor = 45ms}};
+  Video video{network};
+  measure(network, 5s);
+  const auto result = measure(network, 20s);
+  CHECK(result.arrived > 0.3); // Half of the time it is open.
+  CHECK(result.usualWait < 60ms);
+}
+
 TEST_CASE("few packets are lost when queues are too short to notice them") {
   // macOS drops what waits for long to go out over Wi-Fi.
   for (const double megabits : {20.0, 200.0}) {
@@ -168,6 +217,16 @@ TEST_CASE("new room is found again") {
   network.options().bytesPerSecond = perSecond(60);
   measure(network, 5s);
   CHECK(measure(network, 5s).arrived > 0.6);
+}
+
+TEST_CASE("new room is found also by an encoder that uses only half of the rate") {
+  Network network{{.delay = 10ms, .bytesPerSecond = perSecond(5)}};
+  Video video{network};
+  video.busy = 0.55;
+  measure(network, 5s);
+  network.options().bytesPerSecond = perSecond(60);
+  measure(network, 10s);
+  CHECK(network.a().link.statistics().bytesPerSecond > perSecond(40));
 }
 
 TEST_CASE("a still picture does not change the rate") {

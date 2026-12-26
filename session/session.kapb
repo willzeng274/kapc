@@ -77,12 +77,23 @@ message StopShowing = 8 {
 }
 
 # A frame could not be decoded. The next one must not need it.
+enum WhyDark : u8 {
+  not_allowed = 1          # The system does not let the program see the screen.
+  failed = 2               # It sleeps, or is gone.
+}
+
+# There is no picture to send. It is tried again until there is one.
+message StaysDark = 9 {
+  why: WhyDark
+}
+
 message WantWhole = 4 {
 }
 
 # For every frame, once it is shown or given up. Not many more are sent than are
 # done, so a slow computer does not fall behind.
 message Done = 6 {
+  left: u16                # So many arrived and are not decoded yet.
 }
 
 enum Codec : u8 {

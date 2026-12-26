@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -22,8 +24,10 @@ ScreenViewer::ScreenViewer(std::function<void()> wake,
 
 void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   receiver_.reset();
+  dark_ = Dark::no;
   wantsWhole_ = false;
   done_ = 0;
+  left_ = 0;
   receiver_.emplace([this](video::Receiver::Decoded decoded) {
     if (decoded.picture) {
       {
@@ -38,6 +42,7 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
       wantsWhole_ = true;
     }
     ++done_;
+    --left_;
     wake_();
   });
   const auto& quality = wish.quality;
@@ -73,6 +78,7 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
   if (stream == net::Stream::video) {
     const auto video = kapb::decode<Video>(message);
     if (video && receiver_ && video->watch == number_) {
+      dark_ = Dark::no;
       {
         const std::lock_guard lock{mutex_};
         statistics_.delay = std::chrono::microseconds{video->delay};
@@ -81,11 +87,16 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
           arrived_.pop_front();
         }
       }
+      ++left_;
       receiver_->give(
           {.codec = video->codec == Codec::h264 ? video::Codec::h264 : video::Codec::hevc,
            .whole = video->whole,
            .bytes = {video->data.begin(), video->data.end()}});
     }
+    return true;
+  }
+  if (const auto stays = kapb::decode<StaysDark>(message)) {
+    dark_ = stays->why == WhyDark::not_allowed ? Dark::notAllowed : Dark::failed;
     return true;
   }
   const auto told = kapb::decode<Screens>(message);
@@ -113,7 +124,8 @@ void ScreenViewer::update(net::Link& link) {
     send(WantWhole{}, net::Stream::control, link);
   }
   for (auto done = done_.exchange(0); done > 0; --done) {
-    send(Done{}, net::Stream::control, link);
+    const auto left = std::clamp<int>(left_, 0, std::numeric_limits<std::uint16_t>::max());
+    send(Done{.left = static_cast<std::uint16_t>(left)}, net::Stream::control, link);
   }
 }
 

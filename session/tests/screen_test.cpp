@@ -127,6 +127,16 @@ TEST_CASE("a screen that cannot be captured is tried again") {
   CHECK(test.started == 2);
 }
 
+TEST_CASE("the viewer is told that there is no picture, until there is one") {
+  Watching test;
+  test.works = false;
+  test.viewer.watch({.screen = 7}, test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.viewer.dark() != session::Dark::no; }));
+  test.works = true;
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  CHECK(test.viewer.dark() == session::Dark::no);
+}
+
 TEST_CASE("the picture comes back after a frame that cannot be decoded") {
   Watching test;
   test.viewer.watch({.screen = 7}, test.both.b.link());
@@ -173,6 +183,25 @@ TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
   CHECK(statistics.pictures < 25);
   CHECK(statistics.bytes > 0);
   CHECK(test.viewer.statistics(net::Clock::now() + std::chrono::seconds{2}).pictures == 0);
+}
+
+TEST_CASE("video goes on while the answers of the viewer are late") {
+  Watching test;
+  test.viewer.watch({.screen = 7, .quality = {.perSecond = 60}}, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  // As over a network that pauses. What the viewer says does not get out.
+  test.both.b.update = [](net::Time) { return net::Time::max(); };
+  std::size_t before = 0;
+  int arrived = 0;
+  test.both.b.onMessage = [&](const net::MessageReceived& received) {
+    arrived += received.stream == net::Stream::video ? 1 : 0;
+    test.viewer.on(received.stream, received.message, net::Clock::now());
+  };
+  for (; before < 15; ++before) {
+    test.give(plain(before % 2 == 0 ? 0xFFC04020 : 0xFF2040C0));
+    test.both.runFor(std::chrono::milliseconds{16});
+  }
+  CHECK(arrived > 10);
 }
 
 TEST_CASE("video stays below the rate that the viewer asked for") {

@@ -128,6 +128,11 @@ struct Link::State {
            std::ranges::any_of(streamsOut, [](const auto& stream) { return stream.hasPiece(); });
   }
 
+  // Input is so little that it never fills a network, so it waits for nothing.
+  [[nodiscard]] bool hasInput() const {
+    return streamsOut[static_cast<std::size_t>(Stream::input)].hasPiece();
+  }
+
   std::optional<Bytes> takePacket(const Time now) {
     if (closed) {
       return std::nullopt;
@@ -147,7 +152,7 @@ struct Link::State {
     const bool dataDue = hasData() && now >= maySend && !heldBack;
     const bool reportDue = reportAt && now >= *reportAt;
     const bool pingDue = ping || now - lastSent >= kQuiet;
-    if (!dataDue && !reportDue && !pingDue && !closing) {
+    if (!dataDue && !hasInput() && !reportDue && !pingDue && !closing) {
       return std::nullopt;
     }
 
@@ -159,8 +164,8 @@ struct Link::State {
       closed = true;
       return seal(text);
     }
+    addPieces(text, packet, Stream::input);
     if (dataDue) {
-      addPieces(text, packet, Stream::input);
       addPieces(text, packet, Stream::control);
       while (!datagrams.empty() && add(text, wire::Datagram{.data = datagrams.front()})) {
         datagrams.pop_front();
@@ -420,6 +425,9 @@ struct Link::State {
       return Time::max();
     }
     auto at = std::min(lastSent + kQuiet, lastReceived + kSilentTooLong);
+    if (hasInput()) {
+      return Time::min();
+    }
     if (hasData() && hasRoom()) {
       at = std::min(at, maySend);
     }

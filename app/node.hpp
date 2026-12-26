@@ -68,6 +68,7 @@ struct Computer {
   std::optional<bool> staysAwake{};
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
+  session::Dark dark{};
   std::optional<bool> mayControl{};
   std::shared_ptr<const desktop::Pointer> pointer{};
   std::chrono::microseconds roundTrip{};

@@ -826,6 +826,7 @@ std::vector<Computer> Node::describe() {
     computer.staysAwake = session.staysAwake();
     computer.screens = session.viewer().screens();
     computer.watched = peer->applied.wish.screen;
+    computer.dark = session.viewer().dark();
     computer.mayControl = session.controller().allowed();
     if (const auto& pointer = session.controller().pointer();
         pointer && (!peer->pointer || *peer->pointer != *pointer)) {

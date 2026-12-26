@@ -150,6 +150,20 @@ int Device::screen() const {
                                           : static_cast<int>(found - computer_.screens.begin());
 }
 
+QString Device::whyDark() const {
+  switch (computer_.dark) {
+  case session::Dark::no:
+    return {};
+  case session::Dark::notAllowed:
+    return tr("Allow Screen Recording for kapc in the System Settings of %1, then open kapc there "
+              "again.")
+        .arg(name());
+  case session::Dark::failed:
+    return tr("The screen of %1 cannot be seen now. It may be asleep. Trying again…").arg(name());
+  }
+  return {};
+}
+
 QVariantMap Device::statistics() const {
   const auto& video = computer_.video;
   return {{QStringLiteral("width"), video.size.width},

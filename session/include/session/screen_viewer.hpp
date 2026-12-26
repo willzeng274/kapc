@@ -27,6 +27,9 @@ struct Wish {
   bool operator==(const Wish&) const = default;
 };
 
+// Why the other computer has no picture of its screen.
+enum class Dark : std::uint8_t { no, notAllowed, failed };
+
 struct ViewerStatistics {
   video::Size size{};
   int pictures{};      // In the last second.
@@ -48,6 +51,8 @@ public:
   [[nodiscard]] const std::vector<video::Screen>& screens() const { return screens_; }
 
   [[nodiscard]] ViewerStatistics statistics(net::Time now) const;
+  // Until the next picture.
+  [[nodiscard]] Dark dark() const { return dark_; }
 
   void watch(const Wish& wish, net::Link& link);
   void stop(net::Link& link);
@@ -69,7 +74,9 @@ private:
   ViewerStatistics statistics_;
   std::atomic<bool> wantsWhole_{};
   std::atomic<int> done_{}; // Frames, not told yet.
-  std::uint32_t number_{};  // Of the last time that watch was called.
+  std::atomic<int> left_{}; // Frames that are not done.
+  Dark dark_{};
+  std::uint32_t number_{}; // Of the last time that watch was called.
   std::optional<video::Receiver> receiver_;
 };
 

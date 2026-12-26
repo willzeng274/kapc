@@ -55,6 +55,7 @@ private:
 
   void forgetOld(Time now);
   [[nodiscard]] std::chrono::microseconds shortestTrip(Time since) const;
+  [[nodiscard]] std::chrono::microseconds usualTrip() const;
   [[nodiscard]] double arrivingPerSecond() const;
   [[nodiscard]] double sendingPerSecond() const;
   [[nodiscard]] bool isUsed(Time now) const;
@@ -65,6 +66,7 @@ private:
   double usualLoss_{};
   double limit_{}; // What arrived the last time it was too much. 0 if never.
   Time changedAt_;
+  Time slowedAt_;
   Time heldBackAt_{};
   Time lastArrivalAt_{};
   Time resumedAt_{}; // After a pause.

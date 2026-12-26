@@ -22,6 +22,10 @@ namespace video {
 
 // ---- which screens there are ----
 
+bool maySeeScreens() {
+  return true; // Neither system asks.
+}
+
 #ifdef _WIN32
 
 namespace {

@@ -26,6 +26,10 @@ struct Screen {
 [[nodiscard]] std::vector<Screen> screens();
 
 // Takes a picture of a screen whenever something on it changes.
+// Whether the system lets this program see the screens. macOS only starts to do that
+// after the program was started again.
+[[nodiscard]] bool maySeeScreens();
+
 class Capture {
 public:
   // Gets every new picture, on another thread. Nothing means that it ended, for

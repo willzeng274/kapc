@@ -38,6 +38,8 @@ class Device final : public QObject {
   Q_PROPERTY(bool paused READ isPaused WRITE setPaused NOTIFY changed)
   Q_PROPERTY(bool controls READ controls WRITE setControls NOTIFY changed)
   Q_PROPERTY(bool mayControl READ mayControl NOTIFY changed)
+  // Why there is no picture. Empty if there is one, or soon.
+  Q_PROPERTY(QString whyDark READ whyDark NOTIFY changed)
   Q_PROPERTY(bool clipboard READ clipboard WRITE setClipboard NOTIFY changed)
   Q_PROPERTY(bool listens READ listens WRITE setListens NOTIFY changed)
   Q_PROPERTY(bool speaks READ speaks WRITE setSpeaks NOTIFY changed)
@@ -113,6 +115,7 @@ public:
   [[nodiscard]] bool speaks() const { return computer_.use && computer_.use->speak; }
   [[nodiscard]] QStringList screens() const;
   [[nodiscard]] int screen() const;
+  [[nodiscard]] QString whyDark() const;
   [[nodiscard]] QVariantMap statistics() const;
 
   [[nodiscard]] bool asks() const { return computer_.theirs == session::Access::asked; }

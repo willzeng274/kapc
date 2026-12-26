@@ -158,17 +158,18 @@ TEST_CASE("pictures get smaller before there are too few") {
                           [&] { return 0xFF000000 | static_cast<std::uint32_t>(random()); });
     noise.push_back(video::fromPixels(pixels, size));
   }
-  const auto run = [&](const int least) {
+  const auto sizeWith = [&](const int least) {
+    std::atomic<int> width{};
+    video::Receiver receiver{[&](const video::Receiver::Decoded& decoded) {
+      width = decoded.picture ? decoded.picture->size().width : width.load();
+    }};
     video::Sender sender{{.perSecond = 60, .leastPerSecond = least}, [] {}};
     double unsent = 0;
-    auto before = Clock::now();
-    auto next = before;
+    const auto start = Clock::now();
+    auto before = start;
+    auto next = start;
     std::size_t number = 0;
-    int frames = 0;
-    constexpr auto kSettle = 3s;
-    constexpr auto kMeasure = 3s;
-    const auto start = before;
-    while (before < start + kSettle + kMeasure) {
+    while (before < start + 4s) {
       std::this_thread::sleep_for(1ms);
       const auto now = Clock::now();
       unsent = std::max(0.0, unsent - kSlow * std::chrono::duration<double>{now - before}.count());
@@ -177,17 +178,15 @@ TEST_CASE("pictures get smaller before there are too few") {
         next += 16'667us;
         sender.show(noise[number++ % noise.size()]);
       }
-      if (const auto made = sender.take()) {
+      if (auto made = sender.take()) {
         unsent += static_cast<double>(made->frame.bytes.size());
-        frames += now > start + kSettle ? 1 : 0;
+        receiver.give(std::move(made->frame));
       }
       sender.setRoom(kSlow, static_cast<std::size_t>(unsent));
     }
-    return frames / std::chrono::duration<double>{kMeasure}.count();
+    return width.load();
   };
-  const double few = run(5);
-  const double many = run(55);
-  MESSAGE("pictures a second: ", few, " and ", many);
-
-  CHECK(many > 1.3 * few);
+  const auto withMany = sizeWith(55);
+  CHECK(withMany < size.width);
+  CHECK(withMany <= sizeWith(5));
 }
