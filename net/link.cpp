@@ -21,7 +21,7 @@ using Microseconds = std::chrono::microseconds;
 using PartSize = std::uint16_t;
 using Number = std::uint64_t;
 constexpr std::size_t kSmallestPacket = sizeof(Number) + kTagSize;
-constexpr std::size_t kRoom = kLargestPacket - kSmallestPacket;
+constexpr std::size_t kRoom = kLargestPacket - kAddressing - kSmallestPacket;
 
 template <typename Message>
 constexpr std::size_t kOverhead = sizeof(PartSize) + kapb::kHeaderSize + Message::kFixedSize;

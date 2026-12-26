@@ -18,6 +18,8 @@ using Time = Clock::time_point;
 // Every IPv6 network carries packets of 1280 bytes (RFC 8200), and so does
 // Tailscale. An IPv6 header takes 40 of them and a UDP header 8.
 inline constexpr std::size_t kLargestPacket = 1280 - 40 - 8;
+// An endpoint puts its own bytes in front of what a link sends.
+inline constexpr std::size_t kAddressing = 1 + sizeof(std::uint32_t);
 
 // Messages in one stream arrive in order. Streams do not wait for each other,
 // and the first ones are sent first.

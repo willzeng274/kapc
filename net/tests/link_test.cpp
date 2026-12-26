@@ -160,6 +160,6 @@ TEST_CASE("packets never go over the size every network carries") {
     network.b().link.send(Stream::bulk, message(3000, id));
   }
   network.run(2s);
-  CHECK(network.a().largestPacket == net::kLargestPacket);
+  CHECK(network.a().largestPacket == net::kLargestPacket - net::kAddressing);
   CHECK(network.b().largestPacket <= net::kLargestPacket);
 }

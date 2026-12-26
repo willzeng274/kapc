@@ -43,6 +43,9 @@ crypto_aead_ctx start(const Key& key, const std::uint64_t number) {
 } // namespace
 
 void fillRandom(std::span<std::byte> bytes) {
+  if (bytes.empty()) {
+    return; // Windows calls this a mistake.
+  }
 #ifdef _WIN32
   const auto failed = BCryptGenRandom(nullptr, raw(bytes), static_cast<ULONG>(bytes.size()),
                                       BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0;

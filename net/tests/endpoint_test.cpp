@@ -1,0 +1,153 @@
+#include <net/endpoint.hpp>
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <thread>
+#include <variant>
+
+using namespace std::chrono_literals;
+using net::Clock;
+using net::Endpoint;
+
+namespace {
+
+Endpoint makeEndpoint(const net::KeyPair& own = net::makeKeyPair()) {
+  auto socket = net::Socket::open(0);
+  REQUIRE(socket);
+  return Endpoint{std::move(*socket), own};
+}
+
+net::Address here(const std::string& host, const Endpoint& endpoint) {
+  const auto addresses = net::lookUp(host, endpoint.port());
+  REQUIRE(!addresses.empty());
+  return addresses.front();
+}
+
+// Runs both until one of them has an event of this kind.
+template <typename Kind> std::optional<Kind> next(Endpoint& wanted, Endpoint& other) {
+  const auto end = Clock::now() + 5s;
+  while (Clock::now() < end) {
+    static_cast<void>(other.run(Clock::now()));
+    if (const auto event = wanted.run(Clock::now() + 1ms)) {
+      if (const auto* kind = std::get_if<Kind>(&*event)) {
+        return *kind;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+} // namespace
+
+TEST_CASE("addresses") {
+  const auto ipv4 = net::lookUp("192.0.2.7", 80);
+  REQUIRE(ipv4.size() == 1);
+  CHECK(net::toString(ipv4[0]) == "192.0.2.7:80");
+  const auto ipv6 = net::lookUp("2001:db8::1", 80);
+  REQUIRE(ipv6.size() == 1);
+  CHECK(net::toString(ipv6[0]) == "[2001:db8::1]:80");
+  CHECK(net::lookUp("no such host", 80).empty());
+}
+
+TEST_CASE("a port can only be used once") {
+  const auto first = net::Socket::open(0);
+  REQUIRE(first);
+  CHECK(!net::Socket::open(first->port()));
+}
+
+TEST_CASE("one computer calls another") {
+  const auto callerKey = net::makeKeyPair();
+  const auto answererKey = net::makeKeyPair();
+  auto caller = makeEndpoint(callerKey);
+  auto answerer = makeEndpoint(answererKey);
+
+  for (const auto* host : {"127.0.0.1", "::1"}) {
+    CAPTURE(host);
+    const auto id = caller.call(here(host, answerer));
+    CHECK(caller.link(id) == nullptr);
+
+    const auto atAnswerer = next<net::Connected>(answerer, caller);
+    REQUIRE(atAnswerer);
+    CHECK(!atAnswerer->weCalled);
+    CHECK(atAnswerer->other == callerKey.open);
+    REQUIRE(caller.link(id) != nullptr);
+
+    // Both ways.
+    const net::Bytes message(5000, std::byte{7});
+    caller.link(id)->send(net::Stream::control, message);
+    const auto received = next<net::Received>(answerer, caller);
+    REQUIRE(received);
+    CHECK(received->id == atAnswerer->id);
+    CHECK(std::get<net::MessageReceived>(received->event).message == message);
+
+    answerer.link(atAnswerer->id)->send(net::Stream::input, message);
+    CHECK(next<net::Received>(caller, answerer));
+
+    caller.close(id);
+    const auto closed = next<net::Closed>(answerer, caller);
+    REQUIRE(closed);
+    CHECK(closed->id == atAnswerer->id);
+    CHECK(answerer.link(closed->id) == nullptr);
+  }
+}
+
+TEST_CASE("the caller learns who answered, and both have the same transcript") {
+  const auto answererKey = net::makeKeyPair();
+  auto caller = makeEndpoint();
+  auto answerer = makeEndpoint(answererKey);
+  static_cast<void>(caller.call(here("::1", answerer)));
+  const auto atCaller = next<net::Connected>(caller, answerer);
+  REQUIRE(atCaller);
+  CHECK(atCaller->weCalled);
+  CHECK(atCaller->other == answererKey.open);
+  const auto atAnswerer = next<net::Connected>(answerer, caller);
+  REQUIRE(atAnswerer);
+  CHECK(atAnswerer->transcript == atCaller->transcript);
+}
+
+TEST_CASE("a link moves to another address without a break") {
+  auto caller = makeEndpoint();
+  auto answerer = makeEndpoint();
+  const auto id = caller.call(here("127.0.0.1", answerer));
+  const auto connected = next<net::Connected>(answerer, caller);
+  REQUIRE(connected);
+
+  caller.moveTo(id, here("::1", answerer));
+  caller.link(id)->send(net::Stream::control, net::Bytes(10));
+  CHECK(next<net::Received>(answerer, caller));
+  // The answer goes to the new address.
+  answerer.link(connected->id)->send(net::Stream::control, net::Bytes(10));
+  CHECK(next<net::Received>(caller, answerer));
+}
+
+TEST_CASE("strangers' packets do nothing") {
+  auto endpoint = makeEndpoint();
+  auto stranger = net::Socket::open(0);
+  REQUIRE(stranger);
+  const auto to = here("::1", endpoint);
+  for (std::size_t size = 0; size < 300; ++size) {
+    for (int kind = 0; kind < 4; ++kind) {
+      net::Bytes packet(size);
+      net::fillRandom(packet);
+      if (!packet.empty()) {
+        packet[0] = static_cast<std::byte>(kind);
+      }
+      stranger->send(to, packet);
+    }
+  }
+  CHECK(!endpoint.run(Clock::now() + 50ms));
+}
+
+TEST_CASE("another thread can end the wait") {
+  auto socket = net::Socket::open(0);
+  REQUIRE(socket);
+  const auto start = Clock::now();
+  std::thread waker{[&] {
+    std::this_thread::sleep_for(20ms);
+    socket->wake();
+  }};
+  socket->wait(start + 10s);
+  CHECK(Clock::now() - start < 5s);
+  waker.join();
+}

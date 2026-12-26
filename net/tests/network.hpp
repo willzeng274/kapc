@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <random>
 #include <vector>
 
@@ -27,10 +28,10 @@ public:
 
   struct Side {
     net::Link link;
-    std::vector<net::Event> events;
+    std::vector<net::Event> events{};
     std::uint64_t bytesSent{};
     std::size_t largestPacket{};
-    std::vector<std::chrono::microseconds> waits; // In the queue, for each packet.
+    std::vector<std::chrono::microseconds> waits{}; // In the queue, for each packet.
   };
   Side& a() { return *a_; }
   Side& b() { return *b_; }

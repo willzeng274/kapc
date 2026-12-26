@@ -13,8 +13,8 @@ Network::Network(const NetworkOptions options, const std::uint64_t seed)
   REQUIRE(answerer.read(caller.write()));
   REQUIRE(caller.read(answerer.write()));
   REQUIRE(answerer.read(caller.write()));
-  a_ = std::make_unique<Side>(Side{.link = net::Link{caller.ciphers(), now_}, .events = {}});
-  b_ = std::make_unique<Side>(Side{.link = net::Link{answerer.ciphers(), now_}, .events = {}});
+  a_.reset(new Side{net::Link{caller.ciphers(), now_}});
+  b_.reset(new Side{net::Link{answerer.ciphers(), now_}});
 }
 
 void Network::pump(Side& from, Cable& cable, const bool toB) {
