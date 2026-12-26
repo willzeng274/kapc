@@ -60,6 +60,8 @@ private:
   double limit_{}; // What arrived the last time it was too much. 0 if never.
   Time changedAt_;
   Time heldBackAt_{};
+  Time lastArrivalAt_{};
+  Time resumedAt_{}; // After a pause.
   std::chrono::microseconds waiting_{};
 
   std::deque<Arrival> arrivals_;

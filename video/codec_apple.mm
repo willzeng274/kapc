@@ -71,9 +71,9 @@ bool isWhole(const CMSampleBufferRef sample) {
   return !CFDictionaryContainsKey(first, kCMSampleAttachmentKey_NotSync);
 }
 
-std::optional<Bytes> toFrame(const Codec codec, const CMSampleBufferRef sample) {
-  Bytes frame;
-  if (isWhole(sample)) {
+std::optional<Frame> toFrame(const Codec codec, const CMSampleBufferRef sample) {
+  Frame frame{.codec = codec, .whole = isWhole(sample), .bytes = {}};
+  if (frame.whole) {
     const auto format = CMSampleBufferGetFormatDescription(sample);
     std::size_t count = 1;
     for (std::size_t index = 0; index < count; ++index) {
@@ -82,7 +82,7 @@ std::optional<Bytes> toFrame(const Codec codec, const CMSampleBufferRef sample) 
       if (readDescription(codec, format, index, &unit, &size, &count) != noErr) {
         return std::nullopt;
       }
-      addUnit(frame, std::as_bytes(std::span{unit, size}));
+      addUnit(frame.bytes, std::as_bytes(std::span{unit, size}));
     }
   }
   const auto block = CMSampleBufferGetDataBuffer(sample);
@@ -90,7 +90,7 @@ std::optional<Bytes> toFrame(const Codec codec, const CMSampleBufferRef sample) 
   if (CMBlockBufferCopyDataBytes(block, 0, data.size(), data.data()) != noErr) {
     return std::nullopt;
   }
-  frame.reserve(frame.size() + data.size());
+  frame.bytes.reserve(frame.bytes.size() + data.size());
   ByteView rest{data};
   while (rest.size() >= kSizeBytes) {
     std::uint32_t size{};
@@ -100,7 +100,7 @@ std::optional<Bytes> toFrame(const Codec codec, const CMSampleBufferRef sample) 
     if (size > rest.size()) {
       return std::nullopt;
     }
-    addUnit(frame, rest.first(size));
+    addUnit(frame.bytes, rest.first(size));
     rest = rest.subspan(size);
   }
   return frame;
@@ -123,7 +123,7 @@ struct Encoder::State {
   Owned<VTCompressionSessionRef> session;
   double bytesPerSecond{};
   std::int64_t count{};
-  std::optional<Bytes> frame;
+  std::optional<Frame> frame;
 
   ~State() {
     if (session) {
@@ -135,7 +135,7 @@ struct Encoder::State {
                       const VTEncodeInfoFlags flags, const CMSampleBufferRef sample) {
     auto& state = *static_cast<State*>(context);
     if ((flags & kVTEncodeInfo_FrameDropped) != 0) {
-      state.frame = Bytes{};
+      state.frame = Frame{};
     } else if (status == noErr && sample != nullptr) {
       state.frame = toFrame(state.codec, sample);
     }
@@ -174,7 +174,7 @@ std::optional<Encoder> Encoder::make(const Codec codec, const Size size,
   return Encoder{std::move(state)};
 }
 
-std::optional<Bytes> Encoder::encode(const Picture& picture, const double bytesPerSecond,
+std::optional<Frame> Encoder::encode(const Picture& picture, const double bytesPerSecond,
                                      const bool whole) {
   auto& state = *state_;
   const auto session = state.session.get();

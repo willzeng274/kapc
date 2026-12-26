@@ -9,8 +9,6 @@
 namespace video {
 namespace {
 
-using Bytes = std::vector<std::byte>;
-
 AVCodecID toId(const Codec codec) {
   return codec == Codec::h264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC;
 }
@@ -103,7 +101,7 @@ std::optional<Encoder> Encoder::make(const Codec codec, const Size size,
   return std::nullopt;
 }
 
-std::optional<Bytes> Encoder::encode(const Picture& picture, const double bytesPerSecond,
+std::optional<Frame> Encoder::encode(const Picture& picture, const double bytesPerSecond,
                                      const bool whole) {
   auto& state = *state_;
   auto& context = *state.context;
@@ -120,13 +118,15 @@ std::optional<Bytes> Encoder::encode(const Picture& picture, const double bytesP
   }
   const int result = avcodec_receive_packet(&context, state.packet.get());
   if (result == AVERROR(EAGAIN)) {
-    return Bytes{};
+    return Frame{};
   }
   if (result < 0) {
     return std::nullopt;
   }
   const auto* const data = reinterpret_cast<const std::byte*>(state.packet->data);
-  return Bytes{data, data + state.packet->size};
+  return Frame{.codec = context.codec_id == AV_CODEC_ID_H264 ? Codec::h264 : Codec::hevc,
+               .whole = (state.packet->flags & AV_PKT_FLAG_KEY) != 0,
+               .bytes = {data, data + state.packet->size}};
 }
 
 // ---- decoding ----

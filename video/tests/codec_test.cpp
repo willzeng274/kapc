@@ -1,3 +1,5 @@
+#include "drawing.hpp"
+
 #include <video/codec.hpp>
 
 #include <doctest/doctest.h>
@@ -17,43 +19,6 @@ namespace {
 
 constexpr double kBytesPerSecond = 20e6 / 8;
 constexpr int kFramesPerSecond = 60;
-
-// Four colours, one in each corner, with a square that moves.
-std::vector<std::uint32_t> pixels(const Size size, const int step) {
-  std::vector<std::uint32_t> result;
-  for (int y = 0; y < size.height; ++y) {
-    for (int x = 0; x < size.width; ++x) {
-      const bool right = x >= size.width / 2;
-      const bool low = y >= size.height / 2;
-      const bool square = x / 16 == step && y / 16 == 2;
-      result.push_back(square  ? 0xFF000000
-                       : low   ? (right ? 0xFF3060C0 : 0xFFFFFFFF)
-                       : right ? 0xFF20A040
-                               : 0xFFC03020);
-    }
-  }
-  return result;
-}
-
-int difference(const std::uint32_t one, const std::uint32_t other) {
-  int most = 0;
-  for (const int shift : {0, 8, 16}) {
-    most = std::max(most, std::abs(static_cast<int>(one >> shift & 0xFF) -
-                                   static_cast<int>(other >> shift & 0xFF)));
-  }
-  return most;
-}
-
-// Colours next to an edge are mixed, so a few pixels may differ a lot.
-bool looksLike(const Picture& picture, const std::vector<std::uint32_t>& expected) {
-  const auto actual = toPixels(picture);
-  REQUIRE(actual.size() == expected.size());
-  std::size_t wrong = 0;
-  for (std::size_t at = 0; at < actual.size(); ++at) {
-    wrong += difference(actual[at], expected[at]) > 12 ? 1 : 0;
-  }
-  return wrong < actual.size() / 50;
-}
 
 // Every computer can encode H.264, and those with the right hardware H.265 too.
 std::vector<Codec> usable() {
@@ -84,7 +49,7 @@ TEST_CASE("pictures look the same after encoding and decoding") {
         const auto original = pixels(size, step);
         const auto frame = encoder->encode(fromPixels(original, size), kBytesPerSecond, false);
         REQUIRE(frame);
-        const auto decoded = decoder.decode(*frame);
+        const auto decoded = decoder.decode(frame->bytes);
         REQUIRE(decoded);
         CHECK(decoded->size() == size);
         CHECK(looksLike(*decoded, original));
@@ -108,7 +73,7 @@ TEST_CASE("pictures are scaled to the size of the encoder") {
     }
     const auto frame = encoder->encode(fromPixels(original, large), kBytesPerSecond, false);
     REQUIRE(frame);
-    const auto decoded = Decoder{codec}.decode(*frame);
+    const auto decoded = Decoder{codec}.decode(frame->bytes);
     REQUIRE(decoded);
     CHECK(decoded->size() == size);
     CHECK(looksLike(*decoded, small));
@@ -125,7 +90,7 @@ TEST_CASE("a decoder can start at any whole frame, also one of another size") {
       const auto original = pixels(size, 1);
       const auto frame = encoder->encode(fromPixels(original, size), kBytesPerSecond, true);
       REQUIRE(frame);
-      const auto decoded = decoder.decode(*frame);
+      const auto decoded = decoder.decode(frame->bytes);
       REQUIRE(decoded);
       CHECK(looksLike(*decoded, original));
     }
@@ -140,7 +105,7 @@ TEST_CASE("a decoder without a whole frame has nothing to show") {
     static_cast<void>(encoder->encode(fromPixels(pixels(size, 0), size), kBytesPerSecond, false));
     const auto second = encoder->encode(fromPixels(pixels(size, 1), size), kBytesPerSecond, false);
     REQUIRE(second);
-    CHECK(!Decoder{codec}.decode(*second));
+    CHECK(!Decoder{codec}.decode(second->bytes));
   }
 }
 
@@ -172,7 +137,7 @@ TEST_CASE("frames follow the rate they are given") {
       for (std::size_t frame = 0; frame < kFramesPerSecond; ++frame) {
         const auto encoded = encoder->encode(noise[frame % noise.size()], bytesPerSecond, false);
         REQUIRE(encoded);
-        bytes += encoded->size();
+        bytes += encoded->bytes.size();
       }
       return static_cast<double>(bytes);
     };
@@ -202,14 +167,14 @@ TEST_CASE("damaged frames do no harm") {
     Decoder decoder{codec};
     CHECK(!decoder.decode({}));
     for (int round = 0; round < 100; ++round) {
-      auto damaged = *frame;
+      auto damaged = frame->bytes;
       for (int change = 0; change < 5; ++change) {
         damaged[random() % damaged.size()] = static_cast<std::byte>(random());
       }
       damaged.resize(random() % damaged.size());
       static_cast<void>(decoder.decode(damaged));
     }
-    const auto decoded = decoder.decode(*frame);
+    const auto decoded = decoder.decode(frame->bytes);
     REQUIRE(decoded);
     CHECK(looksLike(*decoded, original));
   }

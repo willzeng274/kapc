@@ -50,9 +50,10 @@ constexpr std::size_t kReportsPerPing = 8;
 constexpr auto kQuiet = 5s;
 constexpr auto kSilentTooLong = 15s;
 
-// Video goes out a bit faster than the rate, so that the end of a frame is not
-// late. It has pauses to make up for it. A large transfer does not.
-constexpr double kVideoFaster = 1.25;
+// Video goes out faster than the rate, so that the end of a frame is not late. It
+// has pauses to make up for it, and a large transfer does not. Google Congestion
+// Control uses the same factor.
+constexpr double kVideoFaster = 2.5;
 // Timers are not exact, so packets may be this much too early.
 constexpr auto kBurst = 2ms;
 

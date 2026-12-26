@@ -34,8 +34,9 @@ public:
   // if no network can do that.
   bool sendToAll(std::uint16_t port, ByteView packet);
 
-  // Returns when a packet arrived, at the given time, or after wake.
-  void wait(Time until);
+  // Returns when a packet arrived, at the given time, or after wake. True if it
+  // was wake.
+  bool wait(Time until);
   // From any thread.
   void wake();
 

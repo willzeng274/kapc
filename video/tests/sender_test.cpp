@@ -1,0 +1,120 @@
+#include "drawing.hpp"
+
+#include <video/receiver.hpp>
+#include <video/sender.hpp>
+
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using video::Size;
+
+namespace {
+
+constexpr Size kSize{640, 360};
+constexpr double kFast = 50e6 / 8;
+
+// A sender and a receiver, with a network that has room at once.
+struct Pair {
+  std::mutex mutex;
+  std::optional<video::Picture> seen;
+  std::atomic<int> pictures{};
+  std::atomic<int> lost{};
+  int frames{};
+  double bytesPerSecond{kFast};
+  bool loseNext{};
+
+  video::Sender sender{60, [] {}};
+  video::Receiver receiver{[this](std::optional<video::Picture> picture, const bool wantsWhole) {
+    lost += wantsWhole ? 1 : 0;
+    if (picture) {
+      const std::lock_guard lock{mutex};
+      seen = std::move(picture);
+      ++pictures;
+    }
+  }};
+
+  void run(const Clock::duration time) {
+    for (const auto end = Clock::now() + time; Clock::now() < end;) {
+      if (auto made = sender.take()) {
+        ++frames;
+        if (!std::exchange(loseNext, false)) {
+          receiver.give(std::move(made->frame));
+        }
+      }
+      sender.setRoom(bytesPerSecond, 0);
+      std::this_thread::sleep_for(1ms);
+    }
+  }
+  bool shows(const std::vector<std::uint32_t>& expected) {
+    const std::lock_guard lock{mutex};
+    return seen && looksLike(*seen, expected);
+  }
+  Size size() {
+    const std::lock_guard lock{mutex};
+    return seen ? seen->size() : Size{};
+  }
+};
+
+} // namespace
+
+TEST_CASE("the other side sees what is shown, and nothing is sent while it stays the same") {
+  Pair pair;
+  for (int step = 0; step < 20; ++step) {
+    pair.sender.show(fromPixels(pixels(kSize, step), kSize));
+    pair.run(17ms);
+  }
+  pair.run(2s);
+  CHECK(pair.shows(pixels(kSize, 19)));
+  CHECK(pair.pictures > 5);
+  const int before = pair.frames;
+  pair.run(500ms);
+  CHECK(pair.frames == before);
+}
+
+TEST_CASE("only the newest picture is sent when there was no room") {
+  Pair pair;
+  pair.sender.show(fromPixels(pixels(kSize, 0), kSize));
+  std::this_thread::sleep_for(100ms);
+  CHECK(!pair.sender.take());
+  for (int step = 1; step < 10; ++step) {
+    pair.sender.show(fromPixels(pixels(kSize, step), kSize));
+  }
+  while (pair.pictures == 0) {
+    pair.run(1ms);
+  }
+  CHECK(pair.shows(pixels(kSize, 9)));
+}
+
+TEST_CASE("pictures are smaller while the network is slow") {
+  const Size large{1920, 1080};
+  Pair pair;
+  pair.bytesPerSecond = 1e6 / 8;
+  pair.sender.show(fromPixels(pixels(large, 0), large));
+  pair.run(500ms);
+  CHECK(pair.size().width < large.width);
+  pair.bytesPerSecond = kFast;
+  pair.sender.show(fromPixels(pixels(large, 1), large));
+  pair.run(500ms);
+  CHECK(pair.size() == large);
+}
+
+TEST_CASE("a lost frame is noticed, and a whole one makes up for it") {
+  Pair pair;
+  pair.loseNext = true; // The first, which all others need.
+  pair.sender.show(fromPixels(pixels(kSize, 0), kSize));
+  pair.run(300ms);
+  CHECK(pair.lost == 1);
+  CHECK(pair.pictures == 0);
+  pair.sender.sendWhole();
+  pair.run(300ms);
+  CHECK(pair.shows(pixels(kSize, 0)));
+  CHECK(pair.lost == 1);
+}

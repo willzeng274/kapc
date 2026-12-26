@@ -56,6 +56,9 @@ void Network::step(const net::Time end) {
   pump(*a_, toB_, true);
   pump(*b_, toA_, false);
   auto next = std::min({end, a_->link.wakeAt(), b_->link.wakeAt()});
+  if (onStep) {
+    next = std::min(next, now_ + 1ms);
+  }
   if (!onTheWay_.empty()) {
     next = std::min(next, onTheWay_.begin()->first);
   }

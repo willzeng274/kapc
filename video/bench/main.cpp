@@ -91,11 +91,11 @@ void measure(const Codec codec, const Size size, const double megabits) {
     const auto encoded =
         encoder ? encoder->encode(picture, megabits * 1e6 / 8, false) : std::nullopt;
     const auto between = Clock::now();
-    if (encoded && encoded->empty()) {
+    if (encoded && encoded->bytes.empty()) {
       ++leftOut;
       continue;
     }
-    const auto decoded = encoded ? decoder.decode(*encoded) : std::nullopt;
+    const auto decoded = encoded ? decoder.decode(encoded->bytes) : std::nullopt;
     const auto end = Clock::now();
     if (!decoded) {
       std::printf("failed at frame %d\n", frame);
@@ -103,7 +103,7 @@ void measure(const Codec codec, const Size size, const double megabits) {
     }
     encoding.push_back(milliseconds(between - start));
     decoding.push_back(milliseconds(end - between));
-    sizes.push_back(static_cast<double>(encoded->size()) / 1000);
+    sizes.push_back(static_cast<double>(encoded->bytes.size()) / 1000);
     if (frame >= kFrames - kFramesPerSecond) {
       last = {picture, *decoded};
     }

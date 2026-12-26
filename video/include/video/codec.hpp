@@ -13,12 +13,16 @@ namespace video {
 
 enum class Codec : std::uint8_t { h264, hevc };
 
-// Turns pictures into frames, and back. A frame describes what changed since the
-// one before it, so all of them have to arrive in order. A whole frame does not
-// depend on any other, and is much larger.
+// A frame describes what changed since the one before it, so all of them have to
+// arrive in order. A whole frame does not depend on any other, and is much larger.
 //
-// Frames are in the byte stream format of H.264 and H.265 (their Annex B), with
+// It is in the byte stream format of H.264 and H.265 (their Annex B), with
 // everything a decoder needs in front of each whole frame.
+struct Frame {
+  Codec codec{};
+  bool whole{};
+  std::vector<std::byte> bytes;
+};
 
 class Encoder {
 public:
@@ -31,8 +35,8 @@ public:
   // Waits for the frame. The first one is always whole. It is empty if there was
   // no room for it at this rate, so try the picture again later. Nothing if it
   // failed, so start again with a new encoder.
-  [[nodiscard]] std::optional<std::vector<std::byte>> encode(const Picture& picture,
-                                                             double bytesPerSecond, bool whole);
+  [[nodiscard]] std::optional<Frame> encode(const Picture& picture, double bytesPerSecond,
+                                            bool whole);
 
 private:
   struct State;
