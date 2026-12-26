@@ -22,6 +22,8 @@ Device::File toState(const session::FileState state) {
     return Device::File::Offered;
   case session::FileState::moving:
     return Device::File::Moving;
+  case session::FileState::waiting:
+    return Device::File::Waiting;
   case session::FileState::done:
     return Device::File::Done;
   case session::FileState::declined:

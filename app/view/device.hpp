@@ -85,7 +85,7 @@ public:
   enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
-  enum class File { Offered, Moving, Done, Declined, Cancelled, Failed };
+  enum class File { Offered, Moving, Waiting, Done, Declined, Cancelled, Failed };
   Q_ENUM(File)
 
   Device(Tell tell, const net::Key& key, QObject* parent = nullptr);

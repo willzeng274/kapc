@@ -13,7 +13,7 @@ using namespace std::chrono_literals;
 
 // A changed protocol gets another number, so that old and new versions refuse
 // each other instead of misunderstanding.
-constexpr std::string_view kPrologue = "kapc 2";
+constexpr std::string_view kPrologue = "kapc 3";
 
 // What a packet is, in its first byte.
 constexpr std::byte kHandshakePacket{1};

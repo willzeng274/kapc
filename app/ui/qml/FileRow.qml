@@ -22,6 +22,8 @@ Rectangle {
             return sending ? qsTr("Waiting") : qsTr("Incoming file");
         case Device.File.Moving:
             return Math.floor(part * 100) + "%";
+        case Device.File.Waiting:
+            return qsTr("%1%, goes on when the device is back").arg(Math.floor(part * 100));
         case Device.File.Done:
             return sending ? qsTr("Sent") : qsTr("Received");
         case Device.File.Declined:
@@ -80,7 +82,7 @@ Rectangle {
             onTriggered: row.saveAsked()
         }
         IconButton {
-            visible: row.status === Device.File.Moving
+            visible: row.status === Device.File.Moving || row.status === Device.File.Waiting
                      || (row.status === Device.File.Offered && row.sending)
             iconName: "close"
             hint: qsTr("Cancel this transfer")

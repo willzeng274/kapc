@@ -226,6 +226,7 @@ message AcceptFile = 41 {
 
 message FilePart = 42 {
   id: u32
+  at: u64                  # Where in the file it belongs.
   data: bytes<262144>
 }
 
@@ -238,6 +239,22 @@ enum Why : u8 {
   declined = 1             # Before it started.
   cancelled = 2
   failed = 3               # A disk was full, or a file was gone.
+}
+
+struct Sending {
+  id: u32
+}
+
+# The first about files on every connection. Those that were not done when the one
+# before was lost and are not in here have failed.
+message StillSending = 45 {
+  files: list<Sending, 1024>
+}
+
+# Answers for each of them that was moving.
+message ResumeFile = 46 {
+  id: u32
+  from: u64                # So much of it is on the disk.
 }
 
 # From either side, at any time.

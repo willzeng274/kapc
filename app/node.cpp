@@ -298,10 +298,8 @@ void Node::acceptFile(const net::Key& key, const std::uint32_t id,
 }
 
 void Node::stopFile(const net::Key& key, const std::uint32_t id, const bool sending) {
-  if (auto* const link = linkTo(key)) {
-    files_[key].stop(id, sending, *link);
-    changed_ = true;
-  }
+  files_[key].stop(id, sending, linkTo(key));
+  changed_ = true;
 }
 
 void Node::setScreens(std::vector<video::Screen> screens) {
@@ -558,7 +556,7 @@ void Node::remember(const Peer& peer) {
   if (!peer.session) {
     return;
   }
-  files_[peer.key].failAll();
+  files_[peer.key].wait();
   if (peer.session->theirs() == session::Access::allowed) {
     allowed_[peer.key] = {.until = endpoint_.now() + kAllowedFor,
                           .paused = peer.session->pausedForThem().byUs};
@@ -698,6 +696,7 @@ void Node::startSession(Peer& peer) {
   peer.session = std::make_unique<session::Session>(parts);
   if (auto* const link = endpoint_.link(peer.id)) {
     chats_[peer.key].start(*link);
+    files_[peer.key].resume(*link);
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
     applyUse(peer);
