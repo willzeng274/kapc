@@ -17,34 +17,16 @@ Network::Network(const NetworkOptions options, const std::uint64_t seed)
   b_.reset(new Side{net::Link{answerer.ciphers(), now_}});
 }
 
-net::Time Network::afterFreeze(const net::Time time) const {
-  if (options_.freezeEvery == 0us) {
-    return time;
-  }
-  const auto place = time.time_since_epoch() % options_.freezeEvery;
-  return place < options_.freezeFor ? time + (options_.freezeFor - place) : time;
-}
-
 void Network::pump(Side& from, Cable& cable, const bool toB) {
-  const auto chance = [&](const double probability) {
-    return std::uniform_real_distribution<>{}(random_) < probability;
-  };
-  while (auto packet = from.link.takePacket(now_)) {
+  while (const auto packet = from.link.takePacket(now_)) {
     from.bytesSent += packet->size();
     from.largestPacket = std::max(from.largestPacket, packet->size());
-    const auto start = afterFreeze(std::max(cable.freeAt, now_));
-    if (chance(options_.loss) || start - now_ > options_.longestQueue) {
-      continue;
+    const auto sent = cable.send(packet->size(), now_, options_, random_);
+    if (!sent.arrivals.empty()) {
+      from.waits.push_back(sent.waits);
     }
-    from.waits.push_back(std::chrono::duration_cast<std::chrono::microseconds>(start - now_));
-    cable.freeAt =
-        start + std::chrono::duration_cast<net::Clock::duration>(std::chrono::duration<double>{
-                    static_cast<double>(packet->size()) / options_.bytesPerSecond});
-    const int copies = chance(options_.copies) ? 2 : 1;
-    for (int copy = 0; copy < copies; ++copy) {
-      const auto extra = std::chrono::microseconds{static_cast<std::int64_t>(
-          random_() % static_cast<std::uint64_t>(options_.jitter.count() + 1))};
-      onTheWay_.emplace(cable.freeAt + options_.delay + extra, Packet{toB, *packet});
+    for (const auto arrival : sent.arrivals) {
+      onTheWay_.emplace(arrival, Packet{toB, *packet});
     }
   }
 }

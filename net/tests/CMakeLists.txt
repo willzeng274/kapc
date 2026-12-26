@@ -1,5 +1,10 @@
 find_package(Threads REQUIRED)
 
+# A network that is not real, also for the tests of what is built on this one.
+add_library(world STATIC cable.cpp world.cpp)
+target_include_directories(world PUBLIC .)
+target_link_libraries(world PUBLIC net doctest::doctest PRIVATE warnings)
+
 add_executable(
   net_tests
   main.cpp
@@ -12,5 +17,5 @@ add_executable(
   stream_test.cpp
 )
 target_include_directories(net_tests PRIVATE ..)
-target_link_libraries(net_tests PRIVATE net warnings doctest::doctest Threads::Threads)
+target_link_libraries(net_tests PRIVATE world warnings Threads::Threads)
 add_test(NAME net COMMAND net_tests)

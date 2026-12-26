@@ -2,6 +2,7 @@
 
 #include <net/link.hpp>
 #include <net/socket.hpp>
+#include <net/wire.hpp>
 
 #include <cstdint>
 #include <deque>
@@ -39,10 +40,12 @@ struct Found {
 };
 using EndpointEvent = std::variant<Connected, Received, Closed, Found>;
 
-// Every connection of this computer, on one socket. For one thread, except wake.
+// Every connection of this computer, on one wire. For one thread, except wake.
 class Endpoint {
 public:
-  Endpoint(Socket socket, const KeyPair& own);
+  Endpoint(std::unique_ptr<Wire> wire, const KeyPair& own);
+  Endpoint(Socket socket, const KeyPair& own)
+      : Endpoint{std::make_unique<Socket>(std::move(socket)), own} {}
   ~Endpoint();
 
   [[nodiscard]] LinkId call(const Address& to);
@@ -63,15 +66,16 @@ public:
   // Sends and receives until something happens, but no longer than this, and only
   // until another thread calls wake.
   [[nodiscard]] std::optional<EndpointEvent> run(Time until);
-  void wake() { socket_.wake(); }
-  [[nodiscard]] std::uint16_t port() const { return socket_.port(); }
+  void wake() { wire_->wake(); }
+  [[nodiscard]] std::uint16_t port() const { return wire_->port(); }
+  [[nodiscard]] Time now() const { return wire_->now(); }
 
 private:
   struct Calling;
   struct Answering;
   struct Open;
 
-  void receive(const Socket::Received& received, Time now);
+  void receive(const Wire::Received& received, Time now);
   void onCall(ByteView packet, const Address& from, Time now);
   void onAnswer(ByteView packet, const Address& from, Time now);
   void onConfirm(ByteView packet, const Address& from, Time now);
@@ -84,7 +88,7 @@ private:
   // Returns when to come back.
   [[nodiscard]] Time send(Time now);
 
-  Socket socket_;
+  std::unique_ptr<Wire> wire_;
   KeyPair own_;
   std::string name_;
   std::map<LinkId, Calling> calling_;
