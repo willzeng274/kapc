@@ -35,7 +35,7 @@ Application::Application(Options options)
   node_ = std::make_unique<app::NodeThread>(options_.port, loaded.settings,
                                             app::loadTalks(options_.folder / "messages"), parts());
   if (loaded.isDamaged) {
-    program_.say(tr("The settings were damaged. Pair your devices again."),
+    program_.say(tr("The settings could not be read, so kapc started with new ones. Pair your devices again."),
                  view::Program::MessageKind::Problem);
   }
 

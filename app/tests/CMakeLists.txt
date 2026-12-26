@@ -14,3 +14,8 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 target_include_directories(app_tests PRIVATE .. ../../input)
 target_link_libraries(app_tests PRIVATE ui uiplugin viewplugin world warnings Qt6::Gui Qt6::Test)
 add_test(NAME app COMMAND app_tests)
+add_test(
+  NAME app_reads_older_files
+  COMMAND kapbc compare "${CMAKE_CURRENT_SOURCE_DIR}/stored_first.kapb"
+          "${CMAKE_CURRENT_SOURCE_DIR}/../stored.kapb"
+)

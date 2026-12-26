@@ -1,5 +1,6 @@
 # What kapc remembers. The settings are in one file, and what was said to each
-# computer is in one of its own.
+# computer is in one of its own. New fields only go at the end of a message, marked "added",
+# because older files have to stay readable.
 schema stored = 5
 
 message Settings = 1 {
