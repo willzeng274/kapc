@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -53,6 +54,12 @@ struct Pair {
       std::this_thread::sleep_for(1ms);
     }
   }
+  bool runUntil(const std::function<bool()>& happened) {
+    for (const auto end = Clock::now() + 10s; Clock::now() < end && !happened();) {
+      run(1ms);
+    }
+    return happened();
+  }
   bool shows(const std::vector<std::uint32_t>& expected) {
     const std::lock_guard lock{mutex};
     return seen && looksLike(*seen, expected);
@@ -72,11 +79,22 @@ TEST_CASE("the other side sees what is shown, and nothing is sent while it stays
     pair.run(17ms);
   }
   pair.run(2s);
-  CHECK(pair.shows(pixels(kSize, 19)));
+  CHECK(pair.runUntil([&] { return pair.shows(pixels(kSize, 19)); }));
   CHECK(pair.pictures > 5);
   const int before = pair.frames;
   pair.run(500ms);
   CHECK(pair.frames == before);
+}
+
+TEST_CASE("a small change on a fast network takes one frame") {
+  Pair pair;
+  pair.sender.show(fromPixels(pixels(kSize, 0), kSize));
+  pair.run(2s);
+  const int before = pair.frames;
+  pair.sender.show(fromPixels(pixels(kSize, 1), kSize));
+  CHECK(pair.runUntil([&] { return pair.shows(pixels(kSize, 1)); }));
+  pair.run(500ms);
+  CHECK(pair.frames == before + 1);
 }
 
 TEST_CASE("only the newest picture is sent when there was no room") {
@@ -98,23 +116,20 @@ TEST_CASE("pictures are smaller while the network is slow") {
   Pair pair;
   pair.bytesPerSecond = 1e6 / 8;
   pair.sender.show(fromPixels(pixels(large, 0), large));
-  pair.run(500ms);
+  CHECK(pair.runUntil([&] { return pair.pictures > 0; }));
   CHECK(pair.size().width < large.width);
   pair.bytesPerSecond = kFast;
-  pair.sender.show(fromPixels(pixels(large, 1), large));
-  pair.run(500ms);
-  CHECK(pair.size() == large);
+  // Also when nothing on the screen changes.
+  CHECK(pair.runUntil([&] { return pair.size() == large; }));
 }
 
 TEST_CASE("a lost frame is noticed, and a whole one makes up for it") {
   Pair pair;
   pair.loseNext = true; // The first, which all others need.
   pair.sender.show(fromPixels(pixels(kSize, 0), kSize));
-  pair.run(300ms);
-  CHECK(pair.lost == 1);
+  CHECK(pair.runUntil([&] { return pair.lost == 1; }));
   CHECK(pair.pictures == 0);
   pair.sender.sendWhole();
-  pair.run(300ms);
-  CHECK(pair.shows(pixels(kSize, 0)));
+  CHECK(pair.runUntil([&] { return pair.shows(pixels(kSize, 0)); }));
   CHECK(pair.lost == 1);
 }

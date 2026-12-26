@@ -28,7 +28,9 @@ const Choice kChoices[]{
     {"hevc_nvenc", Codec::hevc, {{"preset", "p1"}, {"tune", "ull"}, {"zerolatency", "1"}}},
     {"h264_qsv", Codec::h264, {{"preset", "veryfast"}, {"async_depth", "1"}}},
     {"hevc_qsv", Codec::hevc, {{"preset", "veryfast"}, {"async_depth", "1"}}},
-    {"libx264", Codec::h264, {{"preset", "superfast"}, {"tune", "zerolatency"}}},
+    {"libx264",
+     Codec::h264,
+     {{"preset", "superfast"}, {"tune", "zerolatency"}, {"x264-params", "scenecut=0"}}},
 };
 
 // The encoder may use a second's worth at once, for example for a whole frame.

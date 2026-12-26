@@ -22,7 +22,10 @@ constexpr double kBeforeLarger = 1.5;
 constexpr double kSizes[]{1, 2.0 / 3, 1.0 / 2, 1.0 / 3};
 
 // Once a picture stops changing it is sent again for a while, with much more
-// room for each frame. That makes it sharp within half a second.
+// room for each frame. That makes it sharp within half a second. Only after the
+// rate was too low for what changed, which is when a second took more than this
+// share of it. Otherwise it is sharp already.
+constexpr double kNotSharpFrom = 0.3;
 constexpr auto kSharpenFor = 1s;
 // So that a moving picture does not wait for this.
 constexpr auto kSharpenAfter = 50ms;
@@ -65,6 +68,8 @@ struct Sender::State {
   double bytesPerSecond{};
   std::size_t unsent{};
   std::optional<Made> made; // Not taken yet.
+  double spent{};           // Bytes of new pictures lately. Halves in a second.
+  bool isSharp{};
 
   // Only used by the thread.
   std::optional<Encoder> encoder;
@@ -90,6 +95,13 @@ struct Sender::State {
     if (isNew || wantsWhole) {
       return tryAgainAt;
     }
+    // The network got faster since it was sent.
+    if (scaleFor(picture->size(), bytesPerSecond, scale) > scale) {
+      return encodedAt + frameTime();
+    }
+    if (isSharp) {
+      return Clock::time_point::max();
+    }
     const auto next = std::max(shownAt + kSharpenAfter, encodedAt + frameTime());
     return next < shownAt + kSharpenFor ? next : Clock::time_point::max();
   }
@@ -107,6 +119,7 @@ struct Sender::State {
       const bool whole = std::exchange(wantsWhole, false);
       const double rate = bytesPerSecond;
       const auto shown = wasNew ? std::optional{shownAt} : std::nullopt;
+      const std::chrono::duration<double> since = Clock::now() - encodedAt;
       encodedAt = Clock::now();
 
       lock.unlock();
@@ -118,6 +131,11 @@ struct Sender::State {
         wantsWhole |= whole || !frame;
         tryAgainAt = Clock::now() + frameTime();
         continue;
+      }
+      spent *= std::exp2(-since.count());
+      if (wasNew) {
+        spent += static_cast<double>(frame->bytes.size());
+        isSharp = !frame->whole && spent < rate * kNotSharpFrom;
       }
       made = Made{std::move(*frame), shown};
       lock.unlock();
