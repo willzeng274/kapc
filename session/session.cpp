@@ -143,7 +143,7 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
   if (theirs_ != Access::allowed) {
     return false;
   }
-  if (control_.on(message, link)) {
+  if (control_.on(message, link, now)) {
     showControl();
     return true;
   }
@@ -155,7 +155,7 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
     return sound_.onDatagram(datagram->data, theirs_ == Access::allowed);
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
-  if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message) ||
+  if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message, link) ||
       viewer_.on(stream, message, now)) {
     return;
   }

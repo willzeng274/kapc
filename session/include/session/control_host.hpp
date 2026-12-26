@@ -30,12 +30,21 @@ public:
   // The same until it goes on.
   void pause(bool on, net::Link& link);
   // False if the message is about something else.
-  bool on(net::ByteView message, net::Link& link);
+  bool on(net::ByteView message, net::Link& link, net::Time now);
   // Returns when to call it again.
   [[nodiscard]] net::Time update(net::Link& link, net::Time now);
 
 private:
   void start(net::Link& link);
+
+  // Only an answer to the current check can renew control. A late answer
+  // must never let events queued during a disconnection through.
+  void checkInput(net::Link& link, net::Time now);
+  std::uint64_t sequence_{};
+  net::Time checkedAt_{};
+  net::Time expires_{net::Time::max()};
+  bool waiting_{};
+  bool blocked_{};
 
   Make make_;
   Look look_;

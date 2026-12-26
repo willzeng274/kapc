@@ -104,6 +104,16 @@ message Video = 5 {
 # All in the input stream, so they arrive in this order and before anything else.
 # The keys and buttons that are down go up again when the connection ends.
 
+# The host checks the input stream independently of the video connection.
+# The reply follows all earlier input, even after packet loss.
+message CheckInput = 65 {
+  sequence: u64
+}
+
+message InputAlive = 66 {
+  sequence: u64
+}
+
 message TakeControl = 10 {
 }
 

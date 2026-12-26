@@ -347,3 +347,47 @@ TEST_CASE("copied content goes to a computer that is used, and back") {
   CHECK(!two.laptop.copied);
   CHECK(!two.desk.copied);
 }
+
+TEST_CASE("a held modifier and drag survive normal silence but not a dead controller") {
+  Two two;
+  two.pair();
+  two.use();
+  constexpr input::Key shift = 0x700E1; // USB HID left shift
+  const auto hold = [&] {
+    two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
+      controller.key(shift, true, link);
+      controller.button(input::Button::left, true, 1, link);
+    });
+  };
+  const auto held = [&] {
+    return two.desk.keysDown.contains(shift) && two.desk.buttonsDown.contains(input::Button::left);
+  };
+  const auto released = [&] { return two.desk.keysDown.empty() && two.desk.buttonsDown.empty(); };
+  hold();
+  REQUIRE(two.world.runUntil(held, 1s));
+  two.world.run(30s);
+  REQUIRE(held());
+
+  SUBCASE("the controller crashes") {
+    two.laptop.crash();
+    CHECK(two.world.runUntil(released, 2s));
+    CHECK(two.desk.watching == 1);
+  }
+  SUBCASE("input sent during a network outage must not replay after it") {
+    two.world.cut(two.laptop.host(), true);
+    two.world.run(3s);
+    CHECK(released());
+    CHECK(two.isUsed());
+    hold();
+    two.world.run(200ms);
+    two.world.cut(two.laptop.host(), false);
+    two.world.run(1s);
+    CHECK(released());
+    hold();
+    CHECK(two.world.runUntil(held, 1s));
+  }
+  SUBCASE("the host pauses") {
+    two.desk.node().pauseForThem(two.laptop.key(), true);
+    CHECK(released());
+  }
+}
