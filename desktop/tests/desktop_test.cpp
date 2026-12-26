@@ -28,8 +28,8 @@ TEST_CASE("the pointer has a shape") {
 }
 
 TEST_CASE("staying awake can start and end") {
-  const desktop::StayAwake first;
-  const desktop::StayAwake second;
+  const desktop::StayAwake first{false};
+  const desktop::StayAwake second{true};
 }
 
 // Changes the settings of whoever runs this, so only where nobody minds.

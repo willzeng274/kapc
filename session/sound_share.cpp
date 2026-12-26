@@ -78,8 +78,23 @@ void SoundShare::listen(const bool on, net::Link& link) {
 }
 
 void SoundShare::stopForThem() {
-  system_.reset();
+  isWanted_ = false;
+  applySystem();
   fromMicrophone_.reset();
+}
+
+void SoundShare::pauseForThem(const bool on) {
+  isPaused_ = on;
+  applySystem();
+  if (on) {
+    fromMicrophone_.reset();
+  }
+}
+
+void SoundShare::applySystem() {
+  if (const bool on = isWanted_ && !isPaused_; on != (system_ != nullptr)) {
+    system_ = on ? std::make_unique<Outgoing>(devices_.system, wake_) : nullptr;
+  }
 }
 
 void SoundShare::speak(const bool on) {
@@ -91,15 +106,14 @@ bool SoundShare::on(const net::ByteView message) {
   if (!want) {
     return false;
   }
-  if (want->on != (system_ != nullptr)) {
-    system_ = want->on ? std::make_unique<Outgoing>(devices_.system, wake_) : nullptr;
-  }
+  isWanted_ = want->on;
+  applySystem();
   return true;
 }
 
 void SoundShare::onDatagram(const net::ByteView data, const bool mayUseUs) {
   const auto message = kapb::decode<Sound>(data);
-  if (!message || !(message->source == Source::system ? listens_ : mayUseUs)) {
+  if (!message || !(message->source == Source::system ? listens_ : mayUseUs && !isPaused_)) {
     return;
   }
   auto& incoming = message->source == Source::system ? fromSystem_ : fromMicrophone_;

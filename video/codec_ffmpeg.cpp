@@ -155,6 +155,10 @@ Decoder::~Decoder() = default;
 Decoder::Decoder(Decoder&&) noexcept = default;
 Decoder& Decoder::operator=(Decoder&&) noexcept = default;
 
+bool Decoder::isInHardware() const {
+  return false;
+}
+
 std::optional<Picture> Decoder::decode(const std::span<const std::byte> bytes) {
   auto& state = *state_;
   if (!state.context || bytes.empty() ||

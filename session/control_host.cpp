@@ -3,9 +3,15 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace session {
 namespace {
+
+// Control limits a stuck key to two seconds. Four checks in that interval
+// leave room to retransmit lost packets.
+constexpr auto kInputLimit = std::chrono::milliseconds{2000};
+constexpr auto kCheckInterval = kInputLimit / 4;
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
@@ -14,17 +20,68 @@ constexpr auto kLookEvery = std::chrono::milliseconds{50};
 
 } // namespace
 
-bool ControlHost::on(const net::ByteView message, net::Link& link) {
+void ControlHost::start(net::Link& link) {
+  injector_.reset(); // Release held keys even on a second TakeControl.
+  injector_ = make_();
+  checkedAt_ = net::Time::min();
+  expires_ = net::Time::max();
+  waiting_ = false;
+  blocked_ = false;
+  pointer_.reset();
+  lookAt_ = {};
+  send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+}
+
+void ControlHost::pause(const bool on, net::Link& link) {
+  if (std::exchange(isPaused_, on) == on) {
+    return;
+  }
+  injector_.reset();
+  if (!on && isWanted_) {
+    start(link);
+  }
+}
+
+void ControlHost::checkInput(net::Link& link, const net::Time now) {
+  if (now >= expires_) {
+    injector_->releaseAll();
+    blocked_ = true;
+    waiting_ = false;
+    expires_ = net::Time::max();
+  }
+  if (!waiting_ && (checkedAt_ == net::Time::min() || now - checkedAt_ >= kCheckInterval)) {
+    checkedAt_ = now;
+    waiting_ = true;
+    expires_ = std::min(expires_, now + kInputLimit);
+    send(CheckInput{.sequence = ++sequence_}, net::Stream::input, link);
+  }
+}
+
+bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Time now) {
+  if (injector_) {
+    checkInput(link, now);
+  }
+  if (const auto reply = kapb::decode<InputAlive>(message)) {
+    if (injector_ && waiting_ && reply->sequence == sequence_) {
+      waiting_ = false;
+      blocked_ = false;
+      expires_ = checkedAt_ + kInputLimit;
+    }
+    return true;
+  }
   if (kapb::decode<TakeControl>(message)) {
-    injector_ = make_();
-    pointer_.reset();
-    lookAt_ = {};
-    send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+    isWanted_ = true;
+    if (!isPaused_) {
+      start(link);
+    }
     return true;
   }
   if (kapb::decode<StopControl>(message)) {
     stop();
     return true;
+  }
+  if (blocked_) {
+    return false;
   }
   if (const auto move = kapb::decode<Move>(message)) {
     const auto screen = std::ranges::find(screens_, move->screen, &video::Screen::id);
@@ -65,6 +122,7 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
   if (!injector_) {
     return net::Time::max();
   }
+  checkInput(link, now);
   if (now >= lookAt_) {
     lookAt_ = now + kLookEvery;
     auto pointer = look_();
@@ -79,7 +137,7 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
       pointer_ = std::move(pointer);
     }
   }
-  return lookAt_;
+  return std::min(lookAt_, expires_);
 }
 
 } // namespace session

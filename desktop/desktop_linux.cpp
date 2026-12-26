@@ -71,10 +71,12 @@ struct StayAwake::State {
   OwnedDisplay display{open()};
 };
 
-StayAwake::StayAwake() : state_{std::make_unique<State>()} {
+StayAwake::StayAwake(const bool withScreen) : state_{std::make_unique<State>()} {
   if (auto* const display = state_->display.get()) {
-    XResetScreenSaver(display);
-    DPMSForceLevel(display, DPMSModeOn);
+    if (withScreen) {
+      XResetScreenSaver(display);
+      DPMSForceLevel(display, DPMSModeOn);
+    }
     // Until the connection to the display is closed.
     XScreenSaverSuspend(display, True);
     XFlush(display);

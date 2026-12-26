@@ -3,18 +3,18 @@
 #include "settings.hpp"
 
 #include <net/endpoint.hpp>
+#include <session/chat.hpp>
+#include <session/file_share.hpp>
 #include <session/meeting.hpp>
 #include <session/session.hpp>
 
 #include <chrono>
-#include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace app {
@@ -30,141 +30,216 @@ enum class Stage : std::uint8_t {
   connected,
 };
 
+// How we want to use another computer. Goes on after the connection was lost.
+struct Use {
+  std::optional<std::uint32_t> screen{}; // The main one if empty.
+  bool show{true};
+  bool visible{true}; // Whether anyone can see the window. If not, no video comes.
+  bool paused{};
+  bool control{true};
+  bool clipboard{true};
+  bool listen{true};
+  bool speak{};
+  bool operator==(const Use&) const = default;
+};
+
 // Another computer, as it is at one moment.
 struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
   std::string name{};
-  std::vector<std::string> addresses{};
+  std::string address{}; // Where it is now.
   bool known{};
-  bool withoutAsking{};
   bool nearby{};
   Stage stage{};
   std::string code{};
+  std::vector<session::Said> said{};
+  std::vector<session::File> files{};
+
+  // Nothing unless we use it, or want to.
+  std::optional<Use> use{};
 
   // While connected.
   session::Access ours{};   // Whether we may use it.
   session::Access theirs{}; // Whether it may use us.
-  bool isUsed{};            // By us, or we are waiting to.
+  session::Pause paused{};  // Of what we see.
+  session::Pause pausedForThem{};
+  bool watchesUs{};
   bool controlsUs{};
+  std::optional<bool> staysAwake{};
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
   std::optional<bool> mayControl{};
   std::shared_ptr<const desktop::Pointer> pointer{};
-  std::vector<session::Said> said{};
-  std::vector<session::File> files{};
   std::chrono::microseconds roundTrip{};
-  std::chrono::microseconds delay{}; // Of the picture.
-  double megabits{};                 // That the network carries, per second.
+  session::ViewerStatistics video{};
+  double megabits{}; // That the network carries, per second.
+  bool operator==(const Computer&) const = default;
 };
 
-// How we want to use another computer. Goes on after the connection was lost.
-struct Use {
-  std::optional<std::uint32_t> screen{}; // The main one if empty.
-  bool watch{true};                      // Not while nobody can see the window.
-  bool control{true};
-  bool listen{true};
-  bool speak{};
+// Something that the user should know, and cannot see anywhere else.
+struct Notice {
+  enum class What : std::uint8_t {
+    noAnswer,
+    notPaired, // Another code, or the other person did not want to.
+    forgotten, // By the other computer, so this one did the same.
+    refused,   // We may not use the other computer.
+    ended,     // We did, until someone ended it there.
+    said,      // The other computer wrote something.
+    offered,   // It wants to send a file.
+    notSent,   // There is no such file, or no connection.
+  };
+  What what{};
+  net::Key key{}; // Empty if no computer answered.
+  std::string computer{};
 };
 
-// This computer, with its connections to all others. Works on its own thread.
-// Everything here can be called from any thread.
+// What a node knows, at one moment.
+struct View {
+  std::vector<Computer> computers{};
+  Settings settings{};
+};
+
+// This computer. Stays connected to every other one that it is paired with, as long
+// as that one can be reached. For one thread.
 class Node {
 public:
   struct Parts {
-    // Called on other threads. Something in view changed.
-    std::function<void()> onChange;
+    // Something in it changed.
+    std::function<void(View)> onView;
+    // Called on other threads.
     std::function<void(const net::Key&, video::Picture)> onPicture;
     std::function<void(clipboard::Content)> onCopied;
-    std::function<void(const Settings&)> onSettings; // Save them.
-    // The computer with this name does not answer, or the code was wrong.
-    std::function<void(const std::string& name)> onFailed;
+    // Store these before it returns.
+    std::function<void(const Settings&)> onSettings;
+    std::function<void(const net::Key&, const session::Talk&)> onTalk;
+    std::function<void(const Notice&)> onNotice;
+    // This can take long. Calls done later, on the thread of the node.
+    using Done = std::function<void(const std::vector<net::Address>&)>;
+    std::function<void(const std::string& host, std::uint16_t port, Done done)> lookUp{};
     // Replaced in tests.
-    std::uint16_t port{kPort};
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
   };
-  // Throws if another program uses the port.
-  Node(Settings settings, Parts parts);
+  using Talks = std::map<net::Key, session::Talk>;
+  Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts);
   ~Node();
+  Node(const Node&) = delete;
+  Node& operator=(const Node&) = delete;
 
-  [[nodiscard]] std::vector<Computer> computers() const;
-  [[nodiscard]] Settings settings() const;
-  void changeSettings(std::function<void(Settings&)> change);
-  // Looks for computers on the local network.
-  void look();
+  // Does what there is to do. If that is nothing, waits until there is something,
+  // or until another thread calls wake.
+  void run();
+  void wake() { endpoint_.wake(); }
+  // Before the end, so that others do not have to find out.
+  void sayGoodbye();
 
-  // By name or address, to pair or because it has a new one.
-  void call(const std::string& host);
-  void call(const net::Key& key);
-  void hangUp(const net::Key& key);
+  void changeSettings(const std::function<void(Settings&)>& change);
+  // Repeat discovery while the list is open. A manual refresh sends a new request now.
+  void look(bool active = true);
 
-  // While pairing.
+  // By name or address, or one that is nearby.
+  void pair(const std::string& host);
+  void pair(const net::Key& key);
+  // While pairing. An empty key is for a computer that did not answer yet.
   void enter(const net::Key& key, const std::string& code);
   void approve(const net::Key& key);
+  void cancel(const net::Key& key);
+  // The other computer does the same, as soon as it can be reached.
+  void forget(net::Key key);
+  // Tries at once to reach a computer that is away.
+  void refresh(const net::Key& key);
 
-  void use(const net::Key& key, const Use& use);
+  // Asks for it, as soon as the other computer can be reached. Then goes on until
+  // stopUsing, or until someone there ends it.
+  void use(const net::Key& key);
+  // Does nothing if it is not used.
+  void changeUse(const net::Key& key, const std::function<void(Use&)>& change);
   void stopUsing(const net::Key& key);
-  void answer(const net::Key& key, bool allowed);
 
-  // For everything else that happens in a connection. Does nothing if there is none.
-  using Act = std::function<void(session::Session&, net::Link&)>;
-  void act(const net::Key& key, Act act);
+  // For the other direction. It can be ended with an answer, too.
+  void answer(const net::Key& key, bool allowed);
+  void pauseForThem(const net::Key& key, bool on);
+  void stopShowing(const net::Key& key);
+  void takeBack(const net::Key& key);
+
+  // Asks the other computer not to sleep, from now on or until it is asked again.
+  void keepAwake(const net::Key& key, bool on);
+
+  // Uses the mouse and the keyboard there, if it may.
+  using Control = std::function<void(session::Controller&, net::Link&)>;
+  void control(const net::Key& key, const Control& use);
+
+  // Arrives when the other computer can be reached.
+  void say(const net::Key& key, std::string text);
+  void clearTalk(const net::Key& key);
+
+  void offerFile(const net::Key& key, const std::filesystem::path& path);
+  void acceptFile(const net::Key& key, std::uint32_t id, const std::filesystem::path& path);
+  // Declines or cancels it.
+  void stopFile(const net::Key& key, std::uint32_t id, bool sending);
 
   void setScreens(std::vector<video::Screen> screens);
   // To every computer that we use, or that uses us.
-  void sendCopied(clipboard::Content content);
+  void sendCopied(const clipboard::Content& content);
 
 private:
   struct Peer;
   struct Call;
-  struct Inbox;
   struct Nearby {
     std::string name;
     net::Address address;
     net::Time at;
   };
 
-  void run();
-  void post(std::function<void()> task);
   void handle(net::EndpointEvent& event, net::Time now);
   void onConnected(const net::Connected& connected);
   void onClosed(net::LinkId id, net::Time now);
   void onFound(const net::Found& found, net::Time now);
+  void call(const net::Key& key, bool pairs);
   void callHosts(const std::string& name, const std::optional<net::Key>& key,
-                 const std::vector<std::string>& hosts);
+                 const std::vector<std::string>& hosts, bool pairs);
   void callAddresses(Call& call, const std::vector<net::Address>& addresses);
   void progress(Peer& peer);
   void startSession(Peer& peer);
   void remember(const Peer& peer);
+  [[nodiscard]] std::string nameOf(const Peer& peer);
+  [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
+  void onReceived(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
+  void onSession(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
   void applyUse(Peer& peer);
-  void callAgain(net::Time now);
+  // Returns when to call it again.
+  // Drops neighbours that stopped answering. Gives when the next one is due.
+  net::Time forgetNearby(net::Time now);
+  net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);
+  // Of a connection that was agreed on.
+  net::Link* linkTo(const net::Key& key);
   [[nodiscard]] std::vector<Computer> describe();
-  void publish(net::Time now);
+  // Returns when to call it again.
+  net::Time publish(net::Time now);
 
   Parts parts_;
-  net::Endpoint endpoint_;
-  std::shared_ptr<Inbox> inbox_;
-
-  // Only used by the thread.
   Settings settings_;
+  net::Key own_;
+  net::Endpoint endpoint_;
   std::vector<video::Screen> screens_;
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
   std::map<net::Key, Nearby> found_;
-  std::map<net::Key, std::vector<session::Said>> said_; // While there is no session.
-  std::map<net::Key, net::Time> allowedUntil_;
+  net::Time lookAgainAt_{net::Time::max()};
+  std::map<net::Key, session::Chat> chats_;
+  std::map<net::Key, session::FileShare> files_;
+  // What goes on for another computer that uses us, when its connection was lost.
+  struct Allowed {
+    net::Time until;
+    bool paused{};
+  };
+  std::map<net::Key, Allowed> allowed_;
   std::map<net::Key, net::Time> callAgainAt_;
   bool changed_{true};
   net::Time published_{};
-
-  mutable std::mutex mutex_; // For the two below.
-  std::vector<Computer> view_;
-  Settings settingsView_;
-
-  std::thread thread_;
 };
 
 } // namespace app

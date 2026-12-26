@@ -1,126 +1,52 @@
-#include "node.hpp"
-
-#include <native.hpp>
+#include "machine.hpp"
 
 #include <doctest/doctest.h>
 
-#include <algorithm>
-#include <atomic>
+#include <filesystem>
+#include <fstream>
 #include <random>
 
 using namespace std::chrono_literals;
 using app::Computer;
-using app::Node;
+using app::Notice;
 using app::Settings;
 using app::Stage;
 using session::Access;
 
 namespace {
 
-// Different each time, so that two of these can run at once.
-const auto kDesk = static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000);
-const auto kLaptop = static_cast<std::uint16_t>(kDesk + 1);
-
-class Nothing final : public input::Injector::Native {
-public:
-  void move(double, double, const std::set<input::Button>&) override {}
-  void button(input::Button, bool, int) override {}
-  void scroll(int, int, bool) override {}
-  void key(int, input::Key, bool, bool) override {}
-};
-
-session::Session::Parts fakeParts() {
-  return {.wake = {},
-          .onPicture = {},
-          .take =
-              [](std::uint32_t, bool, const auto& onPicture) {
-                onPicture(video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699),
-                                            {320, 180}));
-                return std::make_shared<int>();
-              },
-          .makeInjector = [] { return input::Injector{std::make_unique<Nothing>()}; },
-          .look = [] { return std::nullopt; },
-          .devices = {.system = [](const auto&) { return std::make_shared<int>(); },
-                      .microphone = [](const auto&) { return std::make_shared<int>(); },
-                      .speaker = [](const auto&) { return std::make_shared<int>(); },
-                      .voice = [](const auto&) { return std::make_shared<int>(); }}};
-}
-
-// A computer with a program that runs on it. Settings stay when it starts again.
-struct Machine {
-  std::mutex mutex;
-  Settings settings;
-  std::uint16_t port;
-  std::uint16_t other;
-  std::atomic<int> pictures{};
-  std::atomic<int> failed{};
-  std::optional<clipboard::Content> copied;
-  std::optional<Node> node;
-
-  Machine(const std::string& name, const std::uint16_t own, const std::uint16_t theirs)
-      : settings{.secret = net::makeKeyPair().secret, .name = name, .known = {}}, port{own},
-        other{theirs} {
-    start();
-  }
-
-  [[nodiscard]] net::Key key() const { return net::keyPairFrom(settings.secret).open; }
-
-  void start() {
-    node.emplace(settings, Node::Parts{.onChange = [] {},
-                                       .onPicture = [this](const net::Key&,
-                                                           const video::Picture&) { ++pictures; },
-                                       .onCopied =
-                                           [this](clipboard::Content content) {
-                                             const std::lock_guard lock{mutex};
-                                             copied = std::move(content);
-                                           },
-                                       .onSettings =
-                                           [this](const Settings& changed) {
-                                             const std::lock_guard lock{mutex};
-                                             settings = changed;
-                                           },
-                                       .onFailed = [this](const std::string&) { ++failed; },
-                                       .port = port,
-                                       .portOfOthers = other,
-                                       .session = fakeParts});
-    node->setScreens({{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}}});
-  }
-
-  // What this one knows about another.
-  Computer sees(const Machine& machine) const {
-    const auto all = node->computers();
-    const auto found = std::ranges::find(all, machine.key(), &Computer::key);
-    return found == all.end() ? Computer{} : *found;
-  }
-};
-
-bool eventually(const std::function<bool()>& happened) {
-  for (const auto end = net::Clock::now() + 15s; net::Clock::now() < end;) {
-    if (happened()) {
-      return true;
-    }
-    std::this_thread::sleep_for(5ms);
-  }
-  return false;
-}
-
 struct Two {
-  Machine desk{"Desk", kDesk, kLaptop};
-  Machine laptop{"Laptop", kLaptop, kDesk};
+  World world{1};
+  Machine desk{world, "Desk"};
+  Machine laptop{world, "Laptop"};
 
+  bool eventually(const std::function<bool()>& happened) {
+    return world.runUntil(happened, std::chrono::minutes{2});
+  }
+  [[nodiscard]] bool areConnected() const {
+    return desk.sees(laptop).stage == Stage::connected &&
+           laptop.sees(desk).stage == Stage::connected;
+  }
   void pair() {
-    laptop.node->call("127.0.0.1");
+    laptop.node().pair(desk.address());
     REQUIRE(eventually([&] {
       return desk.sees(laptop).stage == Stage::showCode &&
              laptop.sees(desk).stage == Stage::typeCode;
     }));
-    laptop.node->enter(desk.key(), desk.sees(laptop).code);
-    desk.node->approve(laptop.key());
-    REQUIRE(eventually([&] {
-      return desk.sees(laptop).stage == Stage::connected &&
-             laptop.sees(desk).stage == Stage::connected;
-    }));
+    laptop.node().enter(desk.key(), desk.sees(laptop).code);
+    desk.node().approve(laptop.key());
+    REQUIRE(eventually([&] { return areConnected(); }));
   }
+  // The laptop uses the desk.
+  void use() {
+    laptop.node().use(desk.key());
+    REQUIRE(eventually([&] { return desk.sees(laptop).theirs == Access::asked; }));
+    CHECK(desk.watching == 0);
+    CHECK(!desk.controlled);
+    desk.node().answer(laptop.key(), true);
+    REQUIRE(eventually([&] { return isUsed(); }));
+  }
+  [[nodiscard]] bool isUsed() const { return desk.watching == 1 && desk.controlled; }
 };
 
 } // namespace
@@ -130,102 +56,360 @@ TEST_CASE("two computers pair, and remember it") {
   two.pair();
   CHECK(two.desk.sees(two.laptop).name == "Laptop");
   CHECK(two.laptop.sees(two.desk).known);
-  two.laptop.node->hangUp(two.desk.key());
-  CHECK(eventually([&] { return two.desk.sees(two.laptop).stage == Stage::away; }));
-  // By where it was the last time, and without a code.
-  two.laptop.node->call(two.desk.key());
-  CHECK(eventually([&] { return two.laptop.sees(two.desk).stage == Stage::connected; }));
+  CHECK(two.desk.settings.known.size() == 1);
+  CHECK(two.laptop.settings.known.size() == 1);
+}
+
+TEST_CASE("paired computers connect by themselves, whichever starts first") {
+  Two two;
+  two.pair();
+  SUBCASE("after one was away") {
+    two.desk.stop();
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));
+    two.world.run(10min);
+    two.desk.start();
+    CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+  }
+  SUBCASE("after one crashed, and the other did not notice") {
+    two.desk.crash();
+    two.desk.start();
+    CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+  }
+  SUBCASE("when both call at the same time") {
+    for (int round = 0; round < 50; ++round) {
+      two.desk.crash();
+      two.laptop.crash();
+      two.desk.start();
+      two.world.run(std::chrono::microseconds{two.world.random()() % 100'000});
+      two.laptop.start();
+      REQUIRE(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+    }
+  }
+  SUBCASE("when one has another address") {
+    two.desk.stop();
+    two.world.move(two.desk.host());
+    two.desk.start();
+    CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+  }
+  SUBCASE("when neither has an address of the other") {
+    two.desk.stop();
+    two.laptop.stop();
+    two.desk.settings.known.front().addresses.clear();
+    two.laptop.settings.known.front().addresses.clear();
+    two.desk.start();
+    two.laptop.start();
+    CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+  }
+  // And that is one connection, which works in both directions.
+  two.world.run(1min);
+  REQUIRE(two.areConnected());
+  two.laptop.node().say(two.desk.key(), "hello");
+  two.desk.node().say(two.laptop.key(), "hello");
+  CHECK(two.eventually([&] {
+    return two.desk.sees(two.laptop).said.size() == 2 && two.laptop.sees(two.desk).said.size() == 2;
+  }));
+}
+
+TEST_CASE("when one forgets the other, both do") {
+  Two two;
+  two.pair();
+  const auto isForgotten = [&] {
+    return two.desk.settings.known.empty() && two.laptop.settings.known.empty() &&
+           !two.desk.sees(two.laptop).known && !two.laptop.sees(two.desk).known;
+  };
+  SUBCASE("at once") {
+    two.laptop.node().forget(two.desk.key());
+    CHECK(two.world.runUntil(isForgotten, 30s));
+    CHECK(two.desk.wasTold(Notice::What::forgotten));
+    CHECK(!two.laptop.wasTold(Notice::What::forgotten));
+  }
+  SUBCASE("or when the other one is back") {
+    two.desk.stop();
+    two.laptop.node().forget(two.desk.key());
+    two.world.run(1min);
+    two.desk.start();
+    CHECK(two.world.runUntil(isForgotten, 30s));
+  }
 }
 
 TEST_CASE("a wrong code or nobody there leaves nothing behind") {
   Two two;
-  two.laptop.node->call("127.0.0.1");
-  REQUIRE(eventually([&] { return two.laptop.sees(two.desk).stage == Stage::typeCode; }));
-  two.laptop.node->enter(two.desk.key(), "wrong");
-  CHECK(eventually([&] { return two.desk.node->computers().empty(); }));
-  CHECK(eventually([&] { return two.laptop.node->computers().empty(); }));
-  CHECK(two.laptop.failed == 1);
-  two.laptop.node->call("no such computer");
-  CHECK(eventually([&] { return two.laptop.failed == 2; }));
-  CHECK(eventually([&] { return two.laptop.node->computers().empty(); }));
+  two.laptop.node().pair(two.desk.address());
+  REQUIRE(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::typeCode; }));
+  two.laptop.node().enter(two.desk.key(), "wrong");
+  CHECK(two.eventually([&] { return two.desk.view.computers.empty(); }));
+  CHECK(two.eventually([&] { return two.laptop.view.computers.empty(); }));
+  CHECK(two.laptop.wasTold(Notice::What::notPaired));
+  CHECK(two.laptop.settings.known.empty());
+  two.laptop.node().pair("no such computer");
+  CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::noAnswer); }));
+  CHECK(two.eventually([&] { return two.laptop.view.computers.empty(); }));
 }
 
 TEST_CASE("one uses the other after it was allowed, also after a lost connection") {
   Two two;
   two.pair();
-  two.laptop.node->use(two.desk.key(), {});
-  REQUIRE(eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
-  CHECK(two.laptop.pictures == 0);
-  two.desk.node->answer(two.laptop.key(), true);
-  CHECK(eventually([&] {
-    return two.laptop.pictures > 0 && two.desk.sees(two.laptop).controlsUs &&
-           two.laptop.sees(two.desk).watched == 7;
-  }));
+  two.use();
+  CHECK(two.eventually([&] { return two.laptop.sees(two.desk).watched == 7; }));
 
   SUBCASE("the one that uses it starts again by itself") {
-    const int before = two.laptop.pictures;
-    two.desk.node->act(two.laptop.key(), [](auto&, net::Link& link) { link.close(); });
-    CHECK(eventually([&] { return two.laptop.pictures > before; }));
-  }
-  SUBCASE("what was said stays") {
-    two.laptop.node->act(two.desk.key(),
-                         [](auto& session, auto& link) { session.say("hello", link); });
-    REQUIRE(eventually([&] { return two.desk.sees(two.laptop).said.size() == 1; }));
-    const int before = two.laptop.pictures;
-    two.laptop.node->act(two.desk.key(), [](auto&, net::Link& link) { link.close(); });
-    CHECK(eventually([&] { return two.laptop.pictures > before; }));
-    const auto isThere = [](const Computer& computer) {
-      return computer.stage == Stage::connected && computer.said.size() == 1;
-    };
-    const auto isBack = [&] {
-      return isThere(two.laptop.sees(two.desk)) && isThere(two.desk.sees(two.laptop));
-    };
-    CHECK(eventually(isBack));
+    two.world.cut(two.desk.host(), true);
+    CHECK(two.eventually([&] { return !two.isUsed(); }));
+    two.world.cut(two.desk.host(), false);
+    CHECK(two.world.runUntil([&] { return two.isUsed(); }, 5s));
   }
   SUBCASE("until it does not want to any more") {
-    two.laptop.node->stopUsing(two.desk.key());
-    CHECK(eventually([&] { return !two.desk.sees(two.laptop).controlsUs; }));
-    two.desk.node->act(two.laptop.key(), [](auto&, net::Link& link) { link.close(); });
-    CHECK(eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));
-    std::this_thread::sleep_for(100ms);
-    CHECK(two.laptop.sees(two.desk).stage == Stage::away);
+    two.laptop.node().stopUsing(two.desk.key());
+    CHECK(two.eventually([&] { return !two.desk.controlled && two.desk.watching == 0; }));
+    CHECK(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::none; }));
+    // The next time it has to ask again.
+    two.laptop.node().use(two.desk.key());
+    CHECK(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
   }
   SUBCASE("or the other one ends it") {
-    two.desk.node->answer(two.laptop.key(), false);
-    CHECK(eventually([&] { return two.laptop.sees(two.desk).ours == Access::refused; }));
-    CHECK(!two.desk.sees(two.laptop).controlsUs);
+    two.desk.node().answer(two.laptop.key(), false);
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::ended); }));
+    CHECK(two.eventually([&] { return !two.laptop.sees(two.desk).use; }));
+    CHECK(!two.desk.controlled);
+    CHECK(two.desk.watching == 0);
   }
+}
+
+TEST_CASE("what is said arrives when it can, and is not forgotten") {
+  Two two;
+  two.pair();
+  two.desk.stop();
+  two.laptop.node().say(two.desk.key(), "are you there?");
+  two.world.run(1min);
+  CHECK(!two.laptop.sees(two.desk).said.at(0).arrived);
+  two.laptop.crash();
+  two.laptop.start();
+  two.desk.start();
+  CHECK(two.eventually([&] {
+    const auto said = two.laptop.sees(two.desk).said;
+    return said.size() == 1 && said[0].arrived;
+  }));
+  CHECK(two.desk.sees(two.laptop).said.at(0).text == "are you there?");
+  CHECK(two.desk.wasTold(Notice::What::said));
+  CHECK(!two.laptop.wasTold(Notice::What::said));
+  two.desk.node().clearTalk(two.laptop.key());
+  CHECK(two.eventually([&] { return two.desk.sees(two.laptop).said.empty(); }));
+  CHECK(two.laptop.sees(two.desk).said.size() == 1);
+}
+
+TEST_CASE("a file goes to another computer, or fails when that is lost") {
+  Two two;
+  two.pair();
+  const auto folder = std::filesystem::temp_directory_path() /
+                      ("kapc-node-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directory(folder);
+  std::ofstream{folder / "report"} << std::string(10'000'000, 'x');
+  const auto atDesk = [&] { return two.desk.sees(two.laptop).files; };
+  const auto atLaptop = [&] { return two.laptop.sees(two.desk).files; };
+
+  two.laptop.node().offerFile(two.desk.key(), folder / "missing");
+  CHECK(two.laptop.wasTold(Notice::What::notSent));
+  two.laptop.node().offerFile(two.desk.key(), folder / "report");
+  REQUIRE(two.eventually([&] { return atDesk().size() == 1; }));
+  CHECK(two.desk.wasTold(Notice::What::offered));
+  two.desk.node().acceptFile(two.laptop.key(), atDesk()[0].id, folder / "received");
+  REQUIRE(two.eventually([&] { return atDesk()[0].moved > 0; }));
+  SUBCASE("it arrives") {
+    CHECK(two.eventually([&] {
+      return atDesk()[0].state == session::FileState::done &&
+             atLaptop()[0].state == session::FileState::done;
+    }));
+    CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
+  }
+  SUBCASE("it is there or not there, but never in part") {
+    two.world.cut(two.laptop.host(), true);
+    CHECK(two.eventually([&] {
+      return atDesk()[0].state == session::FileState::failed &&
+             atLaptop()[0].state == session::FileState::failed;
+    }));
+    CHECK(!std::filesystem::exists(folder / "received"));
+    CHECK(!std::filesystem::exists(folder / "received.part"));
+    two.laptop.notices.clear();
+    two.laptop.node().offerFile(two.desk.key(), folder / "report");
+    CHECK(two.laptop.wasTold(Notice::What::notSent));
+  }
+  std::filesystem::remove_all(folder);
+}
+
+TEST_CASE("someone who may not use a computer is told, and can ask again") {
+  Two two;
+  two.pair();
+  for (int time = 0; time < 2; ++time) {
+    two.laptop.notices.clear();
+    two.laptop.node().use(two.desk.key());
+    REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
+    two.desk.node().answer(two.laptop.key(), false);
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::refused); }));
+    CHECK(two.eventually([&] { return !two.laptop.sees(two.desk).use; }));
+  }
+}
+
+TEST_CASE("both computers can pause, stop and start again") {
+  Two two;
+  two.pair();
+  two.use();
+  const auto change = [&](const auto& how) { two.laptop.node().changeUse(two.desk.key(), how); };
+  const auto isStill = [&] { return two.desk.watching == 0 && !two.desk.controlled; };
+
+  SUBCASE("the one that uses it pauses") {
+    change([](app::Use& use) { use.paused = true; });
+    CHECK(two.eventually([&] { return two.desk.sees(two.laptop).pausedForThem.byThem; }));
+    CHECK(isStill());
+    change([](app::Use& use) { use.paused = false; });
+  }
+  SUBCASE("the one that is used pauses, also over a lost connection") {
+    two.desk.node().pauseForThem(two.laptop.key(), true);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).paused.byThem; }));
+    CHECK(isStill());
+    two.world.cut(two.desk.host(), true);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));
+    two.world.cut(two.desk.host(), false);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).paused.byThem; }));
+    two.world.run(1min);
+    CHECK(isStill());
+    two.desk.node().pauseForThem(two.laptop.key(), false);
+  }
+  SUBCASE("the one that uses it stops") {
+    change([](app::Use& use) { use.show = false; });
+    CHECK(two.eventually(isStill));
+    CHECK(two.desk.sees(two.laptop).theirs == Access::allowed);
+    change([](app::Use& use) { use.show = true; });
+  }
+  SUBCASE("the one that is used stops") {
+    two.desk.node().stopShowing(two.laptop.key());
+    CHECK(two.eventually([&] {
+      const auto use = two.laptop.sees(two.desk).use;
+      return use && !use->show;
+    }));
+    CHECK(isStill());
+    change([](app::Use& use) { use.show = true; });
+  }
+  SUBCASE("the one that is used takes its mouse back") {
+    two.desk.node().takeBack(two.laptop.key());
+    CHECK(two.eventually([&] {
+      const auto use = two.laptop.sees(two.desk).use;
+      return use && !use->control;
+    }));
+    CHECK(!two.desk.controlled);
+    CHECK(two.desk.watching == 1);
+    change([](app::Use& use) { use.control = true; });
+  }
+  CHECK(two.eventually([&] { return two.isUsed(); }));
+}
+
+TEST_CASE("a computer stays awake for another, and that one knows whether it does") {
+  Two two;
+  two.pair();
+  const auto staysAwake = [&] { return two.laptop.sees(two.desk).staysAwake; };
+  const auto wants = [&] { return two.desk.settings.find(two.laptop.key())->wantsUsAwake; };
+  CHECK(two.eventually([&] { return staysAwake() == false; }));
+  two.laptop.node().keepAwake(two.desk.key(), true);
+  CHECK(two.eventually([&] { return staysAwake() == true; }));
+  CHECK(wants());
+  two.desk.crash();
+  two.laptop.crash();
+  two.desk.start();
+  CHECK(wants());
+  two.laptop.start();
+  CHECK(two.eventually([&] { return staysAwake() == true; }));
+  two.laptop.node().keepAwake(two.desk.key(), false);
+  CHECK(two.eventually([&] { return staysAwake() == false; }));
+  CHECK(!wants());
 }
 
 TEST_CASE("a trusted computer can come in without asking, also after a restart") {
   Two two;
   two.pair();
-  two.desk.node->changeSettings(
-      [key = two.laptop.key()](Settings& settings) { settings.find(key)->withoutAsking = true; });
-  REQUIRE(eventually([&] { return two.desk.sees(two.laptop).withoutAsking; }));
-  two.desk.node.reset();
-  CHECK(eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));
-  two.laptop.node->use(two.desk.key(), {});
+  two.desk.node().changeSettings(
+      [&](Settings& settings) { settings.find(two.laptop.key())->withoutAsking = true; });
+  two.desk.stop();
+  two.laptop.node().use(two.desk.key());
+  two.world.run(1min);
   two.desk.start();
-  CHECK(eventually([&] { return two.laptop.pictures > 0; }));
+  CHECK(two.world.runUntil([&] { return two.isUsed(); }, 3s));
 }
 
 TEST_CASE("copied content goes to a computer that is used, and back") {
   Two two;
   two.pair();
   const clipboard::Content content{{{"text/plain", {std::byte{'h'}, std::byte{'i'}}}}};
-  two.laptop.node->sendCopied(content); // Nobody uses anything yet.
-  two.laptop.node->use(two.desk.key(), {});
-  REQUIRE(eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
-  two.desk.node->answer(two.laptop.key(), true);
-  REQUIRE(eventually([&] { return two.laptop.pictures > 0; }));
-  const auto arrived = [&](Machine& machine) {
-    const std::lock_guard lock{machine.mutex};
-    return machine.copied == content;
+  two.laptop.node().sendCopied(content); // Nobody uses anything yet.
+  two.use();
+  CHECK(!two.desk.copied);
+  two.laptop.node().sendCopied(content);
+  CHECK(two.eventually([&] { return two.desk.copied == content; }));
+  two.desk.node().sendCopied(content);
+  CHECK(two.eventually([&] { return two.laptop.copied == content; }));
+
+  // Until the one that uses it does not want that.
+  two.laptop.copied.reset();
+  two.desk.copied.reset();
+  two.laptop.node().changeUse(two.desk.key(), [](app::Use& use) { use.clipboard = false; });
+  two.laptop.node().sendCopied(content);
+  two.desk.node().sendCopied(content);
+  two.world.run(10s);
+  CHECK(!two.laptop.copied);
+  CHECK(!two.desk.copied);
+}
+
+TEST_CASE("a held modifier and drag survive normal silence but not a dead controller") {
+  Two two;
+  two.pair();
+  two.use();
+  constexpr input::Key shift = 0x700E1; // USB HID left shift
+  const auto hold = [&] {
+    two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
+      controller.key(shift, true, link);
+      controller.button(input::Button::left, true, 1, link);
+    });
   };
-  CHECK(!arrived(two.desk));
-  two.laptop.node->sendCopied(content);
-  CHECK(eventually([&] { return arrived(two.desk); }));
-  two.desk.node->sendCopied(content);
-  CHECK(eventually([&] { return arrived(two.laptop); }));
+  const auto held = [&] {
+    return two.desk.keysDown.contains(shift) && two.desk.buttonsDown.contains(input::Button::left);
+  };
+  const auto released = [&] { return two.desk.keysDown.empty() && two.desk.buttonsDown.empty(); };
+  hold();
+  REQUIRE(two.world.runUntil(held, 1s));
+  two.world.run(30s);
+  REQUIRE(held());
+
+  SUBCASE("the controller crashes") {
+    two.laptop.crash();
+    CHECK(two.world.runUntil(released, 2s));
+    CHECK(two.desk.watching == 1);
+  }
+  SUBCASE("input sent during a network outage must not replay after it") {
+    two.world.cut(two.laptop.host(), true);
+    two.world.run(3s);
+    CHECK(released());
+    CHECK(two.isUsed());
+    hold();
+    two.world.run(200ms);
+    two.world.cut(two.laptop.host(), false);
+    two.world.run(1s);
+    CHECK(released());
+    hold();
+    CHECK(two.world.runUntil(held, 1s));
+  }
+  SUBCASE("the host pauses") {
+    two.desk.node().pauseForThem(two.laptop.key(), true);
+    CHECK(released());
+  }
+}
+
+TEST_CASE("opening Add device before the local network is allowed still finds a neighbour") {
+  Two two;
+  two.world.cut(two.laptop.host(), true);
+  two.laptop.node().look();
+  two.world.run(4s);
+  CHECK_FALSE(two.laptop.sees(two.desk).nearby);
+  two.world.cut(two.laptop.host(), false);
+  CHECK(two.world.runUntil([&] { return two.laptop.sees(two.desk).nearby; }, 3s));
+  two.laptop.node().look(false);
+  two.world.run(30s);
+  CHECK_FALSE(two.laptop.sees(two.desk).nearby);
 }

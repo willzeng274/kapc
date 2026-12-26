@@ -26,7 +26,7 @@ using WireNonce = decltype(meeting::CallerNonce::nonce);
 } // namespace
 
 void Meeting::start(const std::string& ourName, net::Link& link) {
-  send(meeting::Meet{.name = ourName, .known = known_}, link);
+  send(meeting::Meet{.name = ourName, .known = known_, .pair = call_ == Call::fromUsToPair}, link);
 }
 
 void Meeting::on(const net::ByteView message, net::Link& link) {
@@ -34,7 +34,9 @@ void Meeting::on(const net::ByteView message, net::Link& link) {
     name_ = meet->name.empty() ? "Computer" : meet->name;
     if (known_ && meet->known) {
       stage_ = Stage::done;
-    } else if (weCalled_) {
+    } else if (call_ != Call::fromUsToPair && !meet->pair) {
+      stage_ = Stage::forgotten;
+    } else if (call_ == Call::fromUsToPair) {
       send(meeting::Promise{.promise =
                                 copy<decltype(meeting::Promise::promise)>(net::promiseOf(ours_))},
            link);
@@ -42,20 +44,20 @@ void Meeting::on(const net::ByteView message, net::Link& link) {
     return;
   }
   if (const auto promise = kapb::decode<meeting::Promise>(message);
-      promise && !weCalled_ && promise_ == net::Hash{}) {
+      promise && call_ == Call::fromThem && promise_ == net::Hash{}) {
     promise_ = copy<net::Hash>(promise->promise);
     send(meeting::AnswererNonce{.nonce = copy<WireNonce>(ours_)}, link);
     return;
   }
   if (const auto theirs = kapb::decode<meeting::AnswererNonce>(message);
-      theirs && weCalled_ && code_.empty()) {
+      theirs && call_ == Call::fromUsToPair && code_.empty()) {
     code_ = net::pairingCode(transcript_, ours_, copy<net::Nonce>(theirs->nonce));
     send(meeting::CallerNonce{.nonce = copy<WireNonce>(ours_)}, link);
     stage_ = Stage::typeCode;
     return;
   }
   if (const auto theirs = kapb::decode<meeting::CallerNonce>(message);
-      theirs && !weCalled_ && code_.empty()) {
+      theirs && call_ == Call::fromThem && code_.empty()) {
     const auto nonce = copy<net::Nonce>(theirs->nonce);
     if (net::promiseOf(nonce) != promise_) {
       stage_ = Stage::failed;

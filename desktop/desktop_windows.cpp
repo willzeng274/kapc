@@ -98,8 +98,9 @@ std::optional<Pointer> currentPointer() {
 // ---- power ----
 
 struct StayAwake::State {};
-StayAwake::StayAwake() {
-  SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+StayAwake::StayAwake(const bool withScreen) {
+  SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
+                          (withScreen ? ES_DISPLAY_REQUIRED : 0));
 }
 StayAwake::~StayAwake() {
   SetThreadExecutionState(ES_CONTINUOUS);

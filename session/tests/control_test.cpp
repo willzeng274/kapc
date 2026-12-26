@@ -56,11 +56,11 @@ struct Controlling {
 
   Controlling() {
     both.a.onMessage = [this](const net::MessageReceived& received) {
-      host.on(received.message, both.a.link());
+      host.on(received.message, both.a.link(), net::Clock::now());
     };
     both.a.update = [this](const net::Time now) { return host.update(both.a.link(), now); };
     both.b.onMessage = [this](const net::MessageReceived& received) {
-      controller.on(received.message);
+      controller.on(received.message, both.b.link());
     };
     both.b.update = [this](net::Time) {
       controller.update(both.b.link());

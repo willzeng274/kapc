@@ -11,6 +11,20 @@ message MayUse = 61 {
   allowed: bool
 }
 
+# It has to ask again after this.
+message StopUsing = 62 {
+}
+
+# So that it can be reached later. Goes on after the connection, until this is false.
+message KeepAwake = 63 {
+  on: bool
+}
+
+# The answer to KeepAwake, and once for each connection.
+message StaysAwake = 64 {
+  on: bool
+}
+
 # ---- screens ----
 #
 # The one that has the screens tells which there are, as soon as it is connected
@@ -31,13 +45,35 @@ message Screens = 1 {
   names: string<2048>      # In the same order, one on each line.
 }
 
+enum Rather : u8 {
+  either = 1               # Speed while the mouse is used too, and otherwise sharpness.
+  sharp = 2
+  fast = 3
+}
+
 message Watch = 2 {
   number: u32              # One more each time. Video that was asked for says it back.
   screen: u32
   most: u32                # Bytes in a second. 0 for as fast as the network allows.
+  widest: u16              # Larger pictures are scaled.
+  highest: u16
+  per_second: u8
+  least_per_second: u8     # Pictures get smaller before there are fewer than this.
+  prefer: Rather
 }
 
 message StopWatching = 3 {
+}
+
+# From either side, and only the same one can end it. Until both did, nothing is
+# seen, heard, copied or controlled.
+message PauseUse = 7 {
+  on: bool
+  watching: bool           # Whether the one that says this is the one that watches.
+}
+
+# The one that has the screen does not show it any more. Watch starts it again.
+message StopShowing = 8 {
 }
 
 # A frame could not be decoded. The next one must not need it.
@@ -68,6 +104,16 @@ message Video = 5 {
 # All in the input stream, so they arrive in this order and before anything else.
 # The keys and buttons that are down go up again when the connection ends.
 
+# The host checks the input stream independently of the video connection.
+# The reply follows all earlier input, even after packet loss.
+message CheckInput = 65 {
+  sequence: u64
+}
+
+message InputAlive = 66 {
+  sequence: u64
+}
+
 message TakeControl = 10 {
 }
 
@@ -77,6 +123,10 @@ message StopControl = 11 {
 # The answer to TakeControl.
 message Controlled = 12 {
   allowed: bool            # By the system. macOS asks the user first.
+}
+
+# The one that is controlled does not want that any more. TakeControl starts it again.
+message TakeBack = 19 {
 }
 
 message Move = 13 {
@@ -152,7 +202,14 @@ message CopiedAll = 22 {
 # ---- messages ----
 
 message Say = 30 {
+  id: u64                  # Larger than that of the one before.
   text: string<100000>
+}
+
+# This one and all before it are stored. Until then they are sent again after a lost
+# connection.
+message Heard = 31 {
+  id: u64
 }
 
 # ---- files ----
@@ -177,10 +234,17 @@ message FileArrived = 43 {
   id: u32
 }
 
+enum Why : u8 {
+  declined = 1             # Before it started.
+  cancelled = 2
+  failed = 3               # A disk was full, or a file was gone.
+}
+
 # From either side, at any time.
 message StopFile = 44 {
   id: u32
   sending: bool            # Whether the one that says this has the file.
+  why: Why
 }
 
 # ---- sound ----

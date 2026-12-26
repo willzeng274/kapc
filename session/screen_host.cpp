@@ -16,7 +16,18 @@ using namespace std::chrono_literals;
 
 // The rest is for sound, the clipboard and repeating what gets lost.
 constexpr double kVideoShare = 0.9;
-constexpr int kMostPerSecond = 60;
+// The other computer says how many it wants, but nobody sees more than this.
+constexpr int kMostPerSecond = 120;
+constexpr int kFewestPerSecond = 1;
+constexpr int kSmallest = 16; // Encoders cannot make smaller ones.
+
+video::Quality toQuality(const Watch& watch) {
+  const int perSecond = std::clamp<int>(watch.per_second, kFewestPerSecond, kMostPerSecond);
+  return {
+      .largest = {std::max<int>(watch.widest, kSmallest), std::max<int>(watch.highest, kSmallest)},
+      .perSecond = perSecond,
+      .leastPerSecond = std::clamp<int>(watch.least_per_second, kFewestPerSecond, perSecond)};
+}
 
 // Capture ends when the screen sleeps or changes, and often works again soon.
 constexpr auto kTryAgainAfter = 1s;
@@ -35,11 +46,13 @@ struct ScreenHost::Watched {
   Watched(const Watch& watch, const std::function<void()>& wake)
       : number{watch.number}, screen{watch.screen},
         most{watch.most == 0 ? std::numeric_limits<double>::infinity() : watch.most},
-        sender{kMostPerSecond, wake} {}
+        quality{toQuality(watch)}, prefer{watch.prefer}, sender{quality, wake} {}
 
   const std::uint32_t number;
   const std::uint32_t screen;
   const double most;
+  const video::Quality quality;
+  const Rather prefer;
   video::Sender sender;
   std::atomic<bool> ended{true}; // It did not start yet.
   net::Time startAt{};
@@ -49,6 +62,10 @@ struct ScreenHost::Watched {
   // When everything so far would have been sent at the limit of the viewer.
   net::Time paidUntil{};
   std::shared_ptr<void> pictures; // Last, because it uses the others.
+
+  void hurry(const bool isControlled) {
+    sender.hurry(prefer == Rather::fast || (prefer == Rather::either && isControlled));
+  }
 
   void startAgain() {
     ended = true;
@@ -60,9 +77,9 @@ ScreenHost::ScreenHost(std::function<void()> wake, Take take)
     : wake_{std::move(wake)}, take_{std::move(take)} {}
 ScreenHost::~ScreenHost() = default;
 
-std::shared_ptr<void> ScreenHost::takeFromScreen(const std::uint32_t screen, const bool withPointer,
+std::shared_ptr<void> ScreenHost::takeFromScreen(const Wanted& wanted,
                                                  video::Capture::OnPicture onPicture) {
-  return std::make_shared<video::Capture>(screen, withPointer, kMostPerSecond,
+  return std::make_shared<video::Capture>(wanted.screen, wanted.withPointer, wanted.perSecond,
                                           std::move(onPicture));
 }
 
@@ -90,9 +107,23 @@ void ScreenHost::stop() {
   watched_.reset();
 }
 
+void ScreenHost::pause(const bool on) {
+  if (std::exchange(isPaused_, on) != on && watched_) {
+    watched_->pictures.reset();
+    watched_->startAgain();
+  }
+}
+
 void ScreenHost::showPointer(const bool shows) {
   if (std::exchange(withPointer_, shows) != shows && watched_) {
     watched_->startAgain();
+  }
+}
+
+void ScreenHost::hurry(const bool on) {
+  inHurry_ = on;
+  if (watched_) {
+    watched_->hurry(on);
   }
 }
 
@@ -100,6 +131,7 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
   if (const auto watch = kapb::decode<Watch>(message)) {
     watched_.reset();
     watched_ = std::make_unique<Watched>(*watch, wake_);
+    watched_->hurry(inHurry_);
     return true;
   }
   if (kapb::decode<StopWatching>(message)) {
@@ -132,18 +164,23 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     return net::Time::max();
   }
   auto& watched = *watched_;
+  if (isPaused_) {
+    static_cast<void>(watched.sender.take()); // It may just have finished one.
+    return net::Time::max();
+  }
   if (watched.ended && now >= watched.startAt) {
     watched.pictures.reset();
     watched.ended = false;
     watched.startAt = now + kTryAgainAfter;
-    watched.pictures = take_(watched.screen, withPointer_, [&watched, wake = wake_](auto picture) {
-      if (picture) {
-        watched.sender.show(std::move(*picture));
-      } else {
-        watched.ended = true;
-        wake();
-      }
-    });
+    watched.pictures = take_({watched.screen, withPointer_, watched.quality.perSecond},
+                             [&watched, wake = wake_](auto picture) {
+                               if (picture) {
+                                 watched.sender.show(std::move(*picture));
+                               } else {
+                                 watched.ended = true;
+                                 wake();
+                               }
+                             });
   }
   while (const auto made = watched.sender.take()) {
     const auto& frame = made->frame;
@@ -161,7 +198,8 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   }
   const auto unsent = link.unsent(net::Stream::video);
   const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
-  const auto onTheWay = static_cast<std::size_t>((roundTrip + waiting) * kMostPerSecond / 1s) + 1;
+  const auto onTheWay =
+      static_cast<std::size_t>((roundTrip + waiting) * watched.quality.perSecond / 1s) + 1;
   const bool keepsUp = watched.notDone.size() < onTheWay + kMostWaiting;
   // The encoder does not promise to stay below the limit.
   const auto mayGoOn = watched.paidUntil - kAtOnce;

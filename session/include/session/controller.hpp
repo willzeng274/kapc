@@ -35,7 +35,7 @@ public:
   void pinch(input::Phase phase, double larger, net::Link& link);
 
   // False if the message is about something else.
-  bool on(net::ByteView message);
+  bool on(net::ByteView message, net::Link& link);
   void update(net::Link& link);
 
 private:

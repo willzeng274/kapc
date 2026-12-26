@@ -9,8 +9,8 @@
 namespace session {
 
 // The start of a connection. Computers that know each other can go on at once.
-// Others have to compare a code first. The one that called asks for it, and the
-// other one shows it and asks whether that is fine.
+// Others have to compare a code first, if someone wants to pair them. The one that called asks for
+// it, and the other one shows it and asks whether that is fine.
 class Meeting {
 public:
   enum class Stage {
@@ -19,10 +19,12 @@ public:
     showCode, // Call approve.
     done,     // Both trust each other.
     failed,
+    forgotten, // One does not know the other any more, so neither should.
   };
+  enum class Call { fromThem, fromUs, fromUsToPair };
 
-  Meeting(bool weCalled, bool known, const net::Hash& transcript)
-      : weCalled_{weCalled}, known_{known}, transcript_{transcript} {}
+  Meeting(Call call, bool known, const net::Hash& transcript)
+      : call_{call}, known_{known}, transcript_{transcript} {}
 
   void start(const std::string& ourName, net::Link& link);
   void on(net::ByteView message, net::Link& link);
@@ -39,7 +41,7 @@ public:
 private:
   void agree(net::Link& link);
 
-  bool weCalled_;
+  Call call_;
   bool known_;
   net::Hash transcript_;
   Stage stage_{Stage::waiting};

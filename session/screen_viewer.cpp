@@ -12,27 +12,43 @@ video::Size size(const std::uint32_t width, const std::uint32_t height) {
   return {static_cast<int>(width), static_cast<int>(height)};
 }
 
+constexpr auto kMeasured = std::chrono::seconds{1};
+
 } // namespace
 
 ScreenViewer::ScreenViewer(std::function<void()> wake,
                            std::function<void(video::Picture)> onPicture)
     : wake_{std::move(wake)}, onPicture_{std::move(onPicture)} {}
 
-void ScreenViewer::watch(const std::uint32_t screen, const double most, net::Link& link) {
+void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   receiver_.reset();
   wantsWhole_ = false;
   done_ = 0;
-  receiver_.emplace([this](std::optional<video::Picture> picture, const bool wantsWhole) {
-    if (picture) {
-      onPicture_(std::move(*picture));
+  receiver_.emplace([this](video::Receiver::Decoded decoded) {
+    if (decoded.picture) {
+      {
+        const std::lock_guard lock{mutex_};
+        statistics_.size = decoded.picture->size();
+        statistics_.decoding = decoded.took;
+        statistics_.inHardware = decoded.inHardware;
+      }
+      onPicture_(std::move(*decoded.picture));
     }
-    if (wantsWhole) {
+    if (decoded.wantsWhole) {
       wantsWhole_ = true;
     }
     ++done_;
     wake_();
   });
-  send(Watch{.number = ++number_, .screen = screen, .most = static_cast<std::uint32_t>(most)},
+  const auto& quality = wish.quality;
+  send(Watch{.number = ++number_,
+             .screen = wish.screen,
+             .most = wish.mostBytes,
+             .widest = static_cast<std::uint16_t>(quality.largest.width),
+             .highest = static_cast<std::uint16_t>(quality.largest.height),
+             .per_second = static_cast<std::uint8_t>(quality.perSecond),
+             .least_per_second = static_cast<std::uint8_t>(quality.leastPerSecond),
+             .prefer = static_cast<session::Rather>(wish.prefer)},
        net::Stream::control, link);
 }
 
@@ -41,11 +57,30 @@ void ScreenViewer::stop(net::Link& link) {
   send(StopWatching{}, net::Stream::control, link);
 }
 
-bool ScreenViewer::on(const net::Stream stream, const net::ByteView message) {
+ViewerStatistics ScreenViewer::statistics(const net::Time now) const {
+  const std::lock_guard lock{mutex_};
+  auto statistics = statistics_;
+  for (const auto& each : arrived_) {
+    if (now - each.at <= kMeasured) {
+      ++statistics.pictures;
+      statistics.bytes += each.bytes;
+    }
+  }
+  return statistics;
+}
+
+bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, const net::Time now) {
   if (stream == net::Stream::video) {
     const auto video = kapb::decode<Video>(message);
     if (video && receiver_ && video->watch == number_) {
-      delay_ = std::chrono::microseconds{video->delay};
+      {
+        const std::lock_guard lock{mutex_};
+        statistics_.delay = std::chrono::microseconds{video->delay};
+        arrived_.push_back({now, video->data.size()});
+        while (now - arrived_.front().at > kMeasured) {
+          arrived_.pop_front();
+        }
+      }
       receiver_->give(
           {.codec = video->codec == Codec::h264 ? video::Codec::h264 : video::Codec::hevc,
            .whole = video->whole,

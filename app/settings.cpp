@@ -1,22 +1,19 @@
 #include "settings.hpp"
 
-#include <kapb/bytes.hpp>
+#include "records.hpp"
+
 #include <stored.hpp>
 
 #include <algorithm>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <optional>
-#include <span>
-#include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 namespace app {
 namespace {
 
 namespace fs = std::filesystem;
-using Length = std::uint32_t; // In front of each message.
 
 template <typename To> To copy(const auto& from) {
   To to{};
@@ -26,15 +23,14 @@ template <typename To> To copy(const auto& from) {
 }
 using WireKey = decltype(stored::Known::key);
 
-void add(net::Bytes& all, const auto& message) {
-  net::Bytes bytes;
-  if (!kapb::encode(message, bytes)) {
-    return; // Only if a name is longer than any that we make.
-  }
-  const auto at = all.size();
-  all.resize(at + sizeof(Length));
-  kapb::store(all.data() + at, static_cast<Length>(bytes.size()));
-  all.insert(all.end(), bytes.begin(), bytes.end());
+std::optional<Quality> toQuality(const std::uint8_t stored) {
+  return stored < static_cast<int>(Quality::saver) || stored > static_cast<int>(Quality::maximum)
+             ? std::nullopt
+             : std::optional{static_cast<Quality>(stored)};
+}
+
+std::optional<int> orNothing(const std::uint8_t stored) {
+  return stored == 0 ? std::nullopt : std::optional<int>{stored};
 }
 
 std::vector<std::string> split(std::string_view lines) {
@@ -47,93 +43,112 @@ std::vector<std::string> split(std::string_view lines) {
   return result;
 }
 
-// Nothing at the end, or if it is damaged.
-std::optional<net::ByteView> next(net::ByteView& rest) {
-  if (rest.size() < sizeof(Length)) {
-    return std::nullopt;
-  }
-  const std::size_t size = kapb::load<Length>(rest.data());
-  rest = rest.subspan(sizeof(Length));
-  if (size > rest.size()) {
-    return std::nullopt;
-  }
-  const auto message = rest.first(size);
-  rest = rest.subspan(size);
-  return message;
+} // namespace
+
+const Known* Settings::find(const net::Key& key) const {
+  const auto found = std::ranges::find(known, key, &Known::key);
+  return found == known.end() ? nullptr : &*found;
 }
 
-} // namespace
+Stream Settings::streamOf(const net::Key& key) const {
+  const auto* const other = find(key);
+  if (other == nullptr) {
+    return stream;
+  }
+  return {.quality = other->quality.value_or(stream.quality),
+          .perSecond = other->perSecond.value_or(stream.perSecond),
+          .leastPerSecond = other->leastPerSecond.value_or(stream.leastPerSecond)};
+}
 
 Known* Settings::find(const net::Key& key) {
   const auto found = std::ranges::find(known, key, &Known::key);
   return found == known.end() ? nullptr : &*found;
 }
 
-Settings load(const fs::path& file) {
-  Settings settings;
-  std::error_code error;
-  if (!fs::exists(file, error) && !error) {
-    settings.secret = net::makeKeyPair().secret;
-    return settings;
-  }
-  std::ifstream in{file, std::ios::binary};
-  const std::vector<char> content{std::istreambuf_iterator<char>{in}, {}};
-  net::ByteView rest = std::as_bytes(std::span{content});
-  const auto first = next(rest);
-  const auto general = first ? kapb::decode<stored::Settings>(*first) : std::nullopt;
+Loaded load(const fs::path& file) {
+  const auto records = readRecords(file);
+  const auto general = records && !records->empty()
+                           ? kapb::decode<stored::Settings>(records->front())
+                           : std::nullopt;
   if (!general) {
-    throw std::runtime_error{"cannot read " + file.string()};
+    std::error_code error;
+    const bool isDamaged = fs::exists(file, error);
+    if (isDamaged) {
+      auto aside = file;
+      fs::rename(file, aside += ".damaged", error);
+    }
+    return {.settings = {.secret = net::makeKeyPair().secret, .known = {}}, .isDamaged = isDamaged};
   }
+  Settings settings;
   settings.secret = copy<net::Key>(general->secret);
   settings.name = general->name;
   settings.clipboard = general->clipboard;
   settings.sound = general->sound;
   settings.virtualScreen = general->virtual_screen;
-  settings.mostMbps = static_cast<int>(general->most_mbps);
-  while (const auto message = next(rest)) {
-    if (const auto known = kapb::decode<stored::Known>(*message)) {
+  settings.background = general->background;
+  settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
+                     .perSecond = general->per_second,
+                     .leastPerSecond = general->least_per_second};
+  settings.prefer = static_cast<session::Prefer>(general->prefer);
+  for (const auto& record : *records) {
+    if (const auto shortcut = kapb::decode<stored::Shortcut>(record);
+        shortcut && shortcut->action < kActions) {
+      settings.shortcuts[shortcut->action] = {.key = shortcut->key,
+                                              .modifiers = shortcut->modifiers};
+    }
+    if (const auto known = kapb::decode<stored::Known>(record)) {
       settings.known.push_back({.key = copy<net::Key>(known->key),
                                 .name = std::string{known->name},
                                 .withoutAsking = known->without_asking,
-                                .addresses = split(known->addresses)});
+                                .wantsUsAwake = known->wants_us_awake,
+                                .addresses = split(known->addresses),
+                                .quality = toQuality(known->quality),
+                                .perSecond = orNothing(known->per_second),
+                                .leastPerSecond = orNothing(known->least_per_second)});
     }
   }
-  return settings;
+  return {.settings = std::move(settings)};
 }
 
 bool save(const Settings& settings, const fs::path& file) {
-  net::Bytes content;
-  add(content, stored::Settings{.secret = copy<WireKey>(settings.secret),
-                                .name = settings.name,
-                                .clipboard = settings.clipboard,
-                                .sound = settings.sound,
-                                .virtual_screen = settings.virtualScreen,
-                                .most_mbps = static_cast<std::uint32_t>(settings.mostMbps)});
+  Records records;
+  addRecord(records,
+            stored::Settings{.secret = copy<WireKey>(settings.secret),
+                             .name = settings.name,
+                             .clipboard = settings.clipboard,
+                             .sound = settings.sound,
+                             .virtual_screen = settings.virtualScreen,
+                             .background = settings.background,
+                             .quality = static_cast<std::uint8_t>(settings.stream.quality),
+                             .per_second = static_cast<std::uint8_t>(settings.stream.perSecond),
+                             .least_per_second =
+                                 static_cast<std::uint8_t>(settings.stream.leastPerSecond),
+                             .prefer = static_cast<std::uint8_t>(settings.prefer)});
+  for (std::size_t action = 0; action < kActions; ++action) {
+    if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
+      addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),
+                                          .key = shortcut.key,
+                                          .modifiers = shortcut.modifiers});
+    }
+  }
   for (const auto& known : settings.known) {
     std::string addresses;
     for (const auto& address : known.addresses) {
       addresses += address + "\n";
     }
-    add(content, stored::Known{.key = copy<WireKey>(known.key),
-                               .name = known.name,
-                               .without_asking = known.withoutAsking,
-                               .addresses = addresses});
+    addRecord(records,
+              stored::Known{.key = copy<WireKey>(known.key),
+                            .name = known.name,
+                            .without_asking = known.withoutAsking,
+                            .wants_us_awake = known.wantsUsAwake,
+                            .addresses = addresses,
+                            .quality = static_cast<std::uint8_t>(
+                                known.quality ? static_cast<int>(*known.quality) : 0),
+                            .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
+                            .least_per_second =
+                                static_cast<std::uint8_t>(known.leastPerSecond.value_or(0))});
   }
-  std::error_code error;
-  fs::create_directories(file.parent_path(), error);
-  auto temporary = file;
-  temporary += ".new";
-  std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
-  // Nobody else may see the secret.
-  fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write, error);
-  out.write(reinterpret_cast<const char*>(content.data()),
-            static_cast<std::streamsize>(content.size()));
-  out.close();
-  if (!out || error) {
-    return false;
-  }
-  fs::rename(temporary, file, error);
-  return !error;
+  return writeRecords(file, records);
 }
 
 } // namespace app

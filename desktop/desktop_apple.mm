@@ -173,13 +173,16 @@ struct StayAwake::State {
   IOPMAssertionID active{kIOPMNullAssertionID};
 };
 
-StayAwake::StayAwake() : state_{std::make_unique<State>()} {
-  IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep, kIOPMAssertionLevelOn,
-                              CFSTR("Someone is using this computer from another one"),
-                              &state_->awake);
-  // This is what turns it on.
-  IOPMAssertionDeclareUserActivity(CFSTR("Someone started to use this computer"),
-                                   kIOPMUserActiveRemote, &state_->active);
+StayAwake::StayAwake(const bool withScreen) : state_{std::make_unique<State>()} {
+  IOPMAssertionCreateWithName(
+      withScreen ? kIOPMAssertPreventUserIdleDisplaySleep : kIOPMAssertPreventUserIdleSystemSleep,
+      kIOPMAssertionLevelOn, CFSTR("Another computer uses this one, or wants to later"),
+      &state_->awake);
+  if (withScreen) {
+    // This is what turns it on.
+    IOPMAssertionDeclareUserActivity(CFSTR("Someone started to use this computer"),
+                                     kIOPMUserActiveRemote, &state_->active);
+  }
 }
 StayAwake::~StayAwake() {
   IOPMAssertionRelease(state_->awake);

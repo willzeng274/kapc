@@ -1,0 +1,57 @@
+#pragma once
+
+#include "node.hpp"
+
+#include <world.hpp>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+// A computer in a made up world, with everything that a node needs. What it stores
+// survives a crash, and nothing else does.
+class Machine {
+public:
+  Machine(World& world, const std::string& name);
+  ~Machine();
+  Machine(const Machine&) = delete;
+  Machine& operator=(const Machine&) = delete;
+
+  void start();
+  void stop();  // As a user would.
+  void crash(); // Nobody is told.
+  [[nodiscard]] bool isRunning() const { return node_ != nullptr; }
+
+  app::Node& node() { return *node_; }
+  [[nodiscard]] net::Key key() const;
+  [[nodiscard]] std::string address() const { return std::to_string(host_); }
+  [[nodiscard]] World::Host host() const { return host_; }
+
+  // What it knows about another one. Empty if that is nothing.
+  [[nodiscard]] app::Computer sees(const Machine& other) const;
+  [[nodiscard]] bool wasTold(app::Notice::What what) const;
+
+  app::Settings settings;
+  app::Node::Talks talks;
+  app::View view;
+  std::vector<app::Notice> notices;
+  std::function<void()> onView = [] {};
+  std::function<void(const app::Notice&)> onNotice = [](const auto&) {};
+  std::optional<clipboard::Content> copied;
+
+  // What others do here now.
+  int watching{}; // How many look at a screen.
+  bool controlled{};
+  std::set<input::Key> keysDown;
+  std::set<input::Button> buttonsDown;
+
+private:
+  class Hands;
+  [[nodiscard]] session::Session::Parts parts();
+
+  World& world_;
+  World::Host host_;
+  std::unique_ptr<app::Node> node_;
+};

@@ -215,4 +215,10 @@ void Socket::wake() {
   static_cast<void>(::send(state_->waker, &kAnything, sizeof(kAnything), 0));
 }
 
+std::uint32_t Socket::pickNumber() {
+  std::uint32_t number;
+  fillRandom(std::as_writable_bytes(std::span{&number, 1}));
+  return number;
+}
+
 } // namespace net

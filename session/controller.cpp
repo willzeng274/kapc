@@ -71,7 +71,13 @@ void Controller::pinch(const input::Phase phase, const double larger, net::Link&
        net::Stream::input, link);
 }
 
-bool Controller::on(const net::ByteView message) {
+bool Controller::on(const net::ByteView message, net::Link& link) {
+  if (const auto check = kapb::decode<CheckInput>(message)) {
+    // A coalesced move also belongs before the reply.
+    sendMove(link);
+    send(InputAlive{.sequence = check->sequence}, net::Stream::input, link);
+    return true;
+  }
   if (const auto controlled = kapb::decode<Controlled>(message)) {
     allowed_ = controlled->allowed;
     return true;

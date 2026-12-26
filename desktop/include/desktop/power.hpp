@@ -4,10 +4,11 @@
 
 namespace desktop {
 
-// Turns the screen on if it sleeps, and keeps it on.
+// Keeps the computer awake, and also its screen if asked. Then turns that on first.
+// On Linux the screen always stays on.
 class StayAwake {
 public:
-  StayAwake();
+  explicit StayAwake(bool withScreen);
   ~StayAwake();
 
 private:

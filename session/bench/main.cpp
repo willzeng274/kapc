@@ -70,7 +70,7 @@ void watch() {
     const auto event = endpoint.run(Clock::now() + 1h);
     if (const auto* connected = event ? std::get_if<net::Connected>(&*event) : nullptr) {
       id = connected->id;
-      viewer.watch(0, 0, *endpoint.link(id));
+      viewer.watch({}, *endpoint.link(id));
     }
     auto* const link = endpoint.link(id);
     if (link == nullptr) {
@@ -78,12 +78,12 @@ void watch() {
     }
     if (const auto* received = event ? std::get_if<net::Received>(&*event) : nullptr) {
       if (const auto* message = std::get_if<net::MessageReceived>(&received->event)) {
-        viewer.on(message->stream, message->message);
+        viewer.on(message->stream, message->message, Clock::now());
       }
     }
     viewer.update(*link);
     for (auto count = shown.exchange(0); count > 0; --count) {
-      const auto delay = viewer.delay().count();
+      const auto delay = viewer.statistics(Clock::now()).delay.count();
       link->send(Stream::input, std::as_bytes(std::span{&delay, 1}));
     }
   }
@@ -108,7 +108,7 @@ int show(const std::string& host, const video::Size size) {
   }
   video::Capture::OnPicture give;
   session::ScreenHost screenHost{[&] { endpoint.wake(); },
-                                 [&](std::uint32_t, bool, video::Capture::OnPicture onPicture) {
+                                 [&](const auto&, video::Capture::OnPicture onPicture) {
                                    give = std::move(onPicture);
                                    return nullptr;
                                  }};

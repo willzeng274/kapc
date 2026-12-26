@@ -33,8 +33,8 @@ struct Pair {
     return {.wake = [] {},
             .onPicture = [this](const video::Picture&) { ++pictures; },
             .take =
-                [this](std::uint32_t, const bool withPointer, const auto& onPicture) {
-                  pointer = withPointer;
+                [this](const auto& wanted, const auto& onPicture) {
+                  pointer = wanted.withPointer;
                   onPicture(video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699),
                                               {320, 180}));
                   ++taking;
@@ -81,7 +81,7 @@ TEST_CASE("one computer uses another after it was allowed to") {
   REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
   CHECK(test.b.ours() == Access::allowed);
 
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.pictures > 0; }));
   CHECK(test.pointer);
   test.b.controller().take(test.both.b.link());
@@ -94,16 +94,97 @@ TEST_CASE("one computer uses another after it was allowed to") {
   CHECK(!test.a.isControlled());
 }
 
+TEST_CASE("a computer that stopped using another has to ask again") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.pictures > 0 && test.a.isControlled(); }));
+
+  test.b.stopUsing(test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.a.theirs() == Access::none; }));
+  CHECK(test.taking == 0);
+  CHECK(!test.a.isControlled());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  test.both.runFor(std::chrono::milliseconds{50});
+  CHECK(test.taking == 0);
+  CHECK(!test.a.isControlled());
+}
+
+TEST_CASE("nothing goes on while one of them pauses it") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  const auto start = [&] {
+    test.b.controller().take(test.both.b.link());
+    session::ClipboardShare::send({{{"text/plain", {std::byte{'h'}}}}}, test.both.b.link());
+  };
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
+  start();
+  const auto goesOn = [&] { return test.taking == 1 && test.a.isControlled(); };
+  REQUIRE(test.both.runUntil([&] { return goesOn() && test.pictures > 0; }));
+  CHECK(test.a.copied());
+
+  const auto isStill = [&] {
+    start();
+    test.both.runFor(std::chrono::milliseconds{50}); // Some were on their way.
+    const int before = test.pictures;
+    test.both.runFor(std::chrono::milliseconds{50});
+    return test.taking == 0 && !test.a.isControlled() && !test.a.copied() &&
+           test.pictures == before && !test.a.isSharing() && !test.b.isSharing();
+  };
+  test.a.pauseForThem(true, test.both.a.link());
+  CHECK(!goesOn());
+  REQUIRE(test.both.runUntil([&] { return test.b.paused().byThem; }));
+  CHECK(isStill());
+  test.b.pause(true, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.pausedForThem().byThem; }));
+  // Both have to end it.
+  test.a.pauseForThem(false, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.paused().byThem; }));
+  CHECK(isStill());
+  // What was asked for meanwhile starts then.
+  test.b.pause(false, test.both.b.link());
+  CHECK(test.both.runUntil(goesOn));
+}
+
+TEST_CASE("the computer that is used can end a part of it") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.taking == 1 && test.a.isControlled(); }));
+
+  test.a.takeBack(test.both.a.link());
+  CHECK(!test.a.isControlled());
+  CHECK(test.taking == 1);
+  CHECK(test.both.runUntil([&] { return test.pointer; }));
+  CHECK(test.both.runUntil([&] { return test.b.tookBack(); }));
+  test.a.stopShowing(test.both.a.link());
+  CHECK(test.taking == 0);
+  CHECK(test.both.runUntil([&] { return test.b.stoppedShowing(); }));
+  // It may start again.
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.taking == 1; }));
+}
+
 TEST_CASE("nothing can be seen or used without being allowed to") {
   Pair test;
   test.b.askToUse(test.both.b.link());
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   test.b.sound().listen(true, test.both.b.link());
-  test.b.say("hello", test.both.b.link());
-  REQUIRE(test.both.runUntil([&] { return !test.a.said().empty(); }));
-  CHECK(test.a.said().front().text == "hello");
-  CHECK(!test.a.said().front().byUs);
+  test.both.runFor(std::chrono::milliseconds{50});
+  CHECK(test.a.theirs() == Access::asked);
   CHECK(test.taking == 0);
   CHECK(!test.a.isControlled());
   CHECK(test.b.viewer().screens().empty());
@@ -119,10 +200,6 @@ TEST_CASE("nothing can be copied to or said on a computer without being allowed 
             .source = session::Source::microphone, .number = 1, .sound = {}, .before = {}},
         sound));
     test.both.b.link().sendDatagram(sound);
-    const auto before = test.a.said().size();
-    test.b.say("that was all", test.both.b.link());
-    REQUIRE(test.both.runUntil([&] { return test.a.said().size() > before; }));
-    // A datagram can be later than a message.
     test.both.runFor(std::chrono::milliseconds{50});
     return test.a.copied().has_value() || test.voices > 0;
   };

@@ -1,4 +1,5 @@
-# What kapc remembers, in one file.
+# What kapc remembers. The settings are in one file, and what was said to each
+# computer is in one of its own.
 schema stored = 5
 
 message Settings = 1 {
@@ -7,12 +8,39 @@ message Settings = 1 {
   clipboard: bool
   sound: bool
   virtual_screen: bool     # When there is no monitor.
-  most_mbps: u32           # 0 for as fast as the network allows.
+  background: bool         # Goes on while the window is closed.
+  quality: u8              # From 1 to 4.
+  per_second: u8
+  least_per_second: u8
+  prefer: u8               # From 1 to 3.
 }
 
 message Known = 2 {
   key: u8[32]
   name: string<255>
   without_asking: bool     # It may use this computer at any time.
+  wants_us_awake: bool     # So that it can reach this one.
   addresses: string<4096>  # One on each line, the newest first.
+  quality: u8              # These are 0 for what is in Settings.
+  per_second: u8
+  least_per_second: u8
+}
+
+# Only for one that is not as it was at first.
+message Shortcut = 5 {
+  action: u8
+  key: u32                 # The page and usage of a USB keyboard.
+  modifiers: u8            # The sum of 1 for Shift, 2 for Control, 4 for Option and 8 for Command.
+}
+
+message Talk = 3 {
+  last_ours: u64           # The newest there ever was.
+  last_theirs: u64
+}
+
+message Said = 4 {
+  id: u64
+  by_us: bool
+  arrived: bool
+  text: string<100000>
 }

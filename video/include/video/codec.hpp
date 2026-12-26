@@ -51,6 +51,9 @@ public:
   Decoder(Decoder&&) noexcept;
   Decoder& operator=(Decoder&&) noexcept;
 
+  // Whether the graphics processor does the work. Known after the first picture.
+  [[nodiscard]] bool isInHardware() const;
+
   // Waits for the picture. If this fails, ask for a whole frame.
   [[nodiscard]] std::optional<Picture> decode(std::span<const std::byte> frame);
 

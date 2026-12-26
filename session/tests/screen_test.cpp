@@ -35,11 +35,10 @@ struct Watching {
   video::Capture::OnPicture give;
 
   session::ScreenHost host{[this] { both.a.endpoint.wake(); },
-                           [this](const std::uint32_t screen, const bool withPointer,
-                                  video::Capture::OnPicture onPicture) {
-                             pointer = withPointer;
+                           [this](const auto& wanted, video::Capture::OnPicture onPicture) {
+                             pointer = wanted.withPointer;
                              ++started;
-                             asked = screen;
+                             asked = wanted.screen;
                              if (works) {
                                onPicture(plain(0xFF2040C0));
                              } else {
@@ -63,7 +62,7 @@ struct Watching {
     };
     both.a.update = [this](const net::Time now) { return host.update(both.a.link(), now); };
     both.b.onMessage = [this](const net::MessageReceived& received) {
-      viewer.on(received.stream, received.message);
+      viewer.on(received.stream, received.message, net::Clock::now());
     };
     both.b.update = [this](net::Time) {
       viewer.update(both.b.link());
@@ -106,7 +105,7 @@ TEST_CASE("the viewer learns which screens there are") {
 
 TEST_CASE("the viewer sees the screen it asked for until it stops") {
   Watching test;
-  test.viewer.watch(7, 0, test.both.b.link());
+  test.viewer.watch({.screen = 7}, test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
   CHECK(test.asked == 7);
   test.give(plain(0xFF30A050));
@@ -121,7 +120,7 @@ TEST_CASE("the viewer sees the screen it asked for until it stops") {
 TEST_CASE("a screen that cannot be captured is tried again") {
   Watching test;
   test.works = false;
-  test.viewer.watch(7, 0, test.both.b.link());
+  test.viewer.watch({.screen = 7}, test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.started == 1; }));
   test.works = true;
   CHECK(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
@@ -130,7 +129,7 @@ TEST_CASE("a screen that cannot be captured is tried again") {
 
 TEST_CASE("the picture comes back after a frame that cannot be decoded") {
   Watching test;
-  test.viewer.watch(7, 0, test.both.b.link());
+  test.viewer.watch({.screen = 7}, test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
   net::Bytes damaged;
   const net::Bytes nonsense(100, std::byte{1});
@@ -138,7 +137,7 @@ TEST_CASE("the picture comes back after a frame that cannot be decoded") {
       session::Video{
           .watch = 1, .codec = session::Codec::h264, .whole = true, .delay = 0, .data = nonsense},
       damaged));
-  test.viewer.on(net::Stream::video, damaged);
+  test.viewer.on(net::Stream::video, damaged, net::Clock::now());
   // Only a whole frame can be shown now.
   test.give(plain(0xFF30A050));
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
@@ -147,7 +146,7 @@ TEST_CASE("the picture comes back after a frame that cannot be decoded") {
 TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
   Watching test;
   test.slow = std::chrono::milliseconds{50};
-  test.viewer.watch(7, 0, test.both.b.link());
+  test.viewer.watch({.screen = 7}, test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
   const auto start = net::Clock::now();
   auto next = start;
@@ -165,19 +164,26 @@ TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
   const auto last = net::Clock::now();
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
   CHECK(net::Clock::now() - last < std::chrono::milliseconds{400});
-  CHECK(test.viewer.delay() > test.slow);
-  CHECK(test.viewer.delay() < std::chrono::milliseconds{400});
+  const auto statistics = test.viewer.statistics(net::Clock::now());
+  CHECK(statistics.delay > test.slow);
+  CHECK(statistics.delay < std::chrono::milliseconds{400});
+  CHECK(statistics.size == kSize);
+  // Each takes 50 ms.
+  CHECK(statistics.pictures > 5);
+  CHECK(statistics.pictures < 25);
+  CHECK(statistics.bytes > 0);
+  CHECK(test.viewer.statistics(net::Clock::now() + std::chrono::seconds{2}).pictures == 0);
 }
 
 TEST_CASE("video stays below the rate that the viewer asked for") {
   Watching test;
-  constexpr double kMost = 100'000;
-  test.viewer.watch(7, kMost, test.both.b.link());
+  constexpr std::uint32_t kMost = 100'000;
+  test.viewer.watch({.screen = 7, .mostBytes = kMost}, test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.give != nullptr; }));
   std::size_t bytes = 0;
   test.both.b.onMessage = [&](const net::MessageReceived& received) {
     bytes += received.message.size();
-    test.viewer.on(received.stream, received.message);
+    test.viewer.on(received.stream, received.message, net::Clock::now());
   };
   // Blocks that change all the time.
   std::uint32_t shade = 1;
@@ -196,6 +202,7 @@ TEST_CASE("video stays below the rate that the viewer asked for") {
     return net::Clock::now() - start > kTime;
   });
   // The first second may be used at once.
-  CHECK(static_cast<double>(bytes) < kMost * (static_cast<double>(kTime.count()) + 1.5));
+  CHECK(static_cast<double>(bytes) <
+        static_cast<double>(kMost) * (static_cast<double>(kTime.count()) + 1.5));
   CHECK(bytes > 0);
 }

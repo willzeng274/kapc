@@ -1,4 +1,14 @@
-add_executable(app_tests main.cpp node_test.cpp page_test.cpp settings_test.cpp)
+add_executable(
+  app_tests
+  main.cpp
+  machine.cpp
+  node_test.cpp
+  node_thread_test.cpp
+  settings_test.cpp
+  shortcuts_test.cpp
+  view_test.cpp
+)
+find_package(Qt6 REQUIRED COMPONENTS Test)
 target_include_directories(app_tests PRIVATE ../../input)
-target_link_libraries(app_tests PRIVATE ui warnings doctest::doctest)
+target_link_libraries(app_tests PRIVATE view viewplugin world warnings Qt6::Gui Qt6::Test)
 add_test(NAME app COMMAND app_tests)
