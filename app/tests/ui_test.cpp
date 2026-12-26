@@ -191,7 +191,7 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atViewerBar.press("Stream settings");
   atLaptop.takePicture("stream");
   atViewerBar.press("Messages and files");
-  atLaptop.type("Message", "hello there");
+  atLaptop.type("Write a message", "hello there");
   atLaptop.hold(Qt::Key_Return);
   CHECK(waitFor([&] { return atDesk.sees("New message from Laptop"); }));
   atDesk.takePicture("toast");
@@ -241,7 +241,7 @@ TEST_CASE("a message can have several lines, and there is no toast for one that 
   two.pair();
   atDesk.press("Message");
   atLaptop.press("Message");
-  atLaptop.type("Message", "one");
+  atLaptop.type("Write a message", "one");
   atLaptop.hold(Qt::Key_Return, Qt::ShiftModifier);
   for (const auto key : {Qt::Key_T, Qt::Key_W, Qt::Key_O}) {
     atLaptop.hold(key);

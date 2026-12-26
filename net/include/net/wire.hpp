@@ -4,10 +4,14 @@
 #include <net/crypto.hpp>
 #include <net/link.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
 namespace net {
+
+// A proxy puts an address in front of a packet, of at most this size.
+inline constexpr std::size_t kMostInFront = 22;
 
 // Carries single packets, any of which may get lost. This is a Socket, or a network
 // that a test made up, with its own clock.

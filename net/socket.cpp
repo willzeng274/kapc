@@ -168,7 +168,8 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
 
 std::optional<Socket::Received> Socket::receive() {
   // One byte more than we ever send, to notice packets that are not ours.
-  std::array<std::byte, kLargestPacket + 1> buffer;
+  constexpr auto kLargest = kLargestPacket + kMostInFront;
+  std::array<std::byte, kLargest + 1> buffer;
   for (;;) {
     sockaddr_in6 from{};
     socklen_t fromSize = sizeof(from);
@@ -186,7 +187,7 @@ std::optional<Socket::Received> Socket::receive() {
 #endif
       return std::nullopt;
     }
-    if (static_cast<std::size_t>(size) <= kLargestPacket) {
+    if (static_cast<std::size_t>(size) <= kLargest) {
       return Received{fromRaw(from), {buffer.begin(), buffer.begin() + size}};
     }
   }

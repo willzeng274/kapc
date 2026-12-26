@@ -1,5 +1,7 @@
 #include "node_thread.hpp"
 
+#include <net/tailnet_wire.hpp>
+
 #include <mutex>
 #include <stdexcept>
 #include <utility>
@@ -13,7 +15,7 @@ std::unique_ptr<net::Wire> open(const std::uint16_t port) {
   if (!socket) {
     throw std::runtime_error{"port " + std::to_string(port) + " is used by another program"};
   }
-  return std::make_unique<net::Socket>(std::move(*socket));
+  return std::make_unique<net::TailnetWire>(std::make_unique<net::Socket>(std::move(*socket)));
 }
 
 } // namespace
