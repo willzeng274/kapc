@@ -5,11 +5,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <thread>
 #include <utility>
 
@@ -32,7 +34,7 @@ struct Pair {
   double bytesPerSecond{kFast};
   bool loseNext{};
 
-  video::Sender sender{60, [] {}};
+  video::Sender sender;
   video::Receiver receiver{[this](std::optional<video::Picture> picture, const bool wantsWhole) {
     lost += wantsWhole ? 1 : 0;
     if (picture) {
@@ -41,6 +43,8 @@ struct Pair {
       ++pictures;
     }
   }};
+
+  explicit Pair(const video::Quality& quality = {}) : sender{quality, [] {}} {}
 
   void run(const Clock::duration time) {
     for (const auto end = Clock::now() + time; Clock::now() < end;) {
@@ -132,4 +136,58 @@ TEST_CASE("a lost frame is noticed, and a whole one makes up for it") {
   pair.sender.sendWhole();
   CHECK(pair.runUntil([&] { return pair.shows(pixels(kSize, 0)); }));
   CHECK(pair.lost == 1);
+}
+
+TEST_CASE("a picture is never larger than asked for") {
+  Pair pair{{.largest = {1280, 720}}};
+  const Size large{1920, 1200};
+  pair.sender.show(fromPixels(pixels(large, 0), large));
+  CHECK(pair.runUntil([&] { return pair.pictures > 0; }));
+  CHECK(pair.size() == Size{1152, 720});
+}
+
+TEST_CASE("pictures get smaller before there are too few") {
+  const Size size{1280, 720};
+  // Noise needs far more than this for sharp pictures.
+  constexpr double kSlow = 2e6 / 8;
+  std::vector<video::Picture> noise;
+  std::minstd_rand random{1};
+  for (int number = 0; number < 8; ++number) {
+    std::vector<std::uint32_t> pixels(static_cast<std::size_t>(size.width * size.height));
+    std::ranges::generate(pixels,
+                          [&] { return 0xFF000000 | static_cast<std::uint32_t>(random()); });
+    noise.push_back(video::fromPixels(pixels, size));
+  }
+  const auto run = [&](const int least) {
+    video::Sender sender{{.perSecond = 60, .leastPerSecond = least}, [] {}};
+    double unsent = 0;
+    auto before = Clock::now();
+    auto next = before;
+    std::size_t number = 0;
+    int frames = 0;
+    constexpr auto kSettle = 3s;
+    constexpr auto kMeasure = 3s;
+    const auto start = before;
+    while (before < start + kSettle + kMeasure) {
+      std::this_thread::sleep_for(1ms);
+      const auto now = Clock::now();
+      unsent = std::max(0.0, unsent - kSlow * std::chrono::duration<double>{now - before}.count());
+      before = now;
+      if (now >= next) {
+        next += 16'667us;
+        sender.show(noise[number++ % noise.size()]);
+      }
+      if (const auto made = sender.take()) {
+        unsent += static_cast<double>(made->frame.bytes.size());
+        frames += now > start + kSettle ? 1 : 0;
+      }
+      sender.setRoom(kSlow, static_cast<std::size_t>(unsent));
+    }
+    return frames / std::chrono::duration<double>{kMeasure}.count();
+  };
+  const double few = run(5);
+  const double many = run(55);
+  MESSAGE("pictures a second: ", few, " and ", many);
+
+  CHECK(many > 1.3 * few);
 }

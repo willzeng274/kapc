@@ -70,7 +70,7 @@ void watch() {
     const auto event = endpoint.run(Clock::now() + 1h);
     if (const auto* connected = event ? std::get_if<net::Connected>(&*event) : nullptr) {
       id = connected->id;
-      viewer.watch(0, 0, *endpoint.link(id));
+      viewer.watch({}, *endpoint.link(id));
     }
     auto* const link = endpoint.link(id);
     if (link == nullptr) {
@@ -108,7 +108,7 @@ int show(const std::string& host, const video::Size size) {
   }
   video::Capture::OnPicture give;
   session::ScreenHost screenHost{[&] { endpoint.wake(); },
-                                 [&](std::uint32_t, bool, video::Capture::OnPicture onPicture) {
+                                 [&](const auto&, video::Capture::OnPicture onPicture) {
                                    give = std::move(onPicture);
                                    return nullptr;
                                  }};

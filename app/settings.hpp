@@ -1,12 +1,30 @@
 #pragma once
 
 #include <net/crypto.hpp>
+#include <session/screen_viewer.hpp>
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace app {
+
+enum class Quality : std::uint8_t { saver = 1, balanced, high, maximum };
+
+// How to show the screen of another computer.
+struct Stream {
+  Quality quality{Quality::maximum};
+  int perSecond{60};
+  int leastPerSecond{15};
+  bool operator==(const Stream&) const = default;
+};
+
+inline constexpr std::array kPerSecond{30, 60, 120};
+inline constexpr int kFewestPerSecond = 5;
+inline constexpr int kMostLeastPerSecond = 60;
 
 // Another computer that this one trusts.
 struct Known {
@@ -14,6 +32,10 @@ struct Known {
   std::string name{};
   bool withoutAsking{};
   std::vector<std::string> addresses{}; // The newest first.
+  // As in the settings if empty.
+  std::optional<Quality> quality{};
+  std::optional<int> perSecond{};
+  std::optional<int> leastPerSecond{};
   bool operator==(const Known&) const = default;
 };
 
@@ -23,11 +45,15 @@ struct Settings {
   bool clipboard{true};
   bool sound{true};
   bool virtualScreen{true};
-  int mostMbps{}; // 0 for as fast as the network allows.
+  Stream stream{};
+  session::Prefer prefer{session::Prefer::either};
   std::vector<Known> known{};
   bool operator==(const Settings&) const = default;
 
   [[nodiscard]] Known* find(const net::Key& key);
+  [[nodiscard]] const Known* find(const net::Key& key) const;
+  // With what is set for this computer.
+  [[nodiscard]] Stream streamOf(const net::Key& key) const;
 };
 
 struct Loaded {

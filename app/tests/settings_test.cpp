@@ -25,12 +25,15 @@ Settings example() {
                     .clipboard = false,
                     .sound = true,
                     .virtualScreen = false,
-                    .mostMbps = 30,
+                    .stream = {app::Quality::balanced, 30, 5},
+                    .prefer = session::Prefer::sharp,
                     .known = {}};
   settings.known.push_back({.key = net::makeKeyPair().open,
                             .name = "Laptop",
                             .withoutAsking = true,
-                            .addresses = {"laptop.local", "192.0.2.7"}});
+                            .addresses = {"laptop.local", "192.0.2.7"},
+                            .quality = app::Quality::saver,
+                            .perSecond = 120});
   settings.known.push_back({.key = net::makeKeyPair().open, .name = "Desk", .addresses = {}});
   return settings;
 }
@@ -123,6 +126,12 @@ TEST_CASE("what was said is there after starting again") {
   REQUIRE(app::saveTalk(one, {}, folder.path));
   CHECK(app::loadTalks(folder.path).size() == 1);
   CHECK(app::loadTalks(folder.path / "none").empty());
+}
+
+TEST_CASE("a computer can have its own quality") {
+  const auto settings = example();
+  CHECK(settings.streamOf(settings.known[0].key) == app::Stream{app::Quality::saver, 120, 5});
+  CHECK(settings.streamOf(settings.known[1].key) == settings.stream);
 }
 
 TEST_CASE("a trusted computer can be found by its key") {

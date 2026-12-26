@@ -28,6 +28,33 @@ constexpr auto kPublishEvery = 500ms;
 constexpr auto kPublishIdleEvery = 5s;
 constexpr std::size_t kMostAddresses = 8;
 
+video::Size toSize(const Quality quality) {
+  switch (quality) {
+  case Quality::saver:
+    return {1280, 720};
+  case Quality::balanced:
+    return {1920, 1080};
+  case Quality::high:
+    return {2560, 1440};
+  case Quality::maximum:
+    return {3840, 2160};
+  }
+  return {};
+}
+
+// 4 Mbps, which is less than two gigabytes in an hour.
+constexpr std::uint32_t kSaverBytes = 4'000'000 / 8;
+
+session::Wish toWish(const std::uint32_t screen, const Stream& stream,
+                     const session::Prefer prefer) {
+  return {.screen = screen,
+          .quality = {.largest = toSize(stream.quality),
+                      .perSecond = stream.perSecond,
+                      .leastPerSecond = stream.leastPerSecond},
+          .prefer = prefer,
+          .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0};
+}
+
 } // namespace
 
 // A connection, from the first message on.
@@ -43,7 +70,7 @@ struct Node::Peer {
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
-    std::uint32_t screen{};
+    session::Wish wish{};
     bool watch{};
     bool paused{};
     bool control{};
@@ -80,6 +107,11 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
   settings_.secret = secret;
   endpoint_.beFoundAs(settings_.name);
   parts_.onSettings(settings_);
+  for (const auto& [id, peer] : peers_) {
+    if (peer->session) {
+      applyUse(*peer); // Some of them say how.
+    }
+  }
   changed_ = true;
 }
 
@@ -425,7 +457,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   } else if (use != uses_.end()) {
     if (session.stoppedShowing()) {
       use->second.show = false;
-      peer.applied = {.screen = peer.applied.screen, .paused = peer.applied.paused};
+      peer.applied = {.paused = peer.applied.paused};
     }
     if (session.tookBack()) {
       use->second.control = false;
@@ -642,7 +674,8 @@ void Node::applyUse(Peer& peer) {
   const auto& use = found->second;
   const bool exists =
       use.screen && std::ranges::find(screens, *use.screen, &video::Screen::id) != screens.end();
-  const Peer::Applied next{.screen = exists ? *use.screen : screens.front().id,
+  const Peer::Applied next{.wish = toWish(exists ? *use.screen : screens.front().id,
+                                          settings_.streamOf(peer.key), settings_.prefer),
                            .watch = use.show && use.visible,
                            .paused = use.paused,
                            .control = use.show && use.control,
@@ -652,8 +685,8 @@ void Node::applyUse(Peer& peer) {
   if (next.paused != before.paused) {
     session.pause(next.paused, *link);
   }
-  if (next.watch && (!before.watch || next.screen != before.screen)) {
-    session.viewer().watch(next.screen, settings_.mostMbps * 1e6 / 8, *link);
+  if (next.watch && (!before.watch || next.wish != before.wish)) {
+    session.viewer().watch(next.wish, *link);
   } else if (!next.watch && before.watch) {
     session.viewer().stop(*link);
   }
@@ -745,7 +778,7 @@ std::vector<Computer> Node::describe() {
     computer.watchesUs = session.isWatched();
     computer.controlsUs = session.isControlled();
     computer.screens = session.viewer().screens();
-    computer.watched = peer->applied.screen;
+    computer.watched = peer->applied.wish.screen;
     computer.mayControl = session.controller().allowed();
     if (const auto& pointer = session.controller().pointer();
         pointer && (!peer->pointer || *peer->pointer != *pointer)) {

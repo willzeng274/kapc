@@ -33,8 +33,8 @@ struct Pair {
     return {.wake = [] {},
             .onPicture = [this](const video::Picture&) { ++pictures; },
             .take =
-                [this](std::uint32_t, const bool withPointer, const auto& onPicture) {
-                  pointer = withPointer;
+                [this](const auto& wanted, const auto& onPicture) {
+                  pointer = wanted.withPointer;
                   onPicture(video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699),
                                               {320, 180}));
                   ++taking;
@@ -81,7 +81,7 @@ TEST_CASE("one computer uses another after it was allowed to") {
   REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
   CHECK(test.b.ours() == Access::allowed);
 
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.pictures > 0; }));
   CHECK(test.pointer);
   test.b.controller().take(test.both.b.link());
@@ -100,7 +100,7 @@ TEST_CASE("a computer that stopped using another has to ask again") {
   REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
   test.a.answer(true, test.both.a.link());
   REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.pictures > 0 && test.a.isControlled(); }));
 
@@ -108,7 +108,7 @@ TEST_CASE("a computer that stopped using another has to ask again") {
   CHECK(test.both.runUntil([&] { return test.a.theirs() == Access::none; }));
   CHECK(test.taking == 0);
   CHECK(!test.a.isControlled());
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   test.both.runFor(std::chrono::milliseconds{50});
   CHECK(test.taking == 0);
@@ -125,7 +125,7 @@ TEST_CASE("nothing goes on while one of them pauses it") {
     test.b.controller().take(test.both.b.link());
     session::ClipboardShare::send({{{"text/plain", {std::byte{'h'}}}}}, test.both.b.link());
   };
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   start();
   const auto goesOn = [&] { return test.taking == 1 && test.a.isControlled(); };
   REQUIRE(test.both.runUntil([&] { return goesOn() && test.pictures > 0; }));
@@ -160,7 +160,7 @@ TEST_CASE("the computer that is used can end a part of it") {
   REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
   test.a.answer(true, test.both.a.link());
   REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.taking == 1 && test.a.isControlled(); }));
 
@@ -173,14 +173,14 @@ TEST_CASE("the computer that is used can end a part of it") {
   CHECK(test.taking == 0);
   CHECK(test.both.runUntil([&] { return test.b.stoppedShowing(); }));
   // It may start again.
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.taking == 1; }));
 }
 
 TEST_CASE("nothing can be seen or used without being allowed to") {
   Pair test;
   test.b.askToUse(test.both.b.link());
-  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.viewer().watch({.screen = 7}, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   test.b.sound().listen(true, test.both.b.link());
   test.both.runFor(std::chrono::milliseconds{50});

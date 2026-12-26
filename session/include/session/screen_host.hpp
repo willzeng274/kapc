@@ -14,9 +14,14 @@ namespace session {
 class ScreenHost {
 public:
   // Starts to take pictures, until what it returns is gone.
-  using Take = std::function<std::shared_ptr<void>(std::uint32_t screen, bool withPointer,
+  struct Wanted {
+    std::uint32_t screen{};
+    bool withPointer{};
+    int perSecond{};
+  };
+  using Take = std::function<std::shared_ptr<void>(const Wanted& wanted,
                                                    video::Capture::OnPicture onPicture)>;
-  static std::shared_ptr<void> takeFromScreen(std::uint32_t screen, bool withPointer,
+  static std::shared_ptr<void> takeFromScreen(const Wanted& wanted,
                                               video::Capture::OnPicture onPicture);
 
   // wake is called on another thread when it is time for update.
@@ -32,6 +37,8 @@ public:
   // Whoever uses the mouse of this computer from another one sees the pointer
   // there without any delay, so the video does not need it.
   void showPointer(bool shows);
+  // Which is when pictures should rather be fast than sharp.
+  void hurry(bool on);
   // False if the message is about something else.
   bool on(net::ByteView message, net::Link& link, net::Time now);
   // Returns when to call it again.
@@ -43,6 +50,7 @@ private:
   Take take_;
   bool withPointer_{true};
   bool isPaused_{};
+  bool inHurry_{};
   std::unique_ptr<Watched> watched_;
 };
 

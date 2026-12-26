@@ -54,7 +54,7 @@ session::Session::Parts Machine::parts() {
       .wake = {},
       .onPicture = {},
       .take =
-          [this](std::uint32_t, bool, const auto&) {
+          [this](const auto&, const auto&) {
             ++watching;
             return std::shared_ptr<void>{&watching,
                                          [](void* count) { --*static_cast<int*>(count); }};

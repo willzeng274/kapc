@@ -27,7 +27,7 @@ session::Session::Parts withoutDevices() {
       .wake = {},
       .onPicture = {},
       .take =
-          [](std::uint32_t, bool, const auto& onPicture) {
+          [](const auto&, const auto& onPicture) {
             onPicture(
                 video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF336699), {320, 180}));
             return std::make_shared<int>();

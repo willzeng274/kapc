@@ -18,7 +18,7 @@ ScreenViewer::ScreenViewer(std::function<void()> wake,
                            std::function<void(video::Picture)> onPicture)
     : wake_{std::move(wake)}, onPicture_{std::move(onPicture)} {}
 
-void ScreenViewer::watch(const std::uint32_t screen, const double most, net::Link& link) {
+void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   receiver_.reset();
   wantsWhole_ = false;
   done_ = 0;
@@ -32,7 +32,15 @@ void ScreenViewer::watch(const std::uint32_t screen, const double most, net::Lin
     ++done_;
     wake_();
   });
-  send(Watch{.number = ++number_, .screen = screen, .most = static_cast<std::uint32_t>(most)},
+  const auto& quality = wish.quality;
+  send(Watch{.number = ++number_,
+             .screen = wish.screen,
+             .most = wish.mostBytes,
+             .widest = static_cast<std::uint16_t>(quality.largest.width),
+             .highest = static_cast<std::uint16_t>(quality.largest.height),
+             .per_second = static_cast<std::uint8_t>(quality.perSecond),
+             .least_per_second = static_cast<std::uint8_t>(quality.leastPerSecond),
+             .prefer = static_cast<session::Rather>(wish.prefer)},
        net::Stream::control, link);
 }
 

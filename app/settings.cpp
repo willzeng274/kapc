@@ -23,6 +23,16 @@ template <typename To> To copy(const auto& from) {
 }
 using WireKey = decltype(stored::Known::key);
 
+std::optional<Quality> toQuality(const std::uint8_t stored) {
+  return stored < static_cast<int>(Quality::saver) || stored > static_cast<int>(Quality::maximum)
+             ? std::nullopt
+             : std::optional{static_cast<Quality>(stored)};
+}
+
+std::optional<int> orNothing(const std::uint8_t stored) {
+  return stored == 0 ? std::nullopt : std::optional<int>{stored};
+}
+
 std::vector<std::string> split(std::string_view lines) {
   std::vector<std::string> result;
   while (!lines.empty()) {
@@ -34,6 +44,21 @@ std::vector<std::string> split(std::string_view lines) {
 }
 
 } // namespace
+
+const Known* Settings::find(const net::Key& key) const {
+  const auto found = std::ranges::find(known, key, &Known::key);
+  return found == known.end() ? nullptr : &*found;
+}
+
+Stream Settings::streamOf(const net::Key& key) const {
+  const auto* const other = find(key);
+  if (other == nullptr) {
+    return stream;
+  }
+  return {.quality = other->quality.value_or(stream.quality),
+          .perSecond = other->perSecond.value_or(stream.perSecond),
+          .leastPerSecond = other->leastPerSecond.value_or(stream.leastPerSecond)};
+}
 
 Known* Settings::find(const net::Key& key) {
   const auto found = std::ranges::find(known, key, &Known::key);
@@ -60,13 +85,19 @@ Loaded load(const fs::path& file) {
   settings.clipboard = general->clipboard;
   settings.sound = general->sound;
   settings.virtualScreen = general->virtual_screen;
-  settings.mostMbps = static_cast<int>(general->most_mbps);
+  settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
+                     .perSecond = general->per_second,
+                     .leastPerSecond = general->least_per_second};
+  settings.prefer = static_cast<session::Prefer>(general->prefer);
   for (const auto& record : *records) {
     if (const auto known = kapb::decode<stored::Known>(record)) {
       settings.known.push_back({.key = copy<net::Key>(known->key),
                                 .name = std::string{known->name},
                                 .withoutAsking = known->without_asking,
-                                .addresses = split(known->addresses)});
+                                .addresses = split(known->addresses),
+                                .quality = toQuality(known->quality),
+                                .perSecond = orNothing(known->per_second),
+                                .leastPerSecond = orNothing(known->least_per_second)});
     }
   }
   return {.settings = std::move(settings)};
@@ -74,21 +105,32 @@ Loaded load(const fs::path& file) {
 
 bool save(const Settings& settings, const fs::path& file) {
   Records records;
-  addRecord(records, stored::Settings{.secret = copy<WireKey>(settings.secret),
-                                      .name = settings.name,
-                                      .clipboard = settings.clipboard,
-                                      .sound = settings.sound,
-                                      .virtual_screen = settings.virtualScreen,
-                                      .most_mbps = static_cast<std::uint32_t>(settings.mostMbps)});
+  addRecord(records,
+            stored::Settings{.secret = copy<WireKey>(settings.secret),
+                             .name = settings.name,
+                             .clipboard = settings.clipboard,
+                             .sound = settings.sound,
+                             .virtual_screen = settings.virtualScreen,
+                             .quality = static_cast<std::uint8_t>(settings.stream.quality),
+                             .per_second = static_cast<std::uint8_t>(settings.stream.perSecond),
+                             .least_per_second =
+                                 static_cast<std::uint8_t>(settings.stream.leastPerSecond),
+                             .prefer = static_cast<std::uint8_t>(settings.prefer)});
   for (const auto& known : settings.known) {
     std::string addresses;
     for (const auto& address : known.addresses) {
       addresses += address + "\n";
     }
-    addRecord(records, stored::Known{.key = copy<WireKey>(known.key),
-                                     .name = known.name,
-                                     .without_asking = known.withoutAsking,
-                                     .addresses = addresses});
+    addRecord(records,
+              stored::Known{.key = copy<WireKey>(known.key),
+                            .name = known.name,
+                            .without_asking = known.withoutAsking,
+                            .addresses = addresses,
+                            .quality = static_cast<std::uint8_t>(
+                                known.quality ? static_cast<int>(*known.quality) : 0),
+                            .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
+                            .least_per_second =
+                                static_cast<std::uint8_t>(known.leastPerSecond.value_or(0))});
   }
   return writeRecords(file, records);
 }

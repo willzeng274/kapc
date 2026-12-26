@@ -17,6 +17,14 @@ using Clock = std::chrono::steady_clock;
 // Text that moves stays readable from about this many bits for each pixel in a
 // second. With less, a smaller picture looks better. See bench/results.md.
 constexpr double kBitsPerPixel = 1;
+// With more than that text is sharp sooner, and with less it only is after a moment.
+constexpr double kInHurry = 2;
+constexpr double kInNoHurry = 0.5;
+// How much more a pixel seems to need, each time that there were too few pictures,
+// and how that is forgotten with each one that was in time.
+constexpr double kTooFew = 1.5;
+constexpr double kInTime = 0.998;
+constexpr double kMostTooFew = 16;
 // Going back to a larger size takes a whole frame, so do not go back and forth.
 constexpr double kBeforeLarger = 1.5;
 constexpr double kSizes[]{1, 2.0 / 3, 1.0 / 2, 1.0 / 3};
@@ -36,31 +44,24 @@ int even(const double value) {
   return static_cast<int>(std::lround(value / 2)) * 2;
 }
 
-double scaleFor(const Size picture, const double bytesPerSecond, const double now) {
-  const double pixels = static_cast<double>(picture.width) * picture.height;
-  for (const double scale : kSizes) {
-    const double needed = pixels * scale * scale * kBitsPerPixel / 8;
-    if (bytesPerSecond >= needed * (scale > now ? kBeforeLarger : 1)) {
-      return scale;
-    }
-  }
-  return *std::prev(std::end(kSizes));
-}
-
 } // namespace
 
 struct Sender::State {
-  State(const int perSecond, std::function<void()> callback)
-      : framesPerSecond{perSecond}, onFrame{std::move(callback)} {}
+  State(const Quality& wanted, std::function<void()> callback)
+      : quality{wanted}, onFrame{std::move(callback)} {}
 
-  const int framesPerSecond;
+  const Quality quality;
   const std::function<void()> onFrame;
 
   std::mutex mutex;
   std::condition_variable changed;
   bool stopping{};
   std::optional<Picture> picture;
-  bool isNew{}; // Not encoded yet.
+  bool isNew{};  // Not encoded yet.
+  bool isLate{}; // There was another one before it that was not encoded.
+  bool inHurry{};
+  double tooFew{1};
+  Clock::time_point newEncodedAt;
   Clock::time_point shownAt;
   Clock::time_point encodedAt;
   Clock::time_point tryAgainAt;
@@ -79,7 +80,33 @@ struct Sender::State {
 
   std::thread thread;
 
-  [[nodiscard]] Clock::duration frameTime() const { return Clock::duration{1s} / framesPerSecond; }
+  [[nodiscard]] Clock::duration frameTime() const {
+    return Clock::duration{1s} / quality.perSecond;
+  }
+
+  [[nodiscard]] double scaleFor(const Size size) const {
+    const double fits = std::min({1.0, static_cast<double>(quality.largest.width) / size.width,
+                                  static_cast<double>(quality.largest.height) / size.height});
+    const double pixels = static_cast<double>(size.width) * size.height;
+    const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew;
+    for (const double part : kSizes) {
+      const double wanted = part * fits;
+      const double needed = pixels * wanted * wanted * bits / 8;
+      if (bytesPerSecond >= needed * (wanted > scale ? kBeforeLarger : 1)) {
+        return wanted;
+      }
+    }
+    return *std::prev(std::end(kSizes)) * fits;
+  }
+
+  // Counts how many pictures the network has room for.
+  void noteNew(const Clock::time_point now) {
+    const bool isTooFew =
+        isLate && now - newEncodedAt > Clock::duration{1s} / quality.leastPerSecond;
+    tooFew = std::clamp(tooFew * (isTooFew ? kTooFew : kInTime), 1.0, kMostTooFew);
+    newEncodedAt = now;
+    isLate = false;
+  }
 
   // While one frame is made the last of the one before can leave.
   [[nodiscard]] bool hasRoom() const {
@@ -96,7 +123,7 @@ struct Sender::State {
       return tryAgainAt;
     }
     // The network got faster since it was sent.
-    if (scaleFor(picture->size(), bytesPerSecond, scale) > scale) {
+    if (scaleFor(picture->size()) > scale) {
       return encodedAt + frameTime();
     }
     if (isSharp) {
@@ -121,9 +148,13 @@ struct Sender::State {
       const auto shown = wasNew ? std::optional{shownAt} : std::nullopt;
       const std::chrono::duration<double> since = Clock::now() - encodedAt;
       encodedAt = Clock::now();
+      if (wasNew) {
+        noteNew(encodedAt);
+      }
+      const double wanted = scaleFor(current.size());
 
       lock.unlock();
-      auto frame = encode(current, rate, wasNew, whole);
+      auto frame = encode(current, wanted, rate, wasNew, whole);
       lock.lock();
       if (!frame || frame->bytes.empty()) {
         // Try this one again, unless there is a newer one by then.
@@ -145,16 +176,15 @@ struct Sender::State {
   }
 
   void makeEncoder(const Size size) {
-    encoder = Encoder::make(Codec::hevc, size, framesPerSecond);
+    encoder = Encoder::make(Codec::hevc, size, quality.perSecond);
     if (!encoder) {
-      encoder = Encoder::make(Codec::h264, size, framesPerSecond);
+      encoder = Encoder::make(Codec::h264, size, quality.perSecond);
     }
   }
 
-  std::optional<Frame> encode(const Picture& current, const double rate, const bool wasNew,
-                              const bool whole) {
+  std::optional<Frame> encode(const Picture& current, const double wanted, const double rate,
+                              const bool wasNew, const bool whole) {
     const auto start = Clock::now();
-    const double wanted = scaleFor(current.size(), rate, scale);
     if (!encoder || wanted != scale || encoderFor != current.size()) {
       scale = wanted;
       encoderFor = current.size();
@@ -170,8 +200,8 @@ struct Sender::State {
   }
 };
 
-Sender::Sender(const int framesPerSecond, std::function<void()> onFrame)
-    : state_{std::make_unique<State>(framesPerSecond, std::move(onFrame))} {
+Sender::Sender(const Quality& quality, std::function<void()> onFrame)
+    : state_{std::make_unique<State>(quality, std::move(onFrame))} {
   state_->thread = std::thread{[&state = *state_] { state.run(); }};
 }
 Sender::~Sender() {
@@ -190,9 +220,15 @@ Sender& Sender::operator=(Sender&&) noexcept = default;
 void Sender::show(Picture picture) {
   const std::lock_guard lock{state_->mutex};
   state_->picture = std::move(picture);
+  state_->isLate |= state_->isNew;
   state_->isNew = true;
   state_->shownAt = Clock::now();
   state_->changed.notify_one();
+}
+
+void Sender::hurry(const bool on) {
+  const std::lock_guard lock{state_->mutex};
+  state_->inHurry = on;
 }
 
 void Sender::sendWhole() {

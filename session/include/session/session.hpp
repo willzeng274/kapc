@@ -90,6 +90,7 @@ private:
   bool onUse(net::ByteView message, net::Link& link, net::Time now);
   void tellScreens(net::Link& link);
   void stopForThem();
+  void showControl();
   void applyPause(net::Link& link);
 
   Access ours_{};

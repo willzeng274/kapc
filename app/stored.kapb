@@ -8,7 +8,10 @@ message Settings = 1 {
   clipboard: bool
   sound: bool
   virtual_screen: bool     # When there is no monitor.
-  most_mbps: u32           # 0 for as fast as the network allows.
+  quality: u8              # From 1 to 4.
+  per_second: u8
+  least_per_second: u8
+  prefer: u8               # From 1 to 3.
 }
 
 message Known = 2 {
@@ -16,6 +19,9 @@ message Known = 2 {
   name: string<255>
   without_asking: bool     # It may use this computer at any time.
   addresses: string<4096>  # One on each line, the newest first.
+  quality: u8              # These are 0 for what is in Settings.
+  per_second: u8
+  least_per_second: u8
 }
 
 message Talk = 3 {

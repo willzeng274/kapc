@@ -32,7 +32,7 @@ void Session::applyPause(net::Link& link) {
   host_.pause(isPaused);
   control_.pause(isPaused, link);
   sound_.pauseForThem(isPaused);
-  host_.showPointer(!control_.isControlled());
+  showControl();
 }
 
 void Session::stopShowing(net::Link& link) {
@@ -42,7 +42,7 @@ void Session::stopShowing(net::Link& link) {
 
 void Session::takeBack(net::Link& link) {
   control_.stop();
-  host_.showPointer(true);
+  showControl();
   send(TakeBack{}, net::Stream::control, link);
 }
 
@@ -56,10 +56,16 @@ void Session::stopUsing(net::Link& link) {
   send(StopUsing{}, net::Stream::control, link);
 }
 
+// Whoever uses the mouse needs speed, and sees the pointer without the video.
+void Session::showControl() {
+  host_.showPointer(!control_.isControlled());
+  host_.hurry(control_.isControlled());
+}
+
 void Session::stopForThem() {
   host_.stop();
-  host_.showPointer(true);
   control_.stop();
+  showControl();
   sound_.stopForThem();
 }
 
@@ -122,7 +128,7 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
     return false;
   }
   if (control_.on(message, link)) {
-    host_.showPointer(!control_.isControlled());
+    showControl();
     return true;
   }
   return host_.on(message, link, now) || sound_.on(message);

@@ -3,6 +3,7 @@
 #include <net/link.hpp>
 #include <video/receiver.hpp>
 #include <video/screen.hpp>
+#include <video/sender.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,17 @@
 #include <vector>
 
 namespace session {
+
+enum class Prefer : std::uint8_t { either = 1, sharp, fast };
+
+// How to show a screen.
+struct Wish {
+  std::uint32_t screen{};
+  video::Quality quality{};
+  Prefer prefer{Prefer::either};
+  std::uint32_t mostBytes{}; // In a second. 0 is as fast as the network allows.
+  bool operator==(const Wish&) const = default;
+};
 
 // Watches a screen of another computer.
 class ScreenViewer {
@@ -24,8 +36,7 @@ public:
   // How long a recent picture took from the other screen to here.
   [[nodiscard]] std::chrono::microseconds delay() const { return delay_; }
 
-  // No faster than this many bytes in a second. 0 is as fast as the network allows.
-  void watch(std::uint32_t screen, double most, net::Link& link);
+  void watch(const Wish& wish, net::Link& link);
   void stop(net::Link& link);
   // False if the message is about something else.
   bool on(net::Stream stream, net::ByteView message);
