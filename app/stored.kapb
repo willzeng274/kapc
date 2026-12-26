@@ -18,6 +18,7 @@ message Known = 2 {
   key: u8[32]
   name: string<255>
   without_asking: bool     # It may use this computer at any time.
+  wants_us_awake: bool     # So that it can reach this one.
   addresses: string<4096>  # One on each line, the newest first.
   quality: u8              # These are 0 for what is in Settings.
   per_second: u8

@@ -62,7 +62,7 @@ struct Watching {
     };
     both.a.update = [this](const net::Time now) { return host.update(both.a.link(), now); };
     both.b.onMessage = [this](const net::MessageReceived& received) {
-      viewer.on(received.stream, received.message);
+      viewer.on(received.stream, received.message, net::Clock::now());
     };
     both.b.update = [this](net::Time) {
       viewer.update(both.b.link());
@@ -137,7 +137,7 @@ TEST_CASE("the picture comes back after a frame that cannot be decoded") {
       session::Video{
           .watch = 1, .codec = session::Codec::h264, .whole = true, .delay = 0, .data = nonsense},
       damaged));
-  test.viewer.on(net::Stream::video, damaged);
+  test.viewer.on(net::Stream::video, damaged, net::Clock::now());
   // Only a whole frame can be shown now.
   test.give(plain(0xFF30A050));
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
@@ -164,8 +164,15 @@ TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
   const auto last = net::Clock::now();
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
   CHECK(net::Clock::now() - last < std::chrono::milliseconds{400});
-  CHECK(test.viewer.delay() > test.slow);
-  CHECK(test.viewer.delay() < std::chrono::milliseconds{400});
+  const auto statistics = test.viewer.statistics(net::Clock::now());
+  CHECK(statistics.delay > test.slow);
+  CHECK(statistics.delay < std::chrono::milliseconds{400});
+  CHECK(statistics.size == kSize);
+  // Each takes 50 ms.
+  CHECK(statistics.pictures > 5);
+  CHECK(statistics.pictures < 25);
+  CHECK(statistics.bytes > 0);
+  CHECK(test.viewer.statistics(net::Clock::now() + std::chrono::seconds{2}).pictures == 0);
 }
 
 TEST_CASE("video stays below the rate that the viewer asked for") {
@@ -176,7 +183,7 @@ TEST_CASE("video stays below the rate that the viewer asked for") {
   std::size_t bytes = 0;
   test.both.b.onMessage = [&](const net::MessageReceived& received) {
     bytes += received.message.size();
-    test.viewer.on(received.stream, received.message);
+    test.viewer.on(received.stream, received.message, net::Clock::now());
   };
   // Blocks that change all the time.
   std::uint32_t shade = 1;

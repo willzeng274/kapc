@@ -31,6 +31,7 @@ struct Known {
   net::Key key{};
   std::string name{};
   bool withoutAsking{};
+  bool wantsUsAwake{};                  // So that it can reach this one.
   std::vector<std::string> addresses{}; // The newest first.
   // As in the settings if empty.
   std::optional<Quality> quality{};

@@ -66,13 +66,14 @@ struct Computer {
   session::Pause pausedForThem{};
   bool watchesUs{};
   bool controlsUs{};
+  std::optional<bool> staysAwake{};
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
   std::optional<bool> mayControl{};
   std::shared_ptr<const desktop::Pointer> pointer{};
   std::chrono::microseconds roundTrip{};
-  std::chrono::microseconds delay{}; // Of the picture.
-  double megabits{};                 // That the network carries, per second.
+  session::ViewerStatistics video{};
+  double megabits{}; // That the network carries, per second.
 };
 
 // Something that the user should know, and cannot see anywhere else.
@@ -159,6 +160,9 @@ public:
   void pauseForThem(const net::Key& key, bool on);
   void stopShowing(const net::Key& key);
   void takeBack(const net::Key& key);
+
+  // Asks the other computer not to sleep, from now on or until it is asked again.
+  void keepAwake(const net::Key& key, bool on);
 
   // Uses the mouse and the keyboard there, if it may.
   using Control = std::function<void(session::Controller&, net::Link&)>;

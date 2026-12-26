@@ -33,7 +33,7 @@ struct Receiver::State {
       frames.pop_front();
       lock.unlock();
       if (lost && !frame.whole) {
-        onFrame(std::nullopt, false);
+        onFrame({});
         lock.lock();
         continue;
       }
@@ -41,9 +41,14 @@ struct Receiver::State {
         codec = frame.codec;
         decoder.emplace(codec);
       }
+      const auto start = std::chrono::steady_clock::now();
       auto picture = decoder->decode(frame.bytes);
+      const auto took = std::chrono::steady_clock::now() - start;
       lost = !picture;
-      onFrame(std::move(picture), lost);
+      onFrame({.picture = std::move(picture),
+               .wantsWhole = lost,
+               .took = std::chrono::duration_cast<std::chrono::microseconds>(took),
+               .inHardware = decoder->isInHardware()});
       lock.lock();
     }
   }

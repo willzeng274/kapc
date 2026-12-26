@@ -15,6 +15,16 @@ message MayUse = 61 {
 message StopUsing = 62 {
 }
 
+# So that it can be reached later. Goes on after the connection, until this is false.
+message KeepAwake = 63 {
+  on: bool
+}
+
+# The answer to KeepAwake, and once for each connection.
+message StaysAwake = 64 {
+  on: bool
+}
+
 # ---- screens ----
 #
 # The one that has the screens tells which there are, as soon as it is connected

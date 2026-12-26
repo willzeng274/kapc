@@ -94,6 +94,7 @@ Loaded load(const fs::path& file) {
       settings.known.push_back({.key = copy<net::Key>(known->key),
                                 .name = std::string{known->name},
                                 .withoutAsking = known->without_asking,
+                                .wantsUsAwake = known->wants_us_awake,
                                 .addresses = split(known->addresses),
                                 .quality = toQuality(known->quality),
                                 .perSecond = orNothing(known->per_second),
@@ -125,6 +126,7 @@ bool save(const Settings& settings, const fs::path& file) {
               stored::Known{.key = copy<WireKey>(known.key),
                             .name = known.name,
                             .without_asking = known.withoutAsking,
+                            .wants_us_awake = known.wantsUsAwake,
                             .addresses = addresses,
                             .quality = static_cast<std::uint8_t>(
                                 known.quality ? static_cast<int>(*known.quality) : 0),

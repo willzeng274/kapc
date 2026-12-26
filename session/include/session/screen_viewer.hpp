@@ -7,7 +7,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <deque>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -24,6 +27,16 @@ struct Wish {
   bool operator==(const Wish&) const = default;
 };
 
+struct ViewerStatistics {
+  video::Size size{};
+  int pictures{};      // In the last second.
+  std::size_t bytes{}; // In the last second.
+  std::chrono::microseconds decoding{};
+  bool inHardware{};
+  // How long a recent picture took from the other screen to here.
+  std::chrono::microseconds delay{};
+};
+
 // Watches a screen of another computer.
 class ScreenViewer {
 public:
@@ -33,20 +46,26 @@ public:
   // Of the other computer. Empty until it told.
   [[nodiscard]] const std::vector<video::Screen>& screens() const { return screens_; }
 
-  // How long a recent picture took from the other screen to here.
-  [[nodiscard]] std::chrono::microseconds delay() const { return delay_; }
+  [[nodiscard]] ViewerStatistics statistics(net::Time now) const;
 
   void watch(const Wish& wish, net::Link& link);
   void stop(net::Link& link);
   // False if the message is about something else.
-  bool on(net::Stream stream, net::ByteView message);
+  bool on(net::Stream stream, net::ByteView message, net::Time now);
   void update(net::Link& link);
 
 private:
   std::function<void()> wake_;
   std::function<void(video::Picture)> onPicture_;
   std::vector<video::Screen> screens_;
-  std::chrono::microseconds delay_{};
+  // What came in the last second.
+  struct Arrived {
+    net::Time at;
+    std::size_t bytes{};
+  };
+  mutable std::mutex mutex_; // For these two.
+  std::deque<Arrived> arrived_;
+  ViewerStatistics statistics_;
   std::atomic<bool> wantsWhole_{};
   std::atomic<int> done_{}; // Frames, not told yet.
   std::uint32_t number_{};  // Of the last time that watch was called.

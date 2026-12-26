@@ -242,6 +242,12 @@ void Node::takeBack(const net::Key& key) {
   }
 }
 
+void Node::keepAwake(const net::Key& key, const bool on) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->askToStayAwake(on, *link);
+  }
+}
+
 void Node::control(const net::Key& key, const Control& use) {
   auto* const link = linkTo(key);
   if (link != nullptr && find(key)->applied.control) {
@@ -429,12 +435,19 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   using session::Access;
   auto& session = *peer.session;
   const auto before = session.ours();
+  const auto theirsBefore = session.theirs();
   session.on(event, link, now);
 
-  if (session.theirs() == Access::none) {
-    allowed_.erase(peer.key);
+  auto* const known = settings_.find(peer.key);
+  if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
+    known->wantsUsAwake = *wants;
+    parts_.onSettings(settings_);
+    session.tellAwake(*wants, link);
+  }
+
+  if (session.theirs() == Access::none && theirsBefore != Access::none) {
+    allowed_.erase(peer.key); // It stopped, and did not just start.
   } else if (session.theirs() == Access::asked) {
-    const auto* const known = settings_.find(peer.key);
     const auto allowed = allowed_.find(peer.key);
     const bool isAllowed = allowed != allowed_.end() && now < allowed->second.until;
     if (isAllowed && allowed->second.paused) {
@@ -652,6 +665,7 @@ void Node::startSession(Peer& peer) {
   if (auto* const link = endpoint_.link(peer.id)) {
     chats_[peer.key].start(*link);
     peer.session->setScreens(screens_, *link);
+    peer.session->tellAwake(known->wantsUsAwake, *link);
     applyUse(peer);
   }
 }
@@ -777,6 +791,7 @@ std::vector<Computer> Node::describe() {
     computer.pausedForThem = session.pausedForThem();
     computer.watchesUs = session.isWatched();
     computer.controlsUs = session.isControlled();
+    computer.staysAwake = session.staysAwake();
     computer.screens = session.viewer().screens();
     computer.watched = peer->applied.wish.screen;
     computer.mayControl = session.controller().allowed();
@@ -785,7 +800,7 @@ std::vector<Computer> Node::describe() {
       peer->pointer = std::make_shared<const desktop::Pointer>(*pointer);
     }
     computer.pointer = peer->pointer;
-    computer.delay = session.viewer().delay();
+    computer.video = session.viewer().statistics(now);
     if (const auto* const link = endpoint_.link(id)) {
       const auto statistics = link->statistics();
       computer.roundTrip = statistics.roundTrip;

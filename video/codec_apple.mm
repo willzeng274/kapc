@@ -277,6 +277,15 @@ Decoder::~Decoder() = default;
 Decoder::Decoder(Decoder&&) noexcept = default;
 Decoder& Decoder::operator=(Decoder&&) noexcept = default;
 
+bool Decoder::isInHardware() const {
+  Owned<CFBooleanRef> result;
+  return state_->session &&
+         VTSessionCopyProperty(state_->session.get(),
+                               kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                               nullptr, result.out()) == noErr &&
+         result && CFBooleanGetValue(result.get());
+}
+
 std::optional<Picture> Decoder::decode(const ByteView frame) {
   auto& state = *state_;
   std::vector<ByteView> description;

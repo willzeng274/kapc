@@ -31,6 +31,7 @@ Settings example() {
   settings.known.push_back({.key = net::makeKeyPair().open,
                             .name = "Laptop",
                             .withoutAsking = true,
+                            .wantsUsAwake = true,
                             .addresses = {"laptop.local", "192.0.2.7"},
                             .quality = app::Quality::saver,
                             .perSecond = 120});

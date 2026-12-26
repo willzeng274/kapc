@@ -290,6 +290,26 @@ TEST_CASE("both computers can pause, stop and start again") {
   CHECK(two.eventually([&] { return two.isUsed(); }));
 }
 
+TEST_CASE("a computer stays awake for another, and that one knows whether it does") {
+  Two two;
+  two.pair();
+  const auto staysAwake = [&] { return two.laptop.sees(two.desk).staysAwake; };
+  const auto wants = [&] { return two.desk.settings.find(two.laptop.key())->wantsUsAwake; };
+  CHECK(two.eventually([&] { return staysAwake() == false; }));
+  two.laptop.node().keepAwake(two.desk.key(), true);
+  CHECK(two.eventually([&] { return staysAwake() == true; }));
+  CHECK(wants());
+  two.desk.crash();
+  two.laptop.crash();
+  two.desk.start();
+  CHECK(wants());
+  two.laptop.start();
+  CHECK(two.eventually([&] { return staysAwake() == true; }));
+  two.laptop.node().keepAwake(two.desk.key(), false);
+  CHECK(two.eventually([&] { return staysAwake() == false; }));
+  CHECK(!wants());
+}
+
 TEST_CASE("a trusted computer can come in without asking, also after a restart") {
   Two two;
   two.pair();

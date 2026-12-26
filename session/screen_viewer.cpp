@@ -12,6 +12,8 @@ video::Size size(const std::uint32_t width, const std::uint32_t height) {
   return {static_cast<int>(width), static_cast<int>(height)};
 }
 
+constexpr auto kMeasured = std::chrono::seconds{1};
+
 } // namespace
 
 ScreenViewer::ScreenViewer(std::function<void()> wake,
@@ -22,11 +24,17 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   receiver_.reset();
   wantsWhole_ = false;
   done_ = 0;
-  receiver_.emplace([this](std::optional<video::Picture> picture, const bool wantsWhole) {
-    if (picture) {
-      onPicture_(std::move(*picture));
+  receiver_.emplace([this](video::Receiver::Decoded decoded) {
+    if (decoded.picture) {
+      {
+        const std::lock_guard lock{mutex_};
+        statistics_.size = decoded.picture->size();
+        statistics_.decoding = decoded.took;
+        statistics_.inHardware = decoded.inHardware;
+      }
+      onPicture_(std::move(*decoded.picture));
     }
-    if (wantsWhole) {
+    if (decoded.wantsWhole) {
       wantsWhole_ = true;
     }
     ++done_;
@@ -49,11 +57,30 @@ void ScreenViewer::stop(net::Link& link) {
   send(StopWatching{}, net::Stream::control, link);
 }
 
-bool ScreenViewer::on(const net::Stream stream, const net::ByteView message) {
+ViewerStatistics ScreenViewer::statistics(const net::Time now) const {
+  const std::lock_guard lock{mutex_};
+  auto statistics = statistics_;
+  for (const auto& each : arrived_) {
+    if (now - each.at <= kMeasured) {
+      ++statistics.pictures;
+      statistics.bytes += each.bytes;
+    }
+  }
+  return statistics;
+}
+
+bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, const net::Time now) {
   if (stream == net::Stream::video) {
     const auto video = kapb::decode<Video>(message);
     if (video && receiver_ && video->watch == number_) {
-      delay_ = std::chrono::microseconds{video->delay};
+      {
+        const std::lock_guard lock{mutex_};
+        statistics_.delay = std::chrono::microseconds{video->delay};
+        arrived_.push_back({now, video->data.size()});
+        while (now - arrived_.front().at > kMeasured) {
+          arrived_.pop_front();
+        }
+      }
       receiver_->give(
           {.codec = video->codec == Codec::h264 ? video::Codec::h264 : video::Codec::hevc,
            .whole = video->whole,

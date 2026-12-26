@@ -78,12 +78,12 @@ void watch() {
     }
     if (const auto* received = event ? std::get_if<net::Received>(&*event) : nullptr) {
       if (const auto* message = std::get_if<net::MessageReceived>(&received->event)) {
-        viewer.on(message->stream, message->message);
+        viewer.on(message->stream, message->message, Clock::now());
       }
     }
     viewer.update(*link);
     for (auto count = shown.exchange(0); count > 0; --count) {
-      const auto delay = viewer.delay().count();
+      const auto delay = viewer.statistics(Clock::now()).delay.count();
       link->send(Stream::input, std::as_bytes(std::span{&delay, 1}));
     }
   }

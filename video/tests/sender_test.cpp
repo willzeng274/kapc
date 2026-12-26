@@ -35,11 +35,11 @@ struct Pair {
   bool loseNext{};
 
   video::Sender sender;
-  video::Receiver receiver{[this](std::optional<video::Picture> picture, const bool wantsWhole) {
-    lost += wantsWhole ? 1 : 0;
-    if (picture) {
+  video::Receiver receiver{[this](video::Receiver::Decoded decoded) {
+    lost += decoded.wantsWhole ? 1 : 0;
+    if (decoded.picture) {
       const std::lock_guard lock{mutex};
-      seen = std::move(picture);
+      seen = std::move(decoded.picture);
       ++pictures;
     }
   }};

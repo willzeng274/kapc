@@ -69,6 +69,14 @@ void Session::stopForThem() {
   sound_.stopForThem();
 }
 
+void Session::askToStayAwake(const bool on, net::Link& link) {
+  send(KeepAwake{.on = on}, net::Stream::control, link);
+}
+
+void Session::tellAwake(const bool on, net::Link& link) {
+  send(StaysAwake{.on = on}, net::Stream::control, link);
+}
+
 void Session::answer(const bool allowed, net::Link& link) {
   theirs_ = allowed ? Access::allowed : Access::refused;
   send(MayUse{.allowed = allowed}, net::Stream::control, link);
@@ -112,6 +120,14 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     }
     return true;
   }
+  if (const auto keep = kapb::decode<KeepAwake>(message)) {
+    wantsUsAwake_ = keep->on;
+    return true;
+  }
+  if (const auto stays = kapb::decode<StaysAwake>(message)) {
+    staysAwake_ = stays->on;
+    return true;
+  }
   if (kapb::decode<StopShowing>(message)) {
     stoppedShowing_ = true;
     return true;
@@ -140,7 +156,7 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
   if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message) ||
-      viewer_.on(stream, message)) {
+      viewer_.on(stream, message, now)) {
     return;
   }
   if (clipboard_.on(message) && !isSharing()) {

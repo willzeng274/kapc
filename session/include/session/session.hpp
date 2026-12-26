@@ -9,6 +9,7 @@
 #include <session/sound_share.hpp>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,6 +70,15 @@ public:
   void stopShowing(net::Link& link);
   void takeBack(net::Link& link);
 
+  // ---- staying awake to be reached later ----
+
+  void askToStayAwake(bool on, net::Link& link);
+  // What the other computer wants since the last call. Answer with tellAwake.
+  [[nodiscard]] std::optional<bool> wantsUsAwake() { return std::exchange(wantsUsAwake_, {}); }
+  void tellAwake(bool on, net::Link& link);
+  // Whether the other one does. Nothing until it told.
+  [[nodiscard]] std::optional<bool> staysAwake() const { return staysAwake_; }
+
   // ---- both ----
 
   SoundShare& sound() { return sound_; }
@@ -97,6 +107,8 @@ private:
   Access theirs_{};
   Pause paused_;
   Pause pausedForThem_;
+  std::optional<bool> wantsUsAwake_;
+  std::optional<bool> staysAwake_;
   bool stoppedShowing_{};
   bool tookBack_{};
   std::vector<video::Screen> screens_;
