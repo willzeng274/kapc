@@ -1,0 +1,99 @@
+#include "person.hpp"
+
+#include <doctest/doctest.h>
+
+#include <QDeadlineTimer>
+#include <QDir>
+#include <QGuiApplication>
+#include <QTest>
+
+#include <utility>
+
+namespace {
+
+// Goes through all that can be seen, until found says true.
+QAccessibleInterface* search(QAccessibleInterface* const from,
+                             const std::function<bool(QAccessibleInterface*)>& found) {
+  if (from == nullptr || !from->isValid() || from->state().invisible) {
+    return nullptr;
+  }
+  if (found(from)) {
+    return from;
+  }
+  // What is above others comes last.
+  for (int child = from->childCount() - 1; child >= 0; --child) {
+    if (auto* const result = search(from->child(child), found)) {
+      return result;
+    }
+  }
+  return nullptr;
+}
+
+} // namespace
+
+QAccessibleInterface* Person::find(const QString& name) const {
+  return search(QAccessible::queryAccessibleInterface(window_), [&](auto* const each) {
+    return each->text(QAccessible::Name) == name && !each->rect().isEmpty();
+  });
+}
+
+bool Person::sees(const QString& name) const {
+  return find(name) != nullptr;
+}
+
+QString Person::everything() const {
+  QString result;
+  search(QAccessible::queryAccessibleInterface(window_), [&](auto* const each) {
+    if (const auto name = each->text(QAccessible::Name); !name.isEmpty()) {
+      result += name + QStringLiteral(" | ");
+    }
+    return false;
+  });
+  return result;
+}
+
+void Person::press(const QString& name) {
+  // A panel can be sliding in from outside the window. Click when the
+  // target can receive the event and its centre has stopped moving.
+  QRect place;
+  const bool ready = waitFor([&] {
+    auto* const item = find(name);
+    if (!item || item->state().disabled || !window_->geometry().contains(item->rect())) {
+      place = {};
+      return false;
+    }
+    return std::exchange(place, item->rect()) == item->rect();
+  });
+  REQUIRE_MESSAGE(ready, "could not click ", name.toStdString(),
+                  ", visible: ", everything().toStdString());
+  QTest::mouseClick(window_, Qt::LeftButton, {}, window_->mapFromGlobal(place.center()));
+}
+
+void Person::type(const QString& field, const QString& text) {
+  press(field);
+  for (const auto letter : text) {
+    QTest::keyClick(window_, letter.toLatin1());
+  }
+}
+
+void Person::hold(const Qt::Key key, const Qt::KeyboardModifiers modifiers) {
+  QTest::keyClick(window_, key, modifiers);
+}
+
+void Person::takePicture(const QString& name) const {
+  if (const auto folder = qEnvironmentVariable("KAPC_PICTURES"); !folder.isEmpty()) {
+    QTest::qWait(500); // Until nothing moves.
+    window_->grabWindow().save(QDir{folder}.filePath(name + QStringLiteral(".png")));
+  }
+}
+
+bool waitFor(const std::function<bool()>& happened) {
+  constexpr int kPatience = 15'000;
+  for (const QDeadlineTimer end{kPatience}; !happened();) {
+    if (end.hasExpired()) {
+      return false;
+    }
+    QTest::qWait(5);
+  }
+  return true;
+}

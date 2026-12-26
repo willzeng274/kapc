@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,14 +15,15 @@ namespace session {
 enum class FileState : std::uint8_t {
   offered, // Nobody said yes yet.
   moving,
+  waiting, // It was moving when the connection was lost, and goes on with the next.
   done,
   declined,
   cancelled, // By one of the two.
-  failed,    // A disk was full, a file was gone or the connection was lost.
+  failed,    // A disk was full, a file was gone or has changed, or one of the two started again.
 };
 
 [[nodiscard]] constexpr bool isOver(const FileState state) {
-  return state != FileState::offered && state != FileState::moving;
+  return state != FileState::offered && state != FileState::moving && state != FileState::waiting;
 }
 
 struct File {
@@ -36,7 +38,7 @@ struct File {
 };
 
 // Sends files to the other computer when it wants them, and receives them. Goes on
-// over many connections, but a file that was moving when one is lost has failed.
+// where it was after a connection was lost.
 class FileShare {
 public:
   FileShare();
@@ -49,10 +51,11 @@ public:
   bool offer(const std::filesystem::path& path, net::Link& link);
   // Writes next to the path, and moves it there when all has arrived.
   void accept(std::uint32_t id, const std::filesystem::path& path, net::Link& link);
-  // Declines or cancels it.
-  void stop(std::uint32_t id, bool sending, net::Link& link);
-  // When the connection is lost.
-  void failAll();
+  // Declines or cancels it. There may be no connection.
+  void stop(std::uint32_t id, bool sending, net::Link* link);
+  // When the connection is lost, and when there is one again.
+  void wait();
+  void resume(net::Link& link);
 
   // False if the message is about something else.
   bool on(net::ByteView message, net::Link& link);
@@ -63,7 +66,9 @@ private:
   struct Transfer;
 
   Transfer* find(std::uint32_t id, bool sending, FileState state);
-  static void end(Transfer& transfer, FileState state, net::Link& link);
+  static void end(Transfer& transfer, FileState state, net::Link* link);
+  void onStillSending(const std::set<std::uint32_t>& ids, net::Link& link);
+  void onResume(std::uint32_t id, std::uint64_t from, net::Link& link);
   void receive(Transfer& transfer, net::ByteView data, net::Link& link);
   void sendPart(Transfer& transfer, net::Link& link);
 

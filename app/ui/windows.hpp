@@ -1,0 +1,80 @@
+#pragma once
+
+#include <QKeySequence>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+namespace ui {
+
+class MainWindow : public QQuickWindow {
+  Q_OBJECT
+  QML_ELEMENT
+  // Room for the buttons of the system, which are in the same row as our title.
+  Q_PROPERTY(int titleInset READ titleInset CONSTANT)
+  // macOS gives the keyboard to nobody but a password field, wherever that is.
+  Q_PROPERTY(bool isKeyboardKept READ isKeyboardKept NOTIFY keyboardKeptChanged)
+
+public:
+  explicit MainWindow(QWindow* parent = nullptr);
+  [[nodiscard]] static int titleInset();
+  [[nodiscard]] bool isKeyboardKept() const { return isKeyboardKept_; }
+
+  // As it is written in menus.
+  Q_INVOKABLE static QString nameOf(const QString& shortcut) {
+    return QKeySequence{shortcut}.toString(QKeySequence::NativeText);
+  }
+
+public slots:
+  // As large as there is room, in the shape of a picture.
+  void fit(QSize picture);
+
+signals:
+  void keyboardKeptChanged();
+
+private:
+  QTimer timer_;
+  bool isKeyboardKept_{};
+};
+
+// Above all other windows, also of other programs and in full screen. A click in it
+// brings nothing to the front.
+class FloatingWindow : public QQuickWindow {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(Place place MEMBER place_ NOTIFY placeChanged)
+  Q_PROPERTY(int row MEMBER row_ NOTIFY placeChanged) // From the edge, if there are several.
+  Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY floatingChanged)
+
+public:
+  enum Place { Top, Bottom };
+  Q_ENUM(Place)
+
+  explicit FloatingWindow(QWindow* parent = nullptr);
+  ~FloatingWindow() override;
+
+  [[nodiscard]] bool isFloating() const { return isFloating_; }
+  void setFloating(bool on);
+
+public slots:
+  // While a mouse button is down. Follows the mouse until that is let go.
+  void startMove();
+
+signals:
+  void placeChanged();
+  void floatingChanged();
+
+private:
+  // Where it belongs, until someone moves it.
+  [[nodiscard]] QPoint origin() const;
+  void applyPlace();
+
+  struct Native;
+  std::unique_ptr<Native> native_;
+  Place place_{};
+  int row_{};
+  bool isFloating_{};
+  bool wasMoved_{};
+};
+
+} // namespace ui

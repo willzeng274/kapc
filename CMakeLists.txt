@@ -56,6 +56,8 @@ if(APPLE)
   endif()
 endif()
 
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui)
+
 add_subdirectory(kapb)
 add_subdirectory(net)
 add_subdirectory(video)
@@ -67,3 +69,4 @@ add_subdirectory(session)
 add_subdirectory(app)
 
 include(Format)
+include(Package)

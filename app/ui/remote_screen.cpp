@@ -1,0 +1,337 @@
+#include "remote_screen.hpp"
+
+#include "keys.hpp"
+#include "picture_node.hpp"
+
+#include <QGuiApplication>
+#include <QNativeGestureEvent>
+#include <QPixmap>
+#include <QQuickWindow>
+#include <QStyleHints>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace ui {
+namespace {
+
+std::optional<input::Button> toButton(const Qt::MouseButton button) {
+  switch (button) {
+  case Qt::LeftButton:
+    return input::Button::left;
+  case Qt::RightButton:
+    return input::Button::right;
+  case Qt::MiddleButton:
+    return input::Button::middle;
+  case Qt::BackButton:
+    return input::Button::back;
+  case Qt::ForwardButton:
+    return input::Button::forward;
+  default:
+    return std::nullopt;
+  }
+}
+
+QCursor toCursor(const desktop::Pointer& pointer) {
+  const QImage image{reinterpret_cast<const uchar*>(pointer.pixels.data()), pointer.width,
+                     pointer.height, QImage::Format_ARGB32};
+  auto pixels = QPixmap::fromImage(image.copy()); // The pointer can go before the cursor.
+  pixels.setDevicePixelRatio(pointer.scale);
+  return QCursor{pixels, pointer.left / pointer.scale, pointer.top / pointer.scale};
+}
+
+} // namespace
+
+RemoteScreen* RemoteScreen::holder_{};
+
+RemoteScreen::RemoteScreen(QQuickItem* const parent) : QQuickItem{parent} {
+  setFlag(ItemHasContents);
+  setAcceptedMouseButtons(Qt::AllButtons);
+  setAcceptHoverEvents(true);
+  keyboard_ = std::make_unique<app::Keyboard>(
+      [this](const input::Key key, const bool down) {
+        keysTo_([key, down](auto& controller, auto& link) { controller.key(key, down, link); });
+      },
+      [this](const app::Action action) {
+        QMetaObject::invokeMethod(this, [this, action] {
+          if (program_) {
+            program_->act(action);
+          }
+        });
+      });
+}
+
+RemoteScreen::~RemoteScreen() {
+  setHolding(false);
+}
+
+view::Device* RemoteScreen::device() const {
+  return device_;
+}
+
+void RemoteScreen::setProgram(view::Program* const program) {
+  if (program == program_) {
+    return;
+  }
+  program_ = program;
+  const auto follow = [this] {
+    auto* const next = program_ ? program_->used() : nullptr;
+    if (next != device_) {
+      if (device_) {
+        disconnect(device_, nullptr, this, nullptr);
+      }
+      setHolding(false); // While it still knows where the keys are down.
+      device_ = next;
+      shown_.reset();
+      emit pictureSizeChanged();
+      if (device_) {
+        connect(device_, &view::Device::changed, this, &RemoteScreen::follow);
+        connect(device_, &view::Device::pictureCame, this, &RemoteScreen::show);
+      }
+    }
+    this->follow();
+  };
+  connect(program, &view::Program::changed, this, follow);
+  connect(program->preferences(), &view::Preferences::changed, this,
+          [this] { keyboard_->setShortcuts(program_->preferences()->settings().shortcuts); });
+  keyboard_->setShortcuts(program->preferences()->settings().shortcuts);
+  follow();
+  emit programChanged();
+}
+
+QSize RemoteScreen::pictureSize() const {
+  return shown_ ? QSize{shown_->size().width, shown_->size().height} : QSize{};
+}
+
+// ---- the picture ----
+
+void RemoteScreen::show(const video::Picture& picture) {
+  const auto before = pictureSize();
+  shown_ = picture;
+  isNew_ = true;
+  QQuickItem::update();
+  if (pictureSize() != before) {
+    emit pictureSizeChanged();
+    follow();
+  }
+}
+
+QSGNode* RemoteScreen::updatePaintNode(QSGNode* const before, UpdatePaintNodeData*) {
+  if (!shown_) {
+    delete before;
+    return nullptr;
+  }
+  auto* node = static_cast<PictureNode*>(before);
+  if (node == nullptr || isNew_) {
+    node = node == nullptr ? new PictureNode : node;
+    node->show(*shown_);
+    isNew_ = false;
+  }
+  node->setPlace(boundingRect());
+  return node;
+}
+
+void RemoteScreen::geometryChange(const QRectF& now, const QRectF& before) {
+  QQuickItem::geometryChange(now, before);
+  QQuickItem::update();
+}
+
+void RemoteScreen::itemChange(const ItemChange change, const ItemChangeData& data) {
+  QQuickItem::itemChange(change, data);
+  if (change == ItemSceneChange && data.window != nullptr) {
+    connect(data.window, &QWindow::activeChanged, this, &RemoteScreen::follow);
+  }
+  if (change == ItemSceneChange || change == ItemVisibleHasChanged) {
+    follow();
+  }
+}
+
+// ---- who the mouse and the keyboard are for ----
+
+bool RemoteScreen::canControl() const {
+  return device_ && device_->controls() && device_->mayControl() && shown_ &&
+         device_->state() == view::Device::State::Shown && isVisible() && window() != nullptr;
+}
+
+void RemoteScreen::follow() {
+  if (!canControl()) {
+    releaseButtons();
+  }
+  setHolding(canControl() && isOver_ && window()->isActive());
+  showPointer();
+}
+
+void RemoteScreen::setHolding(const bool on) {
+  if (on == (holder_ == this)) {
+    return;
+  }
+  holder_ = on ? this : nullptr;
+  if (on) {
+    keysTo_ = device_->controller();
+  }
+#ifdef __APPLE__
+  grab_ = on ? std::make_unique<input::KeyGrab>(
+                   [this](const input::Key key, const bool down) { keyboard_->press(key, down); })
+             : nullptr;
+#else
+  if (window() != nullptr) {
+    window()->setKeyboardGrabEnabled(on);
+  }
+#endif
+  if (on) {
+    forceActiveFocus();
+  } else {
+    keyboard_->releaseAll();
+  }
+}
+
+void RemoteScreen::showPointer() {
+  if (!canControl()) {
+    pointer_.reset();
+    unsetCursor();
+    return;
+  }
+  if (const auto& now = device_->computer().pointer; now != pointer_) {
+    pointer_ = now;
+    pointer_ ? setCursor(toCursor(*pointer_)) : unsetCursor();
+  }
+}
+
+// ---- the mouse ----
+
+void RemoteScreen::move(const QPointF& to) {
+  if (!canControl() || width() <= 0 || height() <= 0) {
+    return;
+  }
+  const session::Controller::Place place{
+      .screen = device_->computer().watched, .x = to.x() / width(), .y = to.y() / height()};
+  device_->control([place](auto& controller, auto& link) { controller.move(place, link); });
+}
+
+void RemoteScreen::hoverEnterEvent(QHoverEvent* const event) {
+  isOver_ = true;
+  follow();
+  move(event->position());
+}
+void RemoteScreen::hoverMoveEvent(QHoverEvent* const event) {
+  move(event->position());
+}
+void RemoteScreen::hoverLeaveEvent(QHoverEvent*) {
+  isOver_ = false;
+  follow();
+}
+
+void RemoteScreen::press(QMouseEvent* const event, const bool down) {
+  const auto button = toButton(event->button());
+  if (!button || !canControl()) {
+    return;
+  }
+  if (down) {
+    // Qt only knows double clicks, and three select a paragraph.
+    const auto* const hints = QGuiApplication::styleHints();
+    const auto distance = (event->position() - clickedAt_).manhattanLength();
+    const bool isAgain = sinceClick_.isValid() &&
+                         sinceClick_.elapsed() < hints->mouseDoubleClickInterval() &&
+                         distance < hints->mouseDoubleClickDistance();
+    clicks_ = isAgain ? clicks_ + 1 : 1;
+    sinceClick_.start();
+    clickedAt_ = event->position();
+    buttons_.insert(*button);
+  } else {
+    buttons_.erase(*button);
+  }
+  move(event->position());
+  device_->control([button = *button, down, clicks = clicks_](auto& controller, auto& link) {
+    controller.button(button, down, clicks, link);
+  });
+}
+
+void RemoteScreen::releaseButtons() {
+  for (const auto button : std::exchange(buttons_, {})) {
+    if (device_) {
+      device_->control(
+          [button](auto& controller, auto& link) { controller.button(button, false, 1, link); });
+    }
+  }
+}
+
+void RemoteScreen::mousePressEvent(QMouseEvent* const event) {
+  press(event, true);
+}
+void RemoteScreen::mouseDoubleClickEvent(QMouseEvent* const event) {
+  press(event, true);
+}
+void RemoteScreen::mouseReleaseEvent(QMouseEvent* const event) {
+  press(event, false);
+}
+void RemoteScreen::mouseMoveEvent(QMouseEvent* const event) {
+  move(event->position()); // Also outside, while something is dragged.
+}
+void RemoteScreen::mouseUngrabEvent() {
+  releaseButtons();
+}
+
+void RemoteScreen::wheelEvent(QWheelEvent* const event) {
+  if (!canControl()) {
+    return event->ignore();
+  }
+  const bool smooth = event->hasPixelDelta();
+  // Qt counts a step of a wheel like we do, and to the left and up.
+  const auto by = smooth ? QPointF{event->pixelDelta()} * input::kScrollStep / input::kPixelsInStep
+                         : QPointF{event->angleDelta()};
+  const int right = static_cast<int>(std::lround(-by.x()));
+  const int down = static_cast<int>(std::lround(-by.y()));
+  if (right != 0 || down != 0) {
+    device_->control([right, down, smooth](auto& controller, auto& link) {
+      controller.scroll(right, down, smooth, link);
+    });
+  }
+}
+
+bool RemoteScreen::event(QEvent* const event) {
+  if (event->type() != QEvent::NativeGesture || !canControl()) {
+    return QQuickItem::event(event);
+  }
+  const auto& gesture = *static_cast<QNativeGestureEvent*>(event);
+  const auto pinch = [&](const input::Phase phase, const double larger) {
+    device_->control(
+        [phase, larger](auto& controller, auto& link) { controller.pinch(phase, larger, link); });
+    return true;
+  };
+  switch (gesture.gestureType()) {
+  case Qt::BeginNativeGesture:
+    return pinch(input::Phase::begin, 0);
+  case Qt::ZoomNativeGesture:
+    return pinch(input::Phase::change, gesture.value());
+  case Qt::EndNativeGesture:
+    return pinch(input::Phase::end, 0);
+  default:
+    return QQuickItem::event(event);
+  }
+}
+
+// ---- the keyboard ----
+
+void RemoteScreen::key(QKeyEvent* const event, const bool down) {
+#ifdef __APPLE__
+  if (grab_ && grab_->works()) {
+    return; // It took this key already.
+  }
+#endif
+  if (const auto key = toKey(*event); key && holder_ == this) {
+    keyboard_->press(*key, down);
+  } else {
+    event->ignore();
+  }
+}
+void RemoteScreen::keyPressEvent(QKeyEvent* const event) {
+  key(event, true);
+}
+void RemoteScreen::keyReleaseEvent(QKeyEvent* const event) {
+  if (!event->isAutoRepeat()) {
+    key(event, false);
+  }
+}
+
+} // namespace ui

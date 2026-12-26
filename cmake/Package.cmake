@@ -1,10 +1,20 @@
 # cmake --build --preset release --target package
 if(APPLE)
   install(TARGETS kapc BUNDLE DESTINATION . COMPONENT kapc)
+  install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
+  install(
+    DIRECTORY "$<TARGET_BUNDLE_DIR:kapc-microphone>"
+    DESTINATION kapc.app/Contents/Resources
+    COMPONENT kapc
+  )
+  # From the inside out, as codesign wants it.
+  configure_file(cmake/Sign.cmake.in "${CMAKE_BINARY_DIR}/Sign.cmake" @ONLY)
+  install(SCRIPT "${CMAKE_BINARY_DIR}/Sign.cmake" COMPONENT kapc)
   set(CPACK_GENERATOR DragNDrop)
 elseif(WIN32)
-  install(TARGETS kapc RUNTIME DESTINATION . COMPONENT kapc)
-  install(DIRECTORY "${FFMPEG_DLLS}/" DESTINATION . COMPONENT kapc FILES_MATCHING PATTERN "*.dll")
+  install(TARGETS kapc RUNTIME DESTINATION bin COMPONENT kapc)
+  install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
+  install(DIRECTORY "${FFMPEG_DLLS}/" DESTINATION bin COMPONENT kapc FILES_MATCHING PATTERN "*.dll")
   set(CPACK_GENERATOR ZIP)
 else()
   install(TARGETS kapc RUNTIME DESTINATION bin COMPONENT kapc)

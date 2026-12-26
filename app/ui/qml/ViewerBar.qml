@@ -1,0 +1,106 @@
+import QtQuick
+import kapc.view
+
+// For whoever uses another device.
+SessionBar {
+    id: bar
+
+    required property Program program
+    required property bool isFullScreen
+    required property bool showsTalk
+    required property bool showsStream
+    // macOS keeps the keyboard for a password field, whichever program that is in.
+    required property bool isKeyboardKept
+
+    readonly property Device device: program.used
+    readonly property var shortcuts: program.preferences.shortcuts
+    readonly property bool isShown: device?.state === Device.Shown || device?.state === Device.Starting
+    readonly property bool isStopped: device?.state === Device.Stopped
+
+    place: FloatingWindow.Bottom
+    floating: device !== null && device.state !== Device.Asking
+    dotColor: isShown ? Theme.color.online : Theme.color.busy
+    dotName: isShown ? qsTr("Connected") : qsTr("Not shown now")
+    text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
+        : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
+        : device?.name ?? ""
+    textColor: isKeyboardKept || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
+
+    BarDivider {}
+    IconButton {
+        iconName: bar.device?.paused ? "play" : "pause"
+        hint: bar.device?.paused ? qsTr("Resume") : qsTr("Pause")
+        shortcut: bar.shortcuts[Preferences.Pause]
+        onTriggered: bar.device.paused = !bar.device.paused
+    }
+    IconButton {
+        iconName: bar.isStopped ? "play" : "stop"
+        hint: bar.isStopped ? qsTr("Start sharing") : qsTr("Stop sharing")
+        shortcut: bar.shortcuts[Preferences.Show]
+        onTriggered: bar.isStopped ? bar.device.start() : bar.device.stop()
+    }
+    BarDivider {}
+    IconButton {
+        visible: (bar.device?.screens.length ?? 0) > 1
+        iconName: "display"
+        hint: bar.device ? qsTr("Next display, showing %1 (%2 of %3)").arg(bar.device.screens[bar.device.screen] ?? "")
+                           .arg(bar.device.screen + 1).arg(bar.device.screens.length) : ""
+        onTriggered: bar.device.nextScreen()
+    }
+    IconButton {
+        iconName: "keyboard"
+        hint: bar.device?.controls ? qsTr("Yield keyboard and pointer") : qsTr("Take keyboard and pointer")
+        shortcut: bar.shortcuts[Preferences.Control]
+        selected: bar.device?.controls ?? false
+        onTriggered: bar.device.controls = !bar.device.controls
+    }
+    IconButton {
+        iconName: "copy"
+        hint: bar.device?.clipboard ? qsTr("Pause clipboard sync") : qsTr("Resume clipboard sync")
+        shortcut: bar.shortcuts[Preferences.Clipboard]
+        selected: bar.device?.clipboard ?? false
+        onTriggered: bar.device.clipboard = !bar.device.clipboard
+    }
+    IconButton {
+        iconName: "sound"
+        hint: bar.device?.listens ? qsTr("Mute the other device") : qsTr("Hear the other device")
+        selected: bar.device?.listens ?? false
+        onTriggered: bar.device.listens = !bar.device.listens
+    }
+    IconButton {
+        iconName: "microphone"
+        hint: bar.device?.speaks ? qsTr("Turn your microphone off there") : qsTr("Use your microphone there")
+        selected: bar.device?.speaks ?? false
+        onTriggered: bar.device.speaks = !bar.device.speaks
+    }
+    BarDivider {}
+    IconButton {
+        iconName: "chat"
+        hint: qsTr("Messages and files")
+        shortcut: bar.shortcuts[Preferences.Talk]
+        selected: bar.showsTalk
+        onTriggered: bar.program.talkAsked()
+    }
+    IconButton {
+        iconName: "gauge"
+        hint: qsTr("Stream settings")
+        shortcut: bar.shortcuts[Preferences.Stream]
+        selected: bar.showsStream
+        onTriggered: bar.program.streamAsked()
+    }
+    IconButton {
+        iconName: bar.isFullScreen ? "collapse" : "expand"
+        hint: bar.isFullScreen ? qsTr("Exit full screen") : qsTr("Full screen")
+        shortcut: bar.shortcuts[Preferences.FullScreen]
+        onTriggered: bar.program.fullScreenAsked()
+    }
+    BarDivider {}
+    ActionButton {
+        small: true
+        kind: ActionButton.Danger
+        text: qsTr("End")
+        hint: qsTr("End this session")
+        shortcut: bar.shortcuts[Preferences.End]
+        onTriggered: bar.device.end()
+    }
+}

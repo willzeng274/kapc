@@ -197,7 +197,7 @@ TEST_CASE("what is said arrives when it can, and is not forgotten") {
   CHECK(two.laptop.sees(two.desk).said.size() == 1);
 }
 
-TEST_CASE("a file goes to another computer, or fails when that is lost") {
+TEST_CASE("a file goes to another computer") {
   Two two;
   two.pair();
   const auto folder = std::filesystem::temp_directory_path() /
@@ -221,17 +221,19 @@ TEST_CASE("a file goes to another computer, or fails when that is lost") {
     }));
     CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
   }
-  SUBCASE("it is there or not there, but never in part") {
+  SUBCASE("also when the connection is lost in between") {
     two.world.cut(two.laptop.host(), true);
     CHECK(two.eventually([&] {
-      return atDesk()[0].state == session::FileState::failed &&
-             atLaptop()[0].state == session::FileState::failed;
+      return atDesk()[0].state == session::FileState::waiting &&
+             atLaptop()[0].state == session::FileState::waiting;
     }));
     CHECK(!std::filesystem::exists(folder / "received"));
-    CHECK(!std::filesystem::exists(folder / "received.part"));
     two.laptop.notices.clear();
     two.laptop.node().offerFile(two.desk.key(), folder / "report");
     CHECK(two.laptop.wasTold(Notice::What::notSent));
+    two.world.cut(two.laptop.host(), false);
+    CHECK(two.eventually([&] { return atDesk()[0].state == session::FileState::done; }));
+    CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
   }
   std::filesystem::remove_all(folder);
 }

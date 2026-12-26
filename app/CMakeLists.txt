@@ -5,28 +5,41 @@ add_library(core STATIC node.cpp node_thread.cpp records.cpp settings.cpp shortc
 target_include_directories(core PUBLIC .)
 target_link_libraries(core PUBLIC session PRIVATE stored_schema warnings)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 ShaderTools)
+# The graphics interface can change with each version, so kapc comes with its own Qt.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10)
+  find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+endif()
 qt_policy(SET QTP0001 NEW)
+if(QT_KNOWN_POLICY_QTP0005)
+  qt_policy(SET QTP0005 NEW)
+endif()
 set(CMAKE_AUTOMOC ON)
 
-# What the windows show, without the windows.
-qt_add_library(view STATIC)
-qt_add_qml_module(
-  view
-  URI kapc.view
-  SOURCES
-    view/device.cpp
-    view/device.hpp
-    view/preferences.cpp
-    view/preferences.hpp
-    view/program.cpp
-    view/program.hpp
-    view/rows.hpp
-    view/tailnet.cpp
-    view/tailnet.hpp
+add_subdirectory(view)
+add_subdirectory(ui)
+
+qt_add_executable(kapc WIN32 MACOSX_BUNDLE ui/main.cpp)
+target_compile_definitions(kapc PRIVATE KAPC_VERSION="${PROJECT_VERSION}")
+target_link_libraries(kapc PRIVATE ui uiplugin viewplugin SDL3::SDL3-static warnings)
+if(APPLE)
+  set(ICON "${CMAKE_CURRENT_SOURCE_DIR}/package/kapc.icns")
+  target_sources(kapc PRIVATE "${ICON}")
+  set_source_files_properties("${ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_target_properties(
+    kapc PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/package/Info.plist.in"
+  )
+elseif(WIN32)
+  enable_language(RC)
+  target_sources(kapc PRIVATE package/kapc.rc)
+endif()
+# Puts what it needs of Qt next to it, when it is installed.
+qt_generate_deploy_qml_app_script(
+  TARGET kapc OUTPUT_SCRIPT DEPLOY_SCRIPT NO_TRANSLATIONS NO_COMPILER_RUNTIME
+  NO_UNSUPPORTED_PLATFORM_ERROR
 )
-target_include_directories(view PRIVATE view)
-target_link_libraries(view PUBLIC core Qt6::Core Qt6::Qml PRIVATE warnings)
+set(KAPC_DEPLOY_SCRIPT "${DEPLOY_SCRIPT}" PARENT_SCOPE)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

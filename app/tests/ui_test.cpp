@@ -1,0 +1,253 @@
+#include "person.hpp"
+#include "ui/application.hpp"
+#include "ui/windows.hpp"
+
+#include <native.hpp>
+
+#include <doctest/doctest.h>
+
+#include <QGuiApplication>
+#include <QQmlEngine>
+#include <QTemporaryDir>
+
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <set>
+
+namespace {
+
+// What another computer does with this one.
+struct Hands {
+  std::mutex mutex;
+  std::set<input::Key> keys;
+  std::set<input::Button> buttons;
+  bool isThere{};
+};
+
+class Pretend final : public input::Injector::Native {
+public:
+  explicit Pretend(Hands& hands) : hands_{hands} {
+    set([](Hands& each) { each.isThere = true; });
+  }
+  ~Pretend() override {
+    set([](Hands& each) { each.isThere = false; });
+  }
+  void move(double, double, const std::set<input::Button>&) override {}
+  void button(const input::Button button, const bool down, int) override {
+    set([&](Hands& each) {
+      down ? static_cast<void>(each.buttons.insert(button))
+           : static_cast<void>(each.buttons.erase(button));
+    });
+  }
+  void scroll(int, int, bool) override {}
+  void key(int, const input::Key key, const bool down, bool) override {
+    set([&](Hands& each) {
+      down ? static_cast<void>(each.keys.insert(key)) : static_cast<void>(each.keys.erase(key));
+    });
+  }
+
+private:
+  void set(const auto& change) {
+    const std::lock_guard lock{hands_.mutex};
+    change(hands_);
+  }
+  Hands& hands_;
+};
+
+// A whole program with its windows, on this computer but without its devices.
+struct Computer {
+  QTemporaryDir folder;
+  Hands hands;
+  std::unique_ptr<ui::Application> program;
+  std::uint16_t port;
+  std::uint16_t other;
+  std::string name;
+
+  Computer(std::string called, const std::uint16_t own, const std::uint16_t theirs)
+      : port{own}, other{theirs}, name{std::move(called)} {
+    auto settings = app::load(file()).settings;
+    settings.name = name;
+    app::save(settings, file());
+    start();
+  }
+  [[nodiscard]] std::filesystem::path file() const {
+    return std::filesystem::path{folder.path().toStdU16String()} / "settings";
+  }
+  void start() {
+    program = std::make_unique<ui::Application>(ui::Application::Options{
+        .folder = file().parent_path(),
+        .port = port,
+        .portOfOthers = other,
+        .session = [this] { return parts(); },
+        .screens =
+            [] {
+              return std::vector<video::Screen>{
+                  {.id = 7, .name = "Main", .pixels = {640, 360}, .place = {640, 360}},
+                  {.id = 8,
+                   .name = "Side",
+                   .pixels = {640, 360},
+                   .left = 640,
+                   .place = {640, 360}}};
+            }});
+    program->window()->show();
+  }
+  session::Session::Parts parts() {
+    const auto silence = [](const auto&) { return std::make_shared<int>(); };
+    return {.wake = {},
+            .onPicture = {},
+            .take =
+                [](const auto& wanted, const auto& onPicture) {
+                  std::vector<std::uint32_t> pixels(640 * 360,
+                                                    wanted.screen == 7 ? 0xFF2F5D8A : 0xFF8A5D2F);
+                  onPicture(video::fromPixels(pixels, {640, 360}));
+                  return std::make_shared<int>();
+                },
+            .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
+            .look = [] { return std::nullopt; },
+            .devices = {.system = silence,
+                        .microphone = silence,
+                        .speaker = silence,
+                        .voice = silence}};
+  }
+  [[nodiscard]] Person person() const { return Person{program->window()}; }
+  // In front of the bar above all other windows. Fails the test if there is none.
+  [[nodiscard]] Person atBar() const {
+    ui::FloatingWindow* shown = nullptr;
+    waitFor([&] {
+      for (auto* const window : QGuiApplication::allWindows()) {
+        auto* const each = qobject_cast<ui::FloatingWindow*>(window);
+        shown =
+            each != nullptr && each->isFloating() && qmlEngine(each) == qmlEngine(program->window())
+                ? each
+                : shown;
+      }
+      return shown != nullptr;
+    });
+    REQUIRE(shown != nullptr);
+    return Person{shown};
+  }
+};
+
+struct Two {
+  std::uint16_t port{static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000)};
+  Computer desk{"Desk", port, static_cast<std::uint16_t>(port + 1)};
+  Computer laptop{"Laptop", static_cast<std::uint16_t>(port + 1), port};
+
+  void pair() {
+    auto atLaptop = laptop.person();
+    auto atDesk = desk.person();
+    atLaptop.takePicture("empty");
+    atLaptop.press("Add device");
+    atLaptop.takePicture("add");
+    atLaptop.type("Name or IP address", "127.0.0.1");
+    atLaptop.hold(Qt::Key_Return);
+    REQUIRE(waitFor([&] { return atDesk.sees("Approve") && atLaptop.sees("Pairing code"); }));
+    atDesk.takePicture("approve");
+    const auto code = desk.program->program().pairing()->code();
+    CHECK(waitFor([&] { return atDesk.sees("Pairing code " + code); }));
+    // Without a click, because the cursor has to be there already.
+    for (const auto digit : code) {
+      atLaptop.hold(static_cast<Qt::Key>(digit.unicode()));
+    }
+    atLaptop.takePicture("code");
+    atLaptop.press("Pair");
+    atDesk.press("Approve");
+    REQUIRE(waitFor([&] { return atLaptop.sees("Control screen"); }));
+    atLaptop.hold(Qt::Key_Escape);
+  }
+};
+
+} // namespace
+
+TEST_CASE("two people pair their computers, and one uses the other") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.takePicture("devices");
+
+  atLaptop.press("Device settings");
+  atLaptop.takePicture("device");
+  atLaptop.press("Close");
+  atLaptop.press("Settings");
+  atLaptop.takePicture("settings");
+  atLaptop.press("Close settings");
+
+  atLaptop.press("Control screen");
+  atLaptop.takePicture("asking");
+  REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
+  atDesk.takePicture("request");
+  atDesk.press("Allow");
+  CHECK(waitFor([&] {
+    auto* const used = two.laptop.program->program().used();
+    return used != nullptr && used->state() == view::Device::State::Shown;
+  }));
+  atLaptop.takePicture("session");
+  auto atViewerBar = two.laptop.atBar();
+  auto atHostBar = two.desk.atBar();
+  atViewerBar.takePicture("viewer bar");
+  atHostBar.takePicture("host bar");
+  atViewerBar.press("Stream settings");
+  atLaptop.takePicture("stream");
+  atViewerBar.press("Messages and files");
+  atLaptop.type("Message", "hello there");
+  atLaptop.hold(Qt::Key_Return);
+  CHECK(waitFor([&] { return atDesk.sees("New message from Laptop"); }));
+  atDesk.takePicture("toast");
+  atDesk.press("Open");
+  CHECK(waitFor([&] { return atDesk.sees("hello there"); }));
+  atDesk.takePicture("talk");
+  atHostBar.press("Pause sharing");
+  CHECK(waitFor([&] { return atLaptop.sees("Desk paused sharing"); }));
+  atLaptop.takePicture("held back");
+}
+
+TEST_CASE("Escape declines a request, and Return does not answer it") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
+  atDesk.hold(Qt::Key_Return);
+  atDesk.hold(Qt::Key_Space);
+  CHECK(atDesk.sees("Allow"));
+  CHECK(two.desk.program->program().users()->rowCount() == 0);
+  atDesk.hold(Qt::Key_Escape);
+  CHECK(waitFor([&] { return atLaptop.sees("Desk declined the session"); }));
+  atLaptop.takePicture("declined");
+  atLaptop.press("Dismiss");
+  CHECK(waitFor([&] { return !atLaptop.sees("Desk declined the session"); }));
+}
+
+TEST_CASE("the window stays open during a session, and says why") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  two.desk.person().press("Allow");
+  REQUIRE(waitFor([&] { return two.laptop.program->program().used() != nullptr; }));
+  two.laptop.program->window()->close();
+  CHECK(two.laptop.program->window()->isVisible());
+  CHECK(waitFor(
+      [&] { return atLaptop.sees("End or decline the current session before closing kapc."); }));
+}
+
+TEST_CASE("a message can have several lines, and there is no toast for one that is seen") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atDesk.press("Message");
+  atLaptop.press("Message");
+  atLaptop.type("Message", "one");
+  atLaptop.hold(Qt::Key_Return, Qt::ShiftModifier);
+  for (const auto key : {Qt::Key_T, Qt::Key_W, Qt::Key_O}) {
+    atLaptop.hold(key);
+  }
+  atLaptop.takePicture("lines");
+  atLaptop.hold(Qt::Key_Return);
+  CHECK(waitFor([&] { return atDesk.sees("one\ntwo"); }));
+  CHECK(!atDesk.sees("New message from Laptop"));
+}

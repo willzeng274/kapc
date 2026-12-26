@@ -1,0 +1,35 @@
+#pragma once
+
+#include <QAccessible>
+#include <QQuickWindow>
+#include <QString>
+
+#include <functional>
+
+// Someone in front of a window. Finds things by what a screen reader would call them,
+// and uses the mouse and the keyboard, so what cannot be seen or reached cannot be used.
+class Person {
+public:
+  explicit Person(QQuickWindow* window) : window_{window} {}
+
+  // Whether something with this name can be seen now.
+  [[nodiscard]] bool sees(const QString& name) const;
+  // Waits until it is there. Fails the test if it does not come.
+  void press(const QString& name);
+  void type(const QString& field, const QString& text);
+  void hold(Qt::Key key, Qt::KeyboardModifiers modifiers = {});
+
+  // All that can be seen, for when a test fails.
+  [[nodiscard]] QString everything() const;
+  // Only if KAPC_PICTURES names a folder.
+  void takePicture(const QString& name) const;
+
+private:
+  [[nodiscard]] QAccessibleInterface* find(const QString& name) const;
+
+  QQuickWindow* window_;
+};
+
+// Lets every program in this process go on until something happened. False if it did
+// not within some seconds.
+bool waitFor(const std::function<bool()>& happened);

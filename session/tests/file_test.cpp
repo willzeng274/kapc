@@ -32,6 +32,14 @@ struct Sharing {
   }
   ~Sharing() { fs::remove_all(folder); }
 
+  void connectAgain() {
+    both.~Connected();
+    new (&both) Connected;
+    connect(both.a, from);
+    connect(both.b, to);
+    from.resume(both.a.link());
+    to.resume(both.b.link());
+  }
   static void connect(Connected::Side& side, FileShare& share) {
     side.onMessage = [&](const net::MessageReceived& received) {
       CHECK(share.on(received.message, side.link()));
@@ -93,41 +101,77 @@ TEST_CASE("a file that is stopped leaves nothing behind") {
   test.to.accept(offered.id, target, test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 0; }));
   SUBCASE("by the one that sends it") {
-    test.from.stop(offered.id, true, test.both.a.link());
+    test.from.stop(offered.id, true, &test.both.a.link());
   }
   SUBCASE("by the one that wants it") {
-    test.to.stop(offered.id, false, test.both.b.link());
+    test.to.stop(offered.id, false, &test.both.b.link());
   }
   CHECK(test.both_are(FileState::cancelled));
   CHECK(!fs::exists(target));
   CHECK(!fs::exists(test.folder / "received.part"));
 }
 
-TEST_CASE("a file fails when the connection is lost, and the next one works") {
+TEST_CASE("a file goes on where it was after the connection was lost") {
   Sharing test;
-  const auto offered = test.offer("large", noise(50'000'000));
+  const auto content = noise(50'000'000);
+  const auto offered = test.offer("large", content);
   const auto target = test.folder / "received";
   test.to.accept(offered.id, target, test.both.b.link());
-  REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 0; }));
-  test.from.failAll();
-  test.to.failAll();
-  CHECK(test.to.files().back().state == FileState::failed);
+  REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 1'000'000; }));
+  test.from.wait();
+  test.to.wait();
+  const auto moved = test.to.files().back().moved;
+  CHECK(test.to.files().back().state == FileState::waiting);
   CHECK(!fs::exists(target));
-  CHECK(!fs::exists(test.folder / "received.part"));
 
-  test.both.~Connected();
-  new (&test.both) Connected;
-  Sharing::connect(test.both.a, test.from);
-  Sharing::connect(test.both.b, test.to);
-  test.to.accept(test.offer("next", "content").id, target, test.both.b.link());
+  SUBCASE("it arrives as it was") {
+    test.connectAgain();
+    REQUIRE(
+        test.both.runUntil([&] { return test.from.files().back().state == FileState::moving; }));
+    CHECK(test.from.files().back().moved >= moved);
+    CHECK(test.both_are(FileState::done));
+    CHECK(Sharing::read(target) == content);
+  }
+  SUBCASE("unless it was changed") {
+    std::ofstream{test.folder / "large", std::ios::binary} << noise(50'000'001);
+    test.connectAgain();
+    CHECK(test.both_are(FileState::failed));
+  }
+  SUBCASE("unless someone stopped it before") {
+    test.to.stop(offered.id, false, nullptr);
+    test.connectAgain();
+    CHECK(test.both_are(FileState::cancelled));
+  }
+  SUBCASE("unless the one that sends it started again") {
+    test.from.~FileShare();
+    new (&test.from) FileShare;
+    test.connectAgain();
+    CHECK(test.both.runUntil([&] { return test.to.files().back().state == FileState::failed; }));
+  }
+  SUBCASE("unless the one that wants it started again") {
+    test.to.~FileShare();
+    new (&test.to) FileShare;
+    test.connectAgain();
+    CHECK(test.both.runUntil([&] { return test.from.files().back().state == FileState::failed; }));
+  }
+  CHECK(!fs::exists(test.folder / "received.part"));
+}
+
+TEST_CASE("an answer that got lost with the connection still counts") {
+  Sharing test;
+  const auto offered = test.offer("a", "content");
+  test.to.accept(offered.id, test.folder / "b", test.both.b.link());
+  test.from.wait();
+  test.to.wait();
+  test.connectAgain();
   CHECK(test.both_are(FileState::done));
-  CHECK(Sharing::read(target) == "content");
+  CHECK(Sharing::read(test.folder / "b") == "content");
 }
 
 TEST_CASE("a file that nobody wants does not move") {
   Sharing test;
   const auto offered = test.offer("a", "content");
-  test.to.stop(offered.id, false, test.both.b.link());
+  test.to.stop(offered.id, false, &test.both.b.link());
   CHECK(test.both_are(FileState::declined));
   CHECK(test.from.files().back().moved == 0);
 }
@@ -152,7 +196,7 @@ TEST_CASE("nothing arrives that was not accepted") {
   const auto offered = test.offer("a", "content");
   net::Bytes message;
   const net::Bytes data(7, std::byte{1});
-  REQUIRE(kapb::encode(session::FilePart{.id = offered.id, .data = data}, message));
+  REQUIRE(kapb::encode(session::FilePart{.id = offered.id, .at = 0, .data = data}, message));
   CHECK(test.to.on(message, test.both.b.link()));
   CHECK(test.to.files().back().moved == 0);
   CHECK(test.to.files().back().state == FileState::offered);
