@@ -7,3 +7,7 @@ target_link_libraries(session PUBLIC net video PRIVATE session_schema warnings)
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
+
+if(KAPC_BENCHMARKS)
+  add_subdirectory(bench)
+endif()
