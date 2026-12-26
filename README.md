@@ -6,7 +6,7 @@ The [message format](kapb) is done. The rest is not there yet.
 
 ## Build
 
-You need CMake 3.25, Ninja and a C++20 compiler. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja and a C++20 compiler. On Linux also pkg-config and the development files of FFmpeg. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test
