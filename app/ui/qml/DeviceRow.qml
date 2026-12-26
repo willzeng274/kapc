@@ -1,0 +1,110 @@
+import QtQuick
+import QtQuick.Layouts
+import kapc.view
+
+// A paired device, and what can be done with it.
+Item {
+    id: row
+
+    required property Device device
+    // An address of only this network means nothing to anyone.
+    readonly property string place: device.address.startsWith("fe80:") ? qsTr("On this network") : device.address
+    required property bool last
+    property string whyNotUse
+
+    signal talkAsked
+    signal useAsked
+    signal settingsAsked
+
+    readonly property bool isUsed: device.state !== Device.Unused
+
+    implicitHeight: 54
+
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: Theme.color.borderQuiet
+        visible: !row.last
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Open messages for %1").arg(row.device.name)
+        Accessible.onPressAction: row.talkAsked()
+        onClicked: row.talkAsked()
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 14
+        anchors.rightMargin: 10
+        spacing: 10
+
+        Dot {
+            implicitWidth: 7
+            implicitHeight: 7
+            name: row.device.online ? qsTr("Online") : qsTr("Offline")
+            color: row.device.online ? Theme.color.online : Theme.color.offline
+        }
+        Rectangle {
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
+            radius: Theme.radius.small
+            color: Theme.color.inset
+            Icon {
+                anchors.centerIn: parent
+                width: 14
+                height: 14
+                name: "laptop"
+                color: Theme.color.muted
+            }
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 1
+            Words {
+                Layout.fillWidth: true
+                text: row.device.name
+                color: row.device.online ? Theme.color.text : Theme.color.secondary
+                font.weight: Font.Medium
+            }
+            Words {
+                text: row.device.online ? row.place + " · " + row.device.latency + " ms"
+                                        : qsTr("Offline")
+                color: Theme.color.muted
+                font.pixelSize: Theme.font.tiny
+            }
+        }
+
+        ActionButton {
+            small: true
+            text: qsTr("Message")
+            hint: qsTr("Messages and files")
+            onTriggered: row.talkAsked()
+        }
+        ActionButton {
+            visible: row.device.online || row.isUsed
+            small: true
+            kind: row.isUsed ? ActionButton.Live : ActionButton.Quiet
+            text: !row.isUsed ? qsTr("Control screen")
+                : row.device.state === Device.Asking ? qsTr("Requesting…") : qsTr("Controlling")
+            hint: row.isUsed ? qsTr("Return to this session") : qsTr("View and control this device")
+            whyNot: row.isUsed ? "" : row.whyNotUse
+            onTriggered: row.useAsked()
+        }
+        IconButton {
+            visible: !row.device.online && !row.isUsed
+            iconName: "refresh"
+            hint: qsTr("Look for this device now")
+            onTriggered: row.device.refresh()
+        }
+        IconButton {
+            iconName: "more"
+            hint: qsTr("Device settings")
+            onTriggered: row.settingsAsked()
+        }
+    }
+}

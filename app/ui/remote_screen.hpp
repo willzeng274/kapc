@@ -1,0 +1,97 @@
+#pragma once
+
+#include "../view/program.hpp"
+
+#include <QCursor>
+#include <QElapsedTimer>
+#include <QPointer>
+#include <QQuickItem>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <memory>
+#include <optional>
+
+#ifdef __APPLE__
+#include <input/key_grab.hpp>
+#endif
+
+namespace ui {
+
+// The screen of the computer that we use. While the mouse is over it, the mouse and
+// the keyboard work there and not here.
+class RemoteScreen : public QQuickItem {
+  Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(view::Program* program READ program WRITE setProgram NOTIFY programChanged REQUIRED)
+  // Whether there is something to see yet, and how large that is.
+  Q_PROPERTY(bool hasPicture READ hasPicture NOTIFY pictureSizeChanged)
+  Q_PROPERTY(QSize pictureSize READ pictureSize NOTIFY pictureSizeChanged)
+
+public:
+  explicit RemoteScreen(QQuickItem* parent = nullptr);
+  ~RemoteScreen() override;
+
+  [[nodiscard]] view::Program* program() const { return program_; }
+  void setProgram(view::Program* program);
+  [[nodiscard]] bool hasPicture() const { return shown_.has_value(); }
+  [[nodiscard]] QSize pictureSize() const;
+
+  // The keyboard works on the other computer now, wherever Qt sends the keys.
+  [[nodiscard]] static bool hasKeyboard() { return holder_ != nullptr; }
+
+signals:
+  void programChanged();
+  void pictureSizeChanged();
+
+protected:
+  QSGNode* updatePaintNode(QSGNode* before, UpdatePaintNodeData* data) override;
+  void geometryChange(const QRectF& now, const QRectF& before) override;
+  void itemChange(ItemChange change, const ItemChangeData& data) override;
+  void hoverEnterEvent(QHoverEvent* event) override;
+  void hoverMoveEvent(QHoverEvent* event) override;
+  void hoverLeaveEvent(QHoverEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void mouseUngrabEvent() override;
+  void wheelEvent(QWheelEvent* event) override;
+  void keyPressEvent(QKeyEvent* event) override;
+  void keyReleaseEvent(QKeyEvent* event) override;
+  bool event(QEvent* event) override;
+
+private:
+  void show(const video::Picture& picture);
+  // Works out who the mouse and the keyboard are for, after anything changed.
+  void follow();
+  void setHolding(bool on);
+  void showPointer();
+  void move(const QPointF& to);
+  void press(QMouseEvent* event, bool down);
+  void releaseButtons();
+  void key(QKeyEvent* event, bool down);
+  [[nodiscard]] view::Device* device() const;
+  // Whether the mouse and the keyboard may work there at all now.
+  [[nodiscard]] bool canControl() const;
+
+  static RemoteScreen* holder_;
+
+  QPointer<view::Program> program_;
+  QPointer<view::Device> device_;
+  std::optional<video::Picture> shown_;
+  bool isNew_{};
+  bool isOver_{};
+  std::set<input::Button> buttons_;
+  int clicks_{};
+  QElapsedTimer sinceClick_;
+  QPointF clickedAt_;
+  std::shared_ptr<const desktop::Pointer> pointer_;
+  // Where the keys go. Only changes while there is no grab, which uses another thread.
+  view::Device::Controller keysTo_;
+  std::unique_ptr<app::Keyboard> keyboard_;
+#ifdef __APPLE__
+  std::unique_ptr<input::KeyGrab> grab_;
+#endif
+};
+
+} // namespace ui

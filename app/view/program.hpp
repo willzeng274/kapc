@@ -5,7 +5,7 @@
 #include "tailnet.hpp"
 
 #include <QObject>
-#include <QTimer>
+#include <QPointer>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include <map>
@@ -27,14 +27,20 @@ class Program final : public QObject {
   Q_PROPERTY(view::Device* used READ used NOTIFY changed)       // By us.
   Q_PROPERTY(view::Device* asking READ asking NOTIFY changed)   // To use us.
   Q_PROPERTY(view::Device* pairing READ pairing NOTIFY changed) // With us.
-  // Something to read for a moment.
+  // Something to read for a moment, and the device to open for it, if any.
   Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+  Q_PROPERTY(MessageKind messageKind READ messageKind NOTIFY messageChanged)
+  Q_PROPERTY(view::Device* messageFrom READ messageFrom NOTIFY messageChanged)
 
 public:
+  enum class MessageKind { Info, Problem, Talk, File };
+  Q_ENUM(MessageKind)
+
   explicit Program(Tell tell, QObject* parent = nullptr);
   ~Program() override;
 
   void set(const app::View& view);
+  void show(const net::Key& key, const video::Picture& picture);
   void tell(const app::Notice& notice);
   void setTailnet(const std::vector<TailnetComputer>& computers);
 
@@ -47,14 +53,19 @@ public:
   [[nodiscard]] Device* pairing() const { return pairing_; }
   [[nodiscard]] QString message() const { return message_; }
 
-  void say(const QString& message);
+  [[nodiscard]] MessageKind messageKind() const { return messageKind_; }
+  [[nodiscard]] Device* messageFrom() const { return messageFrom_; }
+
   // Why the window cannot close now. Empty if it can.
-  [[nodiscard]] QString whyNotClose() const;
+  Q_INVOKABLE [[nodiscard]] QString whyNotClose() const;
   // Does what a shortcut stands for. False if it means nothing now.
   bool act(app::Action action);
 
 public slots:
-  void look(); // For computers that are nearby.
+  void say(const QString& message, view::Program::MessageKind kind = MessageKind::Info,
+           view::Device* from = nullptr);
+  void dismiss() { say({}); }
+  void look(bool active = true);
   void pair(const QString& address);
   void pairNearby(int row);
 
@@ -90,7 +101,8 @@ private:
   Device* asking_{};
   Device* pairing_{};
   QString message_;
-  QTimer messageTimer_;
+  MessageKind messageKind_{};
+  QPointer<Device> messageFrom_;
 };
 
 } // namespace view

@@ -1,0 +1,44 @@
+#include "application.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <QGuiApplication>
+#include <QMessageLogger>
+#include <QQuickStyle>
+#include <QScopeGuard>
+#include <QStandardPaths>
+
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+
+int main(int count, char** arguments) {
+  QGuiApplication application{count, arguments};
+  QGuiApplication::setApplicationName(QStringLiteral("kapc"));
+  QGuiApplication::setApplicationVersion(QStringLiteral(KAPC_VERSION));
+  QGuiApplication::setQuitOnLastWindowClosed(false); // Others can still use this computer.
+  QQuickStyle::setStyle(QStringLiteral("Basic"));
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"); // Or nothing but a kill ends this.
+  SDL_SetHint(SDL_HINT_AUDIO_INCLUDE_MONITORS, "1");
+  const bool audio = SDL_InitSubSystem(SDL_INIT_AUDIO);
+  const auto shutdown = qScopeGuard([] { SDL_Quit(); });
+  if (!audio) {
+    qWarning("Audio unavailable: %s", SDL_GetError());
+  }
+
+  ui::Application::Options options{
+      .folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdU16String()};
+  // A second folder and port give a second computer on the same one, for development:
+  // kapc <folder> <port>
+  if (const auto given = QGuiApplication::arguments(); given.size() == 3) {
+    options.folder = given[1].toStdU16String();
+    options.port = given[2].toUShort();
+  }
+  try {
+    const ui::Application program{std::move(options)};
+    return QGuiApplication::exec();
+  } catch (const std::exception& error) {
+    std::cerr << "kapc cannot start: " << error.what() << '\n';
+    return EXIT_FAILURE;
+  }
+}

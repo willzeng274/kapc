@@ -40,13 +40,13 @@ struct Two {
     laptop.program.pair(QString::fromStdString(desk.machine.address()));
     REQUIRE(eventually([&] {
       return laptop.program.pairing() != nullptr && desk.program.pairing() != nullptr &&
-             laptop.program.pairing()->pairing() == Device::Pairing::typeCode &&
-             desk.program.pairing()->pairing() == Device::Pairing::showCode;
+             laptop.program.pairing()->pairing() == Device::Pairing::TypeCode &&
+             desk.program.pairing()->pairing() == Device::Pairing::ShowCode;
     }));
     CHECK(!laptop.program.whyNotClose().isEmpty());
     laptop.program.pairing()->enter(desk.program.pairing()->code());
     REQUIRE(eventually(
-        [&] { return laptop.program.pairing()->pairing() == Device::Pairing::waiting; }));
+        [&] { return laptop.program.pairing()->pairing() == Device::Pairing::Waiting; }));
     desk.program.pairing()->approve();
     REQUIRE(eventually([&] {
       return laptop.other() != nullptr && laptop.other()->isOnline() && desk.other() != nullptr &&
@@ -59,9 +59,9 @@ struct Two {
   void use() {
     laptop.other()->use();
     REQUIRE(eventually([&] { return desk.program.asking() != nullptr; }));
-    CHECK(laptop.program.used()->state() == State::asking);
+    CHECK(laptop.program.used()->state() == State::Asking);
     desk.program.asking()->allow(true);
-    REQUIRE(eventually([&] { return laptop.program.used()->state() == State::starting; }));
+    REQUIRE(eventually([&] { return laptop.program.used()->state() == State::Starting; }));
     CHECK(desk.program.asking() == nullptr);
     CHECK(Desktop::first(desk.program.users()) == desk.other());
   }
@@ -73,26 +73,26 @@ TEST_CASE("the windows show how two computers pair and use each other") {
   Two two;
   two.pair();
   CHECK(two.laptop.other()->name() == "Desk");
-  CHECK(two.laptop.other()->state() == State::unused);
+  CHECK(two.laptop.other()->state() == State::Unused);
   two.use();
   auto& used = *two.laptop.program.used();
   auto& user = *two.desk.other();
 
   SUBCASE("pausing") {
     CHECK(two.laptop.program.act(app::Action::pause));
-    CHECK(two.eventually([&] { return used.state() == State::paused && user.pausedItself(); }));
+    CHECK(two.eventually([&] { return used.state() == State::Paused && user.pausedItself(); }));
     user.setHeldBack(true);
     CHECK(two.eventually([&] { return user.isHeldBack(); }));
     used.setPaused(false);
-    CHECK(two.eventually([&] { return used.state() == State::heldBack; }));
+    CHECK(two.eventually([&] { return used.state() == State::HeldBack; }));
     user.setHeldBack(false);
-    CHECK(two.eventually([&] { return used.state() == State::starting; }));
+    CHECK(two.eventually([&] { return used.state() == State::Starting; }));
   }
   SUBCASE("stopping and starting") {
     CHECK(two.desk.program.act(app::Action::show));
-    CHECK(two.eventually([&] { return used.state() == State::stopped && !user.watchesUs(); }));
+    CHECK(two.eventually([&] { return used.state() == State::Stopped && !user.watchesUs(); }));
     CHECK(two.laptop.program.act(app::Action::show));
-    CHECK(two.eventually([&] { return used.state() == State::starting && user.watchesUs(); }));
+    CHECK(two.eventually([&] { return used.state() == State::Starting && user.watchesUs(); }));
   }
   SUBCASE("the mouse and keyboard") {
     CHECK(two.eventually([&] { return user.controlsUs() && used.controls(); }));
@@ -111,10 +111,10 @@ TEST_CASE("the windows show how two computers pair and use each other") {
   }
   SUBCASE("a lost connection") {
     two.world.cut(two.desk.machine.host(), true);
-    CHECK(two.eventually([&] { return used.state() == State::connecting; }));
+    CHECK(two.eventually([&] { return used.state() == State::Connecting; }));
     CHECK(two.laptop.program.used() == &used);
     two.world.cut(two.desk.machine.host(), false);
-    CHECK(two.eventually([&] { return used.state() == State::starting; }));
+    CHECK(two.eventually([&] { return used.state() == State::Starting; }));
   }
   CHECK(!two.desk.program.whyNotClose().isEmpty());
 
@@ -130,9 +130,9 @@ TEST_CASE("the computer that is used can end it, and the other one is told") {
   two.use();
   two.desk.other()->end();
   CHECK(two.eventually([&] { return two.laptop.program.used() == nullptr; }));
-  CHECK(two.laptop.program.message() == "Desk ended the session.");
+  CHECK(two.laptop.program.message() == "Desk ended the session");
   CHECK(two.desk.program.message().isEmpty());
-  CHECK(two.laptop.other()->state() == State::unused);
+  CHECK(two.laptop.other()->state() == State::Unused);
 }
 
 TEST_CASE("the settings of a device are for that device, and the others are for all") {
@@ -158,7 +158,7 @@ TEST_CASE("the settings of a device are for that device, and the others are for 
   device.forget();
   CHECK(two.eventually([&] { return two.laptop.program.devices()->rowCount() == 0; }));
   CHECK(two.eventually([&] { return two.desk.program.devices()->rowCount() == 0; }));
-  CHECK(two.desk.program.message() == "Laptop is not paired with this device any more.");
+  CHECK(two.desk.program.message() == "Laptop removed this device. Pair again to connect.");
 }
 
 TEST_CASE("what is said appears, and shows whether it arrived") {
@@ -176,7 +176,7 @@ TEST_CASE("what is said appears, and shows whether it arrived") {
   two.laptop.other()->say("   ");
   CHECK(two.eventually([&] { return there->rowCount() == 1; }));
   CHECK(there->index(0, 0).data(text) == "hello");
-  CHECK(two.desk.program.message() == "New message from Laptop.");
+  CHECK(two.desk.program.message() == "New message from Laptop");
   CHECK(two.eventually([&] { return here->index(0, 0).data(arrived).toBool(); }));
 
   two.world.cut(two.desk.machine.host(), true);
@@ -202,9 +202,8 @@ TEST_CASE("computers nearby and in the tailnet are listed once, and not when pai
   };
   two.laptop.program.look();
   CHECK(two.eventually([&] { return names() == QStringList{"Desk"}; }));
-  const auto address = two.laptop.program.nearby()->index(0, 0).data(Qt::UserRole + 1).toString();
   two.laptop.program.setTailnet(
-      {{.name = "desk", .address = address, .host = "desk.example.ts.net", .isOnline = true},
+      {{.name = "desk", .address = "100.64.0.8", .host = "desk.example.ts.net", .isOnline = true},
        {.name = "phone", .address = "100.64.0.9", .host = "phone.example.ts.net"}});
   CHECK(names() == QStringList{"Desk", "phone"});
   two.laptop.program.pairNearby(0);

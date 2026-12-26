@@ -1,0 +1,11 @@
+set(SIGN "@SIGN@")
+set(APP "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/kapc.app")
+file(GLOB PARTS "${APP}/Contents/Frameworks/*" "${APP}/Contents/Resources/*.driver")
+file(GLOB_RECURSE PLUGINS "${APP}/Contents/PlugIns/*.dylib")
+foreach(PART ${PARTS} ${PLUGINS})
+  execute_process(COMMAND ${SIGN} "${PART}" COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
+execute_process(
+  COMMAND ${SIGN} --entitlements "@CMAKE_SOURCE_DIR@/app/package/entitlements.plist" "${APP}"
+  COMMAND_ERROR_IS_FATAL ANY
+)

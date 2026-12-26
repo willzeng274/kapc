@@ -71,21 +71,21 @@ class Device final : public QObject {
 public:
   // Where we are with using it. Always exactly one of these.
   enum class State {
-    unused,
-    connecting, // For the first time, or again after a lost connection.
-    asking,     // Someone has to allow it there.
-    starting,   // Allowed, but there is nothing to see yet.
-    shown,
-    paused,   // By us.
-    heldBack, // Paused by someone there.
-    stopped,
+    Unused,
+    Connecting, // For the first time, or again after a lost connection.
+    Asking,     // Someone has to allow it there.
+    Starting,   // Allowed, but there is nothing to see yet.
+    Shown,
+    Paused,   // By us.
+    HeldBack, // Paused by someone there.
+    Stopped,
   };
   Q_ENUM(State)
 
-  enum class Pairing { none, calling, typeCode, showCode, waiting };
+  enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
-  enum class File { offered, moving, done, declined, cancelled, failed };
+  enum class File { Offered, Moving, Done, Declined, Cancelled, Failed };
   Q_ENUM(File)
 
   Device(Tell tell, const net::Key& key, QObject* parent = nullptr);
@@ -136,6 +136,13 @@ public:
   [[nodiscard]] QAbstractItemModel* talk() { return &talk_; }
   [[nodiscard]] QAbstractItemModel* files() { return &files_; }
 
+  // For what shows its screen, and uses it.
+  void show(const video::Picture& picture) { emit pictureCame(picture); }
+  void control(const app::Node::Control& use) const { controller()(use); }
+  // The same from any thread, and also when this is gone.
+  using Controller = std::function<void(app::Node::Control use)>;
+  [[nodiscard]] Controller controller() const;
+
   void setName(const QString& name);
   void setPaused(bool on);
   void setControls(bool on);
@@ -177,6 +184,7 @@ public slots:
 
 signals:
   void changed();
+  void pictureCame(const video::Picture& picture);
 
 private:
   void change(std::function<void(app::Use&)> change);

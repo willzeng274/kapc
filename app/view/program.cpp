@@ -1,15 +1,10 @@
 #include "program.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <set>
 
 namespace view {
 namespace {
-
-using namespace std::chrono_literals;
-
-constexpr auto kReadMessage = 5s;
 
 const std::vector<Rows<Device*>::Role> kDevice{
     {"device", [](Device* const device) { return QVariant::fromValue(device); }}};
@@ -22,21 +17,23 @@ QString toText(const app::Notice& notice) {
   const auto name = QString::fromStdString(notice.computer);
   switch (notice.what) {
   case app::Notice::What::noAnswer:
-    return Program::tr("%1 does not answer.").arg(name);
+    return Program::tr("%1 is not answering. Check that kapc is open there.").arg(name);
   case app::Notice::What::notPaired:
-    return Program::tr("%1 was not paired.").arg(name.isEmpty() ? Program::tr("The device") : name);
+    return Program::tr("%1 was not paired. The code was wrong, or pairing was cancelled.")
+        .arg(name.isEmpty() ? Program::tr("The device") : name);
   case app::Notice::What::forgotten:
-    return Program::tr("%1 is not paired with this device any more.").arg(name);
+    return Program::tr("%1 removed this device. Pair again to connect.").arg(name);
   case app::Notice::What::refused:
-    return Program::tr("%1 declined.").arg(name);
+    return Program::tr("%1 declined the session").arg(name);
   case app::Notice::What::ended:
-    return Program::tr("%1 ended the session.").arg(name);
+    return Program::tr("%1 ended the session").arg(name);
   case app::Notice::What::said:
-    return Program::tr("New message from %1.").arg(name);
+    return Program::tr("New message from %1").arg(name);
   case app::Notice::What::offered:
-    return Program::tr("%1 sent a file. Open Messages to respond.").arg(name);
+    return Program::tr("%1 wants to send you a file").arg(name);
   case app::Notice::What::notSent:
-    return Program::tr("The file cannot be sent to %1 now.").arg(name);
+    return Program::tr("The file could not be sent to %1. Try again when it is connected.")
+        .arg(name);
   }
   return {};
 }
@@ -52,11 +49,7 @@ Program::Program(Tell tell, QObject* const parent)
                {"online", [](const auto& near) { return near.isOnline; }}},
               [](const auto& one, const auto& other) {
                 return one.key == other.key && one.address == other.address;
-              }} {
-  messageTimer_.setSingleShot(true);
-  messageTimer_.setInterval(kReadMessage);
-  connect(&messageTimer_, &QTimer::timeout, this, [this] { say({}); });
-}
+              }} {}
 Program::~Program() = default;
 
 void Program::set(const app::View& view) {
@@ -85,7 +78,7 @@ void Program::set(const app::View& view) {
     }
     used = computer.use && used == nullptr ? device : used;
     asking = device->asks() && asking == nullptr ? device : asking;
-    pairing = device->pairing() != Device::Pairing::none && pairing == nullptr ? device : pairing;
+    pairing = device->pairing() != Device::Pairing::None && pairing == nullptr ? device : pairing;
   }
   devices_.set(devices);
   users_.set(users);
@@ -106,25 +99,35 @@ void Program::set(const app::View& view) {
   });
 }
 
+void Program::show(const net::Key& key, const video::Picture& picture) {
+  if (const auto device = all_.find(key); device != all_.end()) {
+    device->second->show(picture);
+  }
+}
+
 void Program::setTailnet(const std::vector<TailnetComputer>& computers) {
   tailnet_ = computers;
   updateNearby();
 }
 
 void Program::updateNearby() {
-  std::set<QString> listed; // One can be found in both ways.
+  // One can be found in both ways. Tailscale names it after itself too, in small letters.
+  std::set<QString> listed;
   std::vector<Near> near;
   for (const auto* const device : strangers_) {
     listed.insert(device->address());
+    listed.insert(device->name().toLower());
     near.push_back({.key = device->key(), .name = device->name(), .address = device->address()});
   }
   for (const auto& known : preferences_.settings().known) {
+    listed.insert(QString::fromStdString(known.name).toLower());
     for (const auto& address : known.addresses) {
       listed.insert(QString::fromStdString(address));
     }
   }
   for (const auto& computer : tailnet_) {
-    if (!listed.contains(computer.address) && !listed.contains(computer.host)) {
+    if (!listed.contains(computer.address) && !listed.contains(computer.host) &&
+        !listed.contains(computer.name.toLower())) {
       near.push_back({.key = {},
                       .name = computer.name,
                       .address = computer.address,
@@ -136,15 +139,22 @@ void Program::updateNearby() {
 }
 
 void Program::tell(const app::Notice& notice) {
-  say(toText(notice));
+  using What = app::Notice::What;
+  const auto device = all_.find(notice.key);
+  const bool isTalk = notice.what == What::said;
+  const bool isFile = notice.what == What::offered;
+  const auto kind = isTalk                       ? MessageKind::Talk
+                    : isFile                     ? MessageKind::File
+                    : notice.what == What::ended ? MessageKind::Info
+                                                 : MessageKind::Problem;
+  say(toText(notice), kind, (isTalk || isFile) && device != all_.end() ? device->second : nullptr);
 }
 
-void Program::say(const QString& message) {
-  message.isEmpty() ? messageTimer_.stop() : messageTimer_.start();
-  if (message != message_) {
-    message_ = message;
-    emit messageChanged();
-  }
+void Program::say(const QString& message, const MessageKind kind, Device* const from) {
+  message_ = message;
+  messageKind_ = kind;
+  messageFrom_ = from;
+  emit messageChanged(); // Also for the same one again, which deserves its full time.
 }
 
 QString Program::whyNotClose() const {
@@ -185,7 +195,7 @@ bool Program::act(const app::Action action) {
     break;
   case app::Action::show:
     if (used_ != nullptr) {
-      used_->state() == Device::State::stopped ? used_->start() : used_->stop();
+      used_->state() == Device::State::Stopped ? used_->start() : used_->stop();
     } else if (user != nullptr) {
       user->stopShowing();
     }
@@ -206,9 +216,11 @@ bool Program::act(const app::Action action) {
   return used_ != nullptr || user != nullptr;
 }
 
-void Program::look() {
-  tell_([](app::Node& node) { node.look(); });
-  emit lookAsked();
+void Program::look(const bool active) {
+  tell_([active](app::Node& node) { node.look(active); });
+  if (active) {
+    emit lookAsked();
+  }
 }
 
 void Program::pair(const QString& address) {

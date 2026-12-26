@@ -28,10 +28,10 @@ class Preferences final : public QObject {
 
 public:
   // The same as app::Action.
-  enum class Action { control, pause, fullScreen, talk, stream, show, end, clipboard };
+  enum class Action { Control, Pause, FullScreen, Talk, Stream, Show, End, Clipboard };
   Q_ENUM(Action)
   // The same as session::Prefer.
-  enum class Prefer { either = 1, sharp, fast };
+  enum class Prefer { Either = 1, Sharp, Fast };
   Q_ENUM(Prefer)
 
   Preferences(Tell tell, QObject* parent = nullptr);

@@ -19,19 +19,19 @@ std::filesystem::path toPath(const QUrl& url) {
 Device::File toState(const session::FileState state) {
   switch (state) {
   case session::FileState::offered:
-    return Device::File::offered;
+    return Device::File::Offered;
   case session::FileState::moving:
-    return Device::File::moving;
+    return Device::File::Moving;
   case session::FileState::done:
-    return Device::File::done;
+    return Device::File::Done;
   case session::FileState::declined:
-    return Device::File::declined;
+    return Device::File::Declined;
   case session::FileState::cancelled:
-    return Device::File::cancelled;
+    return Device::File::Cancelled;
   case session::FileState::failed:
-    return Device::File::failed;
+    return Device::File::Failed;
   }
-  return Device::File::failed;
+  return Device::File::Failed;
 }
 
 template <typename Value> std::optional<Value> orNothing(const int value) {
@@ -98,40 +98,40 @@ QStringList Device::addresses() const {
 Device::Pairing Device::pairing() const {
   switch (computer_.stage) {
   case app::Stage::calling:
-    return Pairing::calling;
+    return Pairing::Calling;
   case app::Stage::typeCode:
-    return Pairing::typeCode;
+    return Pairing::TypeCode;
   case app::Stage::showCode:
-    return Pairing::showCode;
+    return Pairing::ShowCode;
   case app::Stage::waiting:
-    return Pairing::waiting;
+    return Pairing::Waiting;
   case app::Stage::away:
   case app::Stage::connected:
-    return Pairing::none;
+    return Pairing::None;
   }
-  return Pairing::none;
+  return Pairing::None;
 }
 
 Device::State Device::state() const {
   if (!computer_.use) {
-    return State::unused;
+    return State::Unused;
   }
   if (!isOnline()) {
-    return State::connecting;
+    return State::Connecting;
   }
   if (computer_.ours != Access::allowed) {
-    return State::asking;
+    return State::Asking;
   }
   if (computer_.use->paused) {
-    return State::paused;
+    return State::Paused;
   }
   if (computer_.paused.byThem) {
-    return State::heldBack;
+    return State::HeldBack;
   }
   if (!computer_.use->show) {
-    return State::stopped;
+    return State::Stopped;
   }
-  return computer_.video.size == video::Size{} ? State::starting : State::shown;
+  return computer_.video.size == video::Size{} ? State::Starting : State::Shown;
 }
 
 QStringList Device::screens() const {
@@ -225,6 +225,12 @@ void Device::setPerSecond(const int perSecond) {
 }
 void Device::setLeastPerSecond(const int least) {
   changeKnown([least](app::Known& known) { known.leastPerSecond = orNothing<int>(least); });
+}
+
+Device::Controller Device::controller() const {
+  return [tell = tell_, key = key_](app::Node::Control use) {
+    tell([key, use = std::move(use)](app::Node& node) { node.control(key, use); });
+  };
 }
 
 void Device::use() {

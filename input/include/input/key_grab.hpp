@@ -8,7 +8,7 @@
 namespace input {
 
 // Takes every key before macOS or another program does, also ⌘Tab and the like.
-// Only on macOS. SDL can do the same on other systems.
+// Only on macOS. Qt can do the same on other systems.
 class KeyGrab {
 public:
   // Called on another thread. A key that stays down is pressed again and again.

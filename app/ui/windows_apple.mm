@@ -1,0 +1,134 @@
+#include "windows.hpp"
+
+#include <QGuiApplication>
+
+#include <chrono>
+
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+
+namespace ui {
+namespace {
+
+using namespace std::chrono_literals;
+
+constexpr auto kLookEvery = 500ms;
+
+NSRect toNative(const QRect& place) {
+  // AppKit counts from the bottom of the first screen.
+  const auto height = NSScreen.screens.firstObject.frame.size.height;
+  return NSMakeRect(place.x(), height - place.y() - place.height(), place.width(), place.height());
+}
+
+} // namespace
+
+MainWindow::MainWindow(QWindow* const parent) : QQuickWindow{parent} {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+  setFlags(Qt::Window | Qt::ExpandedClientAreaHint | Qt::NoTitleBarBackgroundHint);
+#endif
+  // The page has its own title there. Others, as the window menu, still need the name.
+  connect(this, &QWindow::visibleChanged, this, [this](const bool isShown) {
+    if (isShown && QGuiApplication::platformName() == QLatin1String{"cocoa"}) {
+      auto* const view = (__bridge NSView*)reinterpret_cast<void*>(winId());
+      view.window.titleVisibility = NSWindowTitleHidden;
+    }
+  });
+  timer_.setInterval(kLookEvery);
+  connect(&timer_, &QTimer::timeout, this, [this] {
+    if (const bool isKept = IsSecureEventInputEnabled(); isKept != isKeyboardKept_) {
+      isKeyboardKept_ = isKept;
+      emit keyboardKeptChanged();
+    }
+  });
+  connect(this, &QWindow::activeChanged, this,
+          [this] { isActive() ? timer_.start() : timer_.stop(); });
+}
+
+int MainWindow::titleInset() {
+  return 78;
+}
+
+// Qt cannot make a panel that never activates its program, and changing that later has
+// no effect. So this is a panel of our own, with the Qt window inside.
+struct FloatingWindow::Native {
+  NSPanel* panel{};
+  QWindow* inside{};
+};
+
+FloatingWindow::FloatingWindow(QWindow* const parent)
+    : QQuickWindow{parent}, native_{std::make_unique<Native>()} {
+  setColor(Qt::transparent);
+  // Or showing it takes the keyboard from the screen of the other computer.
+  setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+  connect(this, &QWindow::widthChanged, this, &FloatingWindow::applyPlace);
+  connect(this, &QWindow::heightChanged, this, &FloatingWindow::applyPlace);
+  connect(this, &FloatingWindow::placeChanged, this, &FloatingWindow::applyPlace);
+}
+
+FloatingWindow::~FloatingWindow() {
+  setParent(nullptr);
+  delete native_->inside;
+  [native_->panel close];
+}
+
+void FloatingWindow::setFloating(const bool on) {
+  if (on == isFloating_) {
+    return;
+  }
+  isFloating_ = on;
+  if (native_->panel == nil && QGuiApplication::platformName() == QLatin1String{"cocoa"}) {
+    auto* const panel = [[NSPanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, 1, 1)
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                    backing:NSBackingStoreBuffered
+                      defer:YES];
+    panel.level = NSStatusWindowLevel;
+    panel.collectionBehavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary |
+        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
+    panel.hidesOnDeactivate = NO;
+    panel.becomesKeyOnlyIfNeeded = YES;
+    panel.opaque = NO;
+    panel.backgroundColor = NSColor.clearColor;
+    panel.releasedWhenClosed = NO;
+    panel.acceptsMouseMovedEvents = YES;
+    native_->panel = panel;
+    native_->inside = QWindow::fromWinId(reinterpret_cast<WId>((__bridge void*)panel.contentView));
+    setParent(native_->inside);
+    auto* const view = (__bridge NSView*)reinterpret_cast<void*>(winId());
+    // Qt only tracks the mouse while its program is active.
+    [view addTrackingArea:[[NSTrackingArea alloc]
+                              initWithRect:NSZeroRect
+                                   options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+                                           NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                     owner:view
+                                  userInfo:nil]];
+  }
+  wasMoved_ = false;
+  applyPlace();
+  setVisible(on);
+  on ? [native_->panel orderFrontRegardless] : [native_->panel orderOut:nil];
+  emit floatingChanged();
+}
+
+void FloatingWindow::applyPlace() {
+  if (native_->panel == nil) {
+    return;
+  }
+  setPosition(0, 0);
+  auto frame = toNative({origin(), size()});
+  if (wasMoved_) { // Around the same middle.
+    const auto now = native_->panel.frame;
+    frame.origin = NSMakePoint(NSMidX(now) - frame.size.width / 2, NSMinY(now));
+  }
+  [native_->panel setFrame:frame display:YES];
+}
+
+void FloatingWindow::startMove() {
+  wasMoved_ = true;
+  if (NSApp.currentEvent != nil) {
+    [native_->panel performWindowDragWithEvent:NSApp.currentEvent];
+  }
+}
+
+} // namespace ui
