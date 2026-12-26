@@ -44,9 +44,10 @@ constexpr auto kForgetLost = 1s;
 // about 30 bytes, and one comes every 8 ms, so this covers a tenth of a second.
 constexpr std::size_t kRepeatedInput = 400;
 
-// Reports are held back a little so that one covers several packets. At 5 ms a
-// repeat is hardly later, and a full-speed video needs 200 of them a second.
-constexpr auto kReportDelay = 5ms;
+// Reports are held back a little so that one covers several packets. While the mouse moves
+// something leaves every 8 ms, and the report goes along with that. More packets of their
+// own would only take the Wi-Fi from the mouse, and a repeat is hardly later.
+constexpr auto kReportDelay = 10ms;
 constexpr std::size_t kPacketsPerReport = 32;
 
 // Reports are not reported themselves. But one in so many asks for it, so that

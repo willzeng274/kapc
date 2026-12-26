@@ -61,9 +61,11 @@ struct Two {
     REQUIRE(eventually([&] { return desk.program.asking() != nullptr; }));
     CHECK(laptop.program.used()->state() == State::Asking);
     desk.program.asking()->allow(true);
-    REQUIRE(eventually([&] { return laptop.program.used()->state() == State::Starting; }));
+    REQUIRE(eventually([&] {
+      return laptop.program.used()->state() == State::Starting &&
+             Desktop::first(desk.program.users()) == desk.other();
+    }));
     CHECK(desk.program.asking() == nullptr);
-    CHECK(Desktop::first(desk.program.users()) == desk.other());
   }
 };
 

@@ -495,13 +495,13 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     }
     peer.applied = {};
   } else if (use != uses_.end()) {
+    // What was asked for just before may only have arrived after it was stopped there.
+    // So applyUse still says that it is over.
     if (session.stoppedShowing()) {
       use->second.show = false;
-      peer.applied = {.paused = peer.applied.paused};
     }
     if (session.tookBack()) {
       use->second.control = false;
-      peer.applied.control = false;
     }
     if (session.ours() == Access::allowed) {
       applyUse(peer);

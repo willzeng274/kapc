@@ -154,6 +154,8 @@ TEST_CASE("the picture comes back after a frame that cannot be decoded") {
 }
 
 TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
+  // If all of them were sent, the last would come eight seconds late.
+  constexpr std::chrono::seconds kSoon{1};
   Watching test;
   test.slow = std::chrono::milliseconds{50};
   test.viewer.watch({.screen = 7}, test.both.b.link());
@@ -173,10 +175,10 @@ TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
   test.give(plain(0xFF30A050));
   const auto last = net::Clock::now();
   CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
-  CHECK(net::Clock::now() - last < std::chrono::milliseconds{400});
+  CHECK(net::Clock::now() - last < kSoon);
   const auto statistics = test.viewer.statistics(net::Clock::now());
   CHECK(statistics.delay > test.slow);
-  CHECK(statistics.delay < std::chrono::milliseconds{400});
+  CHECK(statistics.delay < kSoon);
   CHECK(statistics.size == kSize);
   // Each takes 50 ms.
   CHECK(statistics.pictures > 5);

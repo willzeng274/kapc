@@ -370,6 +370,28 @@ TEST_CASE("both computers can pause, stop and start again") {
   CHECK(two.eventually([&] { return two.isUsed(); }));
 }
 
+TEST_CASE("whoever sits at a computer can end what another one only just started") {
+  for (int round = 0; round < 40; ++round) {
+    Two two;
+    two.world.random().discard(static_cast<unsigned long long>(round));
+    two.pair();
+    two.laptop.node().use(two.desk.key());
+    REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
+    two.desk.node().answer(two.laptop.key(), true);
+    two.world.run(std::chrono::milliseconds{round});
+    const bool takesBack = round % 2 == 0;
+    takesBack ? two.desk.node().takeBack(two.laptop.key())
+              : two.desk.node().stopShowing(two.laptop.key());
+    two.world.run(5s);
+    const auto use = two.laptop.sees(two.desk).use;
+    REQUIRE(use);
+    // Both agree, also when it was too early to count.
+    CHECK(two.desk.controlled == (use->control && use->show));
+    CHECK((two.desk.watching == 1) == use->show);
+    CHECK((takesBack ? !use->control : !use->show));
+  }
+}
+
 TEST_CASE("a computer stays awake for another, and that one knows whether it does") {
   Two two;
   two.pair();

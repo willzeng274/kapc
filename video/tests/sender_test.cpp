@@ -146,6 +146,27 @@ TEST_CASE("a picture is never larger than asked for") {
   CHECK(pair.size() == Size{1152, 720});
 }
 
+TEST_CASE("video leaves room for the mouse, however fast the network is") {
+  const auto bytesIn = [](const bool inHurry) {
+    std::minstd_rand random{1};
+    video::Sender sender{{}, [] {}};
+    sender.hurry(inHurry);
+    std::size_t bytes = 0;
+    for (const auto end = Clock::now() + 2s; Clock::now() < end;) {
+      std::vector<std::uint32_t> pixels(static_cast<std::size_t>(kSize.width * kSize.height));
+      std::ranges::generate(pixels,
+                            [&] { return 0xFF000000 | static_cast<std::uint32_t>(random()); });
+      sender.show(video::fromPixels(pixels, kSize));
+      sender.setRoom(kFast, 0);
+      std::this_thread::sleep_for(10ms);
+      const auto made = sender.take();
+      bytes += made ? made->frame.bytes.size() : 0;
+    }
+    return bytes;
+  };
+  CHECK(bytesIn(true) * 4 < bytesIn(false));
+}
+
 TEST_CASE("pictures get smaller before there are too few") {
   const Size size{1280, 720};
   // Noise needs far more than this for sharp pictures.

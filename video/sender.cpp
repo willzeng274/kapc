@@ -18,8 +18,12 @@ using Clock = std::chrono::steady_clock;
 // second. With less, a smaller picture looks better. See bench/results.md.
 constexpr double kBitsPerPixel = 1;
 // With more than that text is sharp sooner, and with less it only is after a moment.
-constexpr double kInHurry = 2;
+constexpr double kInHurry = 1;
 constexpr double kInNoHurry = 0.5;
+// Never more than this in a hurry, however fast the network is. On Wi-Fi everything takes
+// turns, so the mouse waits for the video. It took 16 ms up to here, as without any video,
+// and 31 ms with three times as much, which looks the same while something moves.
+constexpr double kMostInHurry = 1.5;
 // How much more a pixel seems to need, each time that there were too few pictures,
 // and how that is forgotten with each one that was in time.
 constexpr double kTooFew = 1.5;
@@ -85,8 +89,7 @@ struct Sender::State {
   }
 
   [[nodiscard]] double scaleFor(const Size size) const {
-    const double fits = std::min({1.0, static_cast<double>(quality.largest.width) / size.width,
-                                  static_cast<double>(quality.largest.height) / size.height});
+    const double fits = fit(size);
     const double pixels = static_cast<double>(size.width) * size.height;
     const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew;
     for (const double part : kSizes) {
@@ -97,6 +100,20 @@ struct Sender::State {
       }
     }
     return *std::prev(std::end(kSizes)) * fits;
+  }
+
+  // As large as the viewer wants it at most.
+  [[nodiscard]] double fit(const Size size) const {
+    return std::min({1.0, static_cast<double>(quality.largest.width) / size.width,
+                     static_cast<double>(quality.largest.height) / size.height});
+  }
+
+  // A picture that is smaller now may use as much as the largest. Otherwise so little is
+  // sent that nobody finds out when the network has room for the largest again.
+  [[nodiscard]] double rateFor(const Size size) const {
+    const double pixels = fit(size) * size.width * fit(size) * size.height;
+    return inHurry ? std::min(bytesPerSecond, pixels * kBitsPerPixel * kMostInHurry / 8)
+                   : bytesPerSecond;
   }
 
   // Counts how many pictures the network has room for.
@@ -144,7 +161,6 @@ struct Sender::State {
       const auto current = *picture;
       const bool wasNew = std::exchange(isNew, false);
       const bool whole = std::exchange(wantsWhole, false);
-      const double rate = bytesPerSecond;
       const auto shown = wasNew ? std::optional{shownAt} : std::nullopt;
       const std::chrono::duration<double> since = Clock::now() - encodedAt;
       encodedAt = Clock::now();
@@ -152,6 +168,7 @@ struct Sender::State {
         noteNew(encodedAt);
       }
       const double wanted = scaleFor(current.size());
+      const double rate = rateFor(current.size());
 
       lock.unlock();
       auto frame = encode(current, wanted, rate, wasNew, whole);
