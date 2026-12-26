@@ -13,7 +13,7 @@ namespace app {
 class NodeThread {
 public:
   // Throws if another program uses the port.
-  NodeThread(std::uint16_t port, Settings settings, Node::Parts parts);
+  NodeThread(std::uint16_t port, Settings settings, Node::Talks talks, Node::Parts parts);
   ~NodeThread();
   NodeThread(const NodeThread&) = delete;
   NodeThread& operator=(const NodeThread&) = delete;

@@ -98,16 +98,37 @@ TEST_CASE("a file that is stopped leaves nothing behind") {
   SUBCASE("by the one that wants it") {
     test.to.stop(offered.id, false, test.both.b.link());
   }
-  CHECK(test.both_are(FileState::stopped));
+  CHECK(test.both_are(FileState::cancelled));
   CHECK(!fs::exists(target));
   CHECK(!fs::exists(test.folder / "received.part"));
+}
+
+TEST_CASE("a file fails when the connection is lost, and the next one works") {
+  Sharing test;
+  const auto offered = test.offer("large", noise(50'000'000));
+  const auto target = test.folder / "received";
+  test.to.accept(offered.id, target, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 0; }));
+  test.from.failAll();
+  test.to.failAll();
+  CHECK(test.to.files().back().state == FileState::failed);
+  CHECK(!fs::exists(target));
+  CHECK(!fs::exists(test.folder / "received.part"));
+
+  test.both.~Connected();
+  new (&test.both) Connected;
+  Sharing::connect(test.both.a, test.from);
+  Sharing::connect(test.both.b, test.to);
+  test.to.accept(test.offer("next", "content").id, target, test.both.b.link());
+  CHECK(test.both_are(FileState::done));
+  CHECK(Sharing::read(target) == "content");
 }
 
 TEST_CASE("a file that nobody wants does not move") {
   Sharing test;
   const auto offered = test.offer("a", "content");
   test.to.stop(offered.id, false, test.both.b.link());
-  CHECK(test.both_are(FileState::stopped));
+  CHECK(test.both_are(FileState::declined));
   CHECK(test.from.files().back().moved == 0);
 }
 
@@ -121,7 +142,7 @@ TEST_CASE("a file that is gone or cannot be written stops") {
   SUBCASE("cannot be written") {
     test.to.accept(offered.id, test.folder / "no such folder" / "b", test.both.b.link());
   }
-  CHECK(test.both_are(FileState::stopped));
+  CHECK(test.both_are(FileState::failed));
   CHECK(!test.from.offer(test.folder / "missing", test.both.a.link()));
   CHECK(!test.from.offer(test.folder, test.both.a.link()));
 }

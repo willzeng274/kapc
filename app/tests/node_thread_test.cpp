@@ -47,6 +47,7 @@ struct Program {
   Program(const std::uint16_t port, const std::uint16_t other)
       : thread{port,
                {.secret = net::makeKeyPair().secret, .name = "Program", .known = {}},
+               {},
                {.onView =
                     [this](app::View now) {
                       const std::lock_guard lock{mutex};
@@ -55,6 +56,7 @@ struct Program {
                 .onPicture = [this](const net::Key&, const video::Picture&) { ++pictures; },
                 .onCopied = [](const auto&) {},
                 .onSettings = [](const auto&) {},
+                .onTalk = [](const auto&, const auto&) {},
                 .onNotice = [](const auto&) {},
                 .portOfOthers = other,
                 .session = withoutDevices}} {}

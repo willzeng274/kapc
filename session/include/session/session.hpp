@@ -1,9 +1,9 @@
 #pragma once
 
+#include <session/chat.hpp>
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
 #include <session/controller.hpp>
-#include <session/file_share.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
 #include <session/sound_share.hpp>
@@ -13,11 +13,6 @@
 #include <vector>
 
 namespace session {
-
-struct Said {
-  bool byUs{};
-  std::string text;
-};
 
 enum class Access : std::uint8_t { none, asked, allowed, refused };
 
@@ -33,7 +28,6 @@ public:
     ControlHost::Make makeInjector = input::Injector::make;
     ControlHost::Look look = desktop::currentPointer;
     SoundShare::Devices devices = SoundShare::realDevices();
-    std::vector<Said> said{}; // In a connection before this one.
   };
   explicit Session(const Parts& parts);
 
@@ -56,9 +50,6 @@ public:
 
   // ---- both ----
 
-  void say(const std::string& text, net::Link& link);
-  [[nodiscard]] const std::vector<Said>& said() const { return said_; }
-  FileShare& files() { return files_; }
   SoundShare& sound() { return sound_; }
   // One of them uses the other. Only then they have one clipboard.
   [[nodiscard]] bool isSharing() const {
@@ -79,14 +70,12 @@ private:
   Access ours_{};
   Access theirs_{};
   std::vector<video::Screen> screens_;
-  std::vector<Said> said_;
 
   ScreenHost host_;
   ScreenViewer viewer_;
   ControlHost control_;
   Controller controller_;
   ClipboardShare clipboard_;
-  FileShare files_;
   SoundShare sound_;
 };
 

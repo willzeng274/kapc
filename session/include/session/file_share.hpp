@@ -15,8 +15,14 @@ enum class FileState : std::uint8_t {
   offered, // Nobody said yes yet.
   moving,
   done,
-  stopped, // By one of the two, or because a disk was full or a file was gone.
+  declined,
+  cancelled, // By one of the two.
+  failed,    // A disk was full, a file was gone or the connection was lost.
 };
+
+[[nodiscard]] constexpr bool isOver(const FileState state) {
+  return state != FileState::offered && state != FileState::moving;
+}
 
 struct File {
   std::uint32_t id{};
@@ -28,7 +34,8 @@ struct File {
   std::filesystem::path path{}; // Where it is, or goes.
 };
 
-// Sends files to the other computer when it wants them, and receives them.
+// Sends files to the other computer when it wants them, and receives them. Goes on
+// over many connections, but a file that was moving when one is lost has failed.
 class FileShare {
 public:
   FileShare();
@@ -41,9 +48,10 @@ public:
   bool offer(const std::filesystem::path& path, net::Link& link);
   // Writes next to the path, and moves it there when all has arrived.
   void accept(std::uint32_t id, const std::filesystem::path& path, net::Link& link);
+  // Declines or cancels it.
   void stop(std::uint32_t id, bool sending, net::Link& link);
-  // When the connection is over.
-  void stopAll();
+  // When the connection is lost.
+  void failAll();
 
   // False if the message is about something else.
   bool on(net::ByteView message, net::Link& link);
@@ -54,6 +62,7 @@ private:
   struct Transfer;
 
   Transfer* find(std::uint32_t id, bool sending, FileState state);
+  static void end(Transfer& transfer, FileState state, net::Link& link);
   void receive(Transfer& transfer, net::ByteView data, net::Link& link);
   void sendPart(Transfer& transfer, net::Link& link);
 

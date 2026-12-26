@@ -156,7 +156,14 @@ message CopiedAll = 22 {
 # ---- messages ----
 
 message Say = 30 {
+  id: u64                  # Larger than that of the one before.
   text: string<100000>
+}
+
+# This one and all before it are stored. Until then they are sent again after a lost
+# connection.
+message Heard = 31 {
+  id: u64
 }
 
 # ---- files ----
@@ -181,10 +188,17 @@ message FileArrived = 43 {
   id: u32
 }
 
+enum Why : u8 {
+  declined = 1             # Before it started.
+  cancelled = 2
+  failed = 3               # A disk was full, or a file was gone.
+}
+
 # From either side, at any time.
 message StopFile = 44 {
   id: u32
   sending: bool            # Whether the one that says this has the file.
+  why: Why
 }
 
 # ---- sound ----

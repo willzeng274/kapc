@@ -2,6 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <random>
+
 using namespace std::chrono_literals;
 using app::Computer;
 using app::Notice;
@@ -44,10 +48,6 @@ struct Two {
   }
   [[nodiscard]] bool isUsed() const { return desk.watching == 1 && desk.controlled; }
 };
-
-void say(Machine& from, const Machine& to, const std::string& text) {
-  from.node().act(to.key(), [&](auto& session, auto& link) { session.say(text, link); });
-}
 
 } // namespace
 
@@ -94,8 +94,8 @@ TEST_CASE("paired computers connect by themselves, whichever starts first") {
   // And that is one connection, which works in both directions.
   two.world.run(1min);
   REQUIRE(two.areConnected());
-  say(two.laptop, two.desk, "hello");
-  say(two.desk, two.laptop, "hello");
+  two.laptop.node().say(two.desk.key(), "hello");
+  two.desk.node().say(two.laptop.key(), "hello");
   CHECK(two.eventually([&] {
     return two.desk.sees(two.laptop).said.size() == 2 && two.laptop.sees(two.desk).said.size() == 2;
   }));
@@ -148,15 +148,6 @@ TEST_CASE("one uses the other after it was allowed, also after a lost connection
     CHECK(two.eventually([&] { return !two.isUsed(); }));
     CHECK(two.world.runUntil([&] { return two.isUsed(); }, 3s));
   }
-  SUBCASE("what was said stays") {
-    say(two.laptop, two.desk, "hello");
-    REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).said.size() == 1; }));
-    two.laptop.node().act(two.desk.key(), [](auto&, net::Link& link) { link.close(); });
-    CHECK(two.eventually([&] { return !two.isUsed(); }));
-    CHECK(two.eventually([&] { return two.isUsed(); }));
-    CHECK(two.laptop.sees(two.desk).said.size() == 1);
-    CHECK(two.desk.sees(two.laptop).said.size() == 1);
-  }
   SUBCASE("until it does not want to any more") {
     two.laptop.node().stopUsing(two.desk.key());
     CHECK(two.eventually([&] { return !two.desk.controlled && two.desk.watching == 0; }));
@@ -171,6 +162,64 @@ TEST_CASE("one uses the other after it was allowed, also after a lost connection
     CHECK(!two.desk.controlled);
     CHECK(two.desk.watching == 0);
   }
+}
+
+TEST_CASE("what is said arrives when it can, and is not forgotten") {
+  Two two;
+  two.pair();
+  two.desk.stop();
+  two.laptop.node().say(two.desk.key(), "are you there?");
+  two.world.run(1min);
+  CHECK(!two.laptop.sees(two.desk).said.at(0).arrived);
+  two.laptop.crash();
+  two.laptop.start();
+  two.desk.start();
+  CHECK(two.eventually([&] {
+    const auto said = two.laptop.sees(two.desk).said;
+    return said.size() == 1 && said[0].arrived;
+  }));
+  CHECK(two.desk.sees(two.laptop).said.at(0).text == "are you there?");
+  CHECK(two.desk.wasTold(Notice::What::said));
+  CHECK(!two.laptop.wasTold(Notice::What::said));
+  two.desk.node().clearTalk(two.laptop.key());
+  CHECK(two.eventually([&] { return two.desk.sees(two.laptop).said.empty(); }));
+  CHECK(two.laptop.sees(two.desk).said.size() == 1);
+}
+
+TEST_CASE("a file goes to another computer, or fails when that is lost") {
+  Two two;
+  two.pair();
+  const auto folder = std::filesystem::temp_directory_path() /
+                      ("kapc-node-" + std::to_string(std::random_device{}()));
+  std::filesystem::create_directory(folder);
+  std::ofstream{folder / "report"} << std::string(10'000'000, 'x');
+  const auto atDesk = [&] { return two.desk.sees(two.laptop).files; };
+  const auto atLaptop = [&] { return two.laptop.sees(two.desk).files; };
+
+  CHECK(!two.laptop.node().offerFile(two.desk.key(), folder / "missing"));
+  CHECK(two.laptop.node().offerFile(two.desk.key(), folder / "report"));
+  REQUIRE(two.eventually([&] { return atDesk().size() == 1; }));
+  CHECK(two.desk.wasTold(Notice::What::offered));
+  two.desk.node().acceptFile(two.laptop.key(), atDesk()[0].id, folder / "received");
+  REQUIRE(two.eventually([&] { return atDesk()[0].moved > 0; }));
+  SUBCASE("it arrives") {
+    CHECK(two.eventually([&] {
+      return atDesk()[0].state == session::FileState::done &&
+             atLaptop()[0].state == session::FileState::done;
+    }));
+    CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
+  }
+  SUBCASE("it is there or not there, but never in part") {
+    two.world.cut(two.laptop.host(), true);
+    CHECK(two.eventually([&] {
+      return atDesk()[0].state == session::FileState::failed &&
+             atLaptop()[0].state == session::FileState::failed;
+    }));
+    CHECK(!std::filesystem::exists(folder / "received"));
+    CHECK(!std::filesystem::exists(folder / "received.part"));
+    CHECK(!two.laptop.node().offerFile(two.desk.key(), folder / "report"));
+  }
+  std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("a trusted computer can come in without asking, also after a restart") {

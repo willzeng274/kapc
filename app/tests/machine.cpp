@@ -67,12 +67,13 @@ session::Session::Parts Machine::parts() {
 void Machine::start() {
   crash();
   node_ = std::make_unique<app::Node>(
-      world_.plug(host_), settings,
+      world_.plug(host_), settings, talks,
       app::Node::Parts{
           .onView = [this](app::View now) { view = std::move(now); },
           .onPicture = [](const net::Key&, const video::Picture&) {},
           .onCopied = [this](clipboard::Content content) { copied = std::move(content); },
           .onSettings = [this](const app::Settings& changed) { settings = changed; },
+          .onTalk = [this](const net::Key& key, const session::Talk& talk) { talks[key] = talk; },
           .onNotice = [this](const app::Notice& notice) { notices.push_back(notice); },
           .lookUp = [this](const std::string& host, std::uint16_t,
                            const auto& done) { done(world_.lookUp(host)); },

@@ -31,6 +31,18 @@ std::string toUtf8(const fs::path& path) {
   return {text.begin(), text.end()};
 }
 
+Why toWhy(const FileState state) {
+  return state == FileState::declined    ? Why::declined
+         : state == FileState::cancelled ? Why::cancelled
+                                         : Why::failed;
+}
+
+FileState toState(const Why why) {
+  return why == Why::declined    ? FileState::declined
+         : why == Why::cancelled ? FileState::cancelled
+                                 : FileState::failed;
+}
+
 } // namespace
 
 struct FileShare::Transfer {
@@ -51,7 +63,7 @@ struct FileShare::Transfer {
 
 FileShare::FileShare() = default;
 FileShare::~FileShare() {
-  stopAll();
+  failAll();
 }
 
 std::vector<File> FileShare::files() const {
@@ -99,7 +111,7 @@ void FileShare::accept(const std::uint32_t id, const fs::path& path, net::Link& 
   transfer->file.path = path;
   transfer->target.open(partOf(path), std::ios::binary | std::ios::trunc);
   if (!transfer->target) {
-    return stop(id, false, link);
+    return end(*transfer, FileState::failed, link);
   }
   transfer->file.state = FileState::moving;
   send(AcceptFile{.id = id}, net::Stream::control, link);
@@ -108,20 +120,24 @@ void FileShare::accept(const std::uint32_t id, const fs::path& path, net::Link& 
   }
 }
 
+void FileShare::end(Transfer& transfer, const FileState state, net::Link& link) {
+  transfer.end(state);
+  send(StopFile{.id = transfer.file.id, .sending = transfer.file.sending, .why = toWhy(state)},
+       net::Stream::control, link);
+}
+
 void FileShare::stop(const std::uint32_t id, const bool sending, net::Link& link) {
-  for (const auto state : {FileState::offered, FileState::moving}) {
-    if (auto* const transfer = find(id, sending, state)) {
-      transfer->end(FileState::stopped);
-      send(StopFile{.id = id, .sending = sending}, net::Stream::control, link);
-      return;
-    }
+  if (auto* const offered = find(id, sending, FileState::offered)) {
+    end(*offered, sending ? FileState::cancelled : FileState::declined, link);
+  } else if (auto* const moving = find(id, sending, FileState::moving)) {
+    end(*moving, FileState::cancelled, link);
   }
 }
 
-void FileShare::stopAll() {
+void FileShare::failAll() {
   for (const auto& transfer : transfers_) {
-    if (transfer->file.state != FileState::done) {
-      transfer->end(FileState::stopped);
+    if (!isOver(transfer->file.state)) {
+      transfer->end(FileState::failed);
     }
   }
 }
@@ -129,14 +145,14 @@ void FileShare::stopAll() {
 void FileShare::receive(Transfer& transfer, const net::ByteView data, net::Link& link) {
   auto& file = transfer.file;
   if (data.size() > file.size - file.moved) {
-    return stop(file.id, false, link);
+    return end(transfer, FileState::failed, link);
   }
   transfer.target.write(reinterpret_cast<const char*>(data.data()),
                         static_cast<std::streamsize>(data.size()));
   file.moved += data.size();
   if (file.moved < file.size) {
     if (!transfer.target) {
-      stop(file.id, false, link); // The disk is full, or gone.
+      end(transfer, FileState::failed, link); // The disk is full, or gone.
     }
     return;
   }
@@ -146,7 +162,7 @@ void FileShare::receive(Transfer& transfer, const net::ByteView data, net::Link&
     fs::rename(partOf(file.path), file.path, error);
   }
   if (!transfer.target || error) {
-    return stop(file.id, false, link);
+    return end(transfer, FileState::failed, link);
   }
   transfer.end(FileState::done);
   send(FileArrived{.id = file.id}, net::Stream::control, link);
@@ -182,7 +198,7 @@ bool FileShare::on(const net::ByteView message, net::Link& link) {
   if (const auto stopped = kapb::decode<StopFile>(message)) {
     for (const auto state : {FileState::offered, FileState::moving}) {
       if (auto* const transfer = find(stopped->id, !stopped->sending, state)) {
-        transfer->end(FileState::stopped);
+        transfer->end(toState(stopped->why));
       }
     }
     return true;
@@ -197,7 +213,7 @@ void FileShare::sendPart(Transfer& transfer, net::Link& link) {
   transfer.source.read(reinterpret_cast<char*>(data.data()),
                        static_cast<std::streamsize>(data.size()));
   if (!transfer.source) {
-    return stop(file.id, true, link); // It is gone, or shorter than it was.
+    return end(transfer, FileState::failed, link); // It is gone, or shorter than it was.
   }
   send(FilePart{.id = file.id, .data = data}, net::Stream::bulk, link);
   file.moved += data.size();

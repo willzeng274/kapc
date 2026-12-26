@@ -1,4 +1,5 @@
-# What kapc remembers, in one file.
+# What kapc remembers. The settings are in one file, and what was said to each
+# computer is in one of its own.
 schema stored = 5
 
 message Settings = 1 {
@@ -15,4 +16,16 @@ message Known = 2 {
   name: string<255>
   without_asking: bool     # It may use this computer at any time.
   addresses: string<4096>  # One on each line, the newest first.
+}
+
+message Talk = 3 {
+  last_ours: u64           # The newest there ever was.
+  last_theirs: u64
+}
+
+message Said = 4 {
+  id: u64
+  by_us: bool
+  arrived: bool
+  text: string<100000>
 }

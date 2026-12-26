@@ -3,6 +3,7 @@ kapb_schema_library(session_schema session.kapb)
 
 add_library(
   session STATIC
+  chat.cpp
   clipboard_share.cpp
   control_host.cpp
   controller.cpp

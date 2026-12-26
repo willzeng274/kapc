@@ -39,7 +39,8 @@ struct NodeThread::Inbox {
   }
 };
 
-NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Parts parts)
+NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks talks,
+                       Node::Parts parts)
     : inbox_{std::make_shared<Inbox>()} {
   parts.lookUp = [inbox = inbox_](const std::string& host, const std::uint16_t to,
                                   Node::Parts::Done done) {
@@ -47,7 +48,8 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Parts 
       inbox->add([done, addresses = net::lookUp(host, to)](Node&) { done(addresses); });
     }}.detach();
   };
-  node_ = std::make_unique<Node>(open(port), std::move(settings), std::move(parts));
+  node_ =
+      std::make_unique<Node>(open(port), std::move(settings), std::move(talks), std::move(parts));
   inbox_->node = node_.get();
   thread_ = std::thread{[this] {
     while (!stopping_) {

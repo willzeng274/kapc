@@ -8,7 +8,7 @@
 namespace session {
 
 Session::Session(const Parts& parts)
-    : said_{parts.said}, host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
+    : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices} {}
 
 void Session::askToUse(net::Link& link) {
@@ -50,11 +50,6 @@ void Session::tellScreens(net::Link& link) {
   host_.tellScreens(screens_, link);
 }
 
-void Session::say(const std::string& text, net::Link& link) {
-  send(Say{.text = text}, net::Stream::control, link);
-  said_.push_back({.byUs = true, .text = text});
-}
-
 bool Session::onGeneral(const net::ByteView message) {
   if (kapb::decode<AskToUse>(message)) {
     theirs_ = Access::asked;
@@ -67,10 +62,6 @@ bool Session::onGeneral(const net::ByteView message) {
   }
   if (const auto may = kapb::decode<MayUse>(message)) {
     ours_ = may->allowed ? Access::allowed : Access::refused;
-    return true;
-  }
-  if (const auto say = kapb::decode<Say>(message)) {
-    said_.push_back({.byUs = false, .text = std::string{say->text}});
     return true;
   }
   return false;
@@ -89,20 +80,16 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
   if (onGeneral(message) || controller_.on(message) || viewer_.on(stream, message)) {
     return;
   }
-  if (clipboard_.on(message)) {
-    if (!isSharing()) {
-      clipboard_ = {};
-    }
-    return;
+  if (clipboard_.on(message) && !isSharing()) {
+    clipboard_ = {};
   }
-  files_.on(message, link);
 }
 
 net::Time Session::update(net::Link& link, const net::Time now) {
   viewer_.update(link);
   controller_.update(link);
   sound_.update(link);
-  return std::min({host_.update(link, now), control_.update(link, now), files_.update(link, now)});
+  return std::min(host_.update(link, now), control_.update(link, now));
 }
 
 } // namespace session

@@ -33,6 +33,7 @@ public:
   [[nodiscard]] bool wasTold(app::Notice::What what) const;
 
   app::Settings settings;
+  app::Node::Talks talks;
   app::View view;
   std::vector<app::Notice> notices;
   std::optional<clipboard::Content> copied;

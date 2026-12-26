@@ -54,11 +54,14 @@ struct Node::Call {
   int lookingUp{};
 };
 
-Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Parts parts)
+Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts)
     : parts_{std::move(parts)}, settings_{std::move(settings)},
       own_{net::keyPairFrom(settings_.secret).open},
       endpoint_{std::move(wire), net::keyPairFrom(settings_.secret)} {
   endpoint_.beFoundAs(settings_.name);
+  for (auto& [key, talk] : talks) {
+    chats_.emplace(key, session::Chat{std::move(talk)});
+  }
 }
 Node::~Node() = default;
 
@@ -97,11 +100,13 @@ void Node::cancel(const net::Key& key) {
   changed_ = true;
 }
 
-void Node::forget(const net::Key& key) {
+void Node::forget(const net::Key key) {
   uses_.erase(key);
   callAgainAt_.erase(key);
   allowedUntil_.erase(key);
-  said_.erase(key);
+  chats_.erase(key);
+  files_.erase(key);
+  parts_.onTalk(key, {});
   std::erase_if(settings_.known, [&](const Known& known) { return known.key == key; });
   parts_.onSettings(settings_);
   std::erase_if(peers_, [&](const auto& entry) {
@@ -178,6 +183,40 @@ void Node::control(const net::Key& key, const Control& use) {
   }
 }
 
+void Node::say(const net::Key& key, std::string text) {
+  auto& chat = chats_[key];
+  chat.say(std::move(text), linkTo(key));
+  parts_.onTalk(key, chat.talk());
+  changed_ = true;
+}
+
+void Node::clearTalk(const net::Key& key) {
+  chats_[key].clear();
+  parts_.onTalk(key, chats_[key].talk());
+  changed_ = true;
+}
+
+bool Node::offerFile(const net::Key& key, const std::filesystem::path& path) {
+  auto* const link = linkTo(key);
+  changed_ = true;
+  return link != nullptr && files_[key].offer(path, *link);
+}
+
+void Node::acceptFile(const net::Key& key, const std::uint32_t id,
+                      const std::filesystem::path& path) {
+  if (auto* const link = linkTo(key)) {
+    files_[key].accept(id, path, *link);
+    changed_ = true;
+  }
+}
+
+void Node::stopFile(const net::Key& key, const std::uint32_t id, const bool sending) {
+  if (auto* const link = linkTo(key)) {
+    files_[key].stop(id, sending, *link);
+    changed_ = true;
+  }
+}
+
 void Node::setScreens(std::vector<video::Screen> screens) {
   screens_ = screens;
   for (const auto& [id, peer] : peers_) {
@@ -204,7 +243,7 @@ void Node::run() {
       return false;
     }
     if (call->pairs) {
-      parts_.onNotice({Notice::What::noAnswer, call->name});
+      parts_.onNotice({Notice::What::noAnswer, call->key.value_or(net::Key{}), call->name});
     }
     changed_ = true;
     return true;
@@ -212,7 +251,8 @@ void Node::run() {
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
     if (link != nullptr && peer->session) {
-      until = std::min(until, peer->session->update(*link, now));
+      until = std::min(
+          {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }
   }
   until = std::min(until, publish(now));
@@ -241,6 +281,11 @@ Node::Peer* Node::find(const net::Key& key) {
   return found;
 }
 
+net::Link* Node::linkTo(const net::Key& key) {
+  const auto* const peer = find(key);
+  return peer != nullptr && peer->session ? endpoint_.link(peer->id) : nullptr;
+}
+
 void Node::drop(const net::LinkId id) {
   endpoint_.close(id);
   peers_.erase(id);
@@ -267,6 +312,29 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
         peer->second->meeting.on(message->message, *link);
         progress(*peer->second);
       }
+      return;
+    }
+    const auto& key = peer->second->key;
+    const auto name = peer->second->meeting.name();
+    auto& chat = chats_[key];
+    const auto last = chat.talk().lastTheirs;
+    if (const auto* const message = std::get_if<net::MessageReceived>(&received->event);
+        message != nullptr && chat.on(message->message, *link)) {
+      parts_.onTalk(key, chat.talk());
+      if (chat.talk().lastTheirs != last) {
+        parts_.onNotice({Notice::What::said, key, name});
+      }
+      changed_ = true;
+      return;
+    }
+    auto& files = files_[key];
+    const auto offers = files.files().size();
+    if (const auto* const message = std::get_if<net::MessageReceived>(&received->event);
+        message != nullptr && files.on(message->message, *link)) {
+      if (files.files().size() != offers) {
+        parts_.onNotice({Notice::What::offered, key, name});
+      }
+      changed_ = true;
       return;
     }
     auto& session = *peer->second->session;
@@ -333,7 +401,7 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     remember(*closed);
     callAgainAt_[closed->key] = now;
     if (closed->meeting.stage() != Meet::done && closed->meeting.stage() != Meet::forgotten) {
-      parts_.onNotice({Notice::What::notPaired, closed->meeting.name()});
+      parts_.onNotice({Notice::What::notPaired, closed->key, closed->meeting.name()});
     } else if (auto* const other = find(closed->key);
                other != nullptr && !other->session && other->meeting.stage() == Meet::done) {
       startSession(*other);
@@ -347,7 +415,7 @@ void Node::remember(const Peer& peer) {
   if (!peer.session) {
     return;
   }
-  said_[peer.key] = peer.session->said();
+  files_[peer.key].failAll();
   if (peer.session->theirs() == session::Access::allowed) {
     allowedUntil_[peer.key] = endpoint_.now() + kAllowedFor;
   }
@@ -404,12 +472,12 @@ void Node::progress(Peer& peer) {
   changed_ = true;
   switch (peer.meeting.stage()) {
   case Meet::failed:
-    parts_.onNotice({Notice::What::notPaired, peer.meeting.name()});
+    parts_.onNotice({Notice::What::notPaired, peer.key, peer.meeting.name()});
     return drop(peer.id);
   case Meet::forgotten:
     // The one that does not know the other leaves the end to it, so that it hears it.
     if (const auto* const known = settings_.find(peer.key)) {
-      parts_.onNotice({Notice::What::forgotten, known->name});
+      parts_.onNotice({Notice::What::forgotten, peer.key, known->name});
       forget(peer.key);
     }
     return;
@@ -463,13 +531,13 @@ void Node::startSession(Peer& peer) {
   parts_.onSettings(settings_);
 
   auto parts = parts_.session();
-  parts.said = std::exchange(said_[peer.key], {});
   parts.wake = [this] { endpoint_.wake(); };
   parts.onPicture = [this, key = peer.key](video::Picture picture) {
     parts_.onPicture(key, std::move(picture));
   };
   peer.session = std::make_unique<session::Session>(parts);
   if (auto* const link = endpoint_.link(peer.id)) {
+    chats_[peer.key].start(*link);
     peer.session->setScreens(screens_, *link);
     applyUse(peer);
   }
@@ -594,13 +662,19 @@ std::vector<Computer> Node::describe() {
       peer->pointer = std::make_shared<const desktop::Pointer>(*pointer);
     }
     computer.pointer = peer->pointer;
-    computer.said = session.said();
-    computer.files = session.files().files();
     computer.delay = session.viewer().delay();
     if (const auto* const link = endpoint_.link(id)) {
       const auto statistics = link->statistics();
       computer.roundTrip = statistics.roundTrip;
       computer.megabits = statistics.bytesPerSecond * 8 / 1e6;
+    }
+  }
+  for (auto& computer : result) {
+    if (const auto chat = chats_.find(computer.key); chat != chats_.end()) {
+      computer.said = chat->second.talk().said;
+    }
+    if (const auto files = files_.find(computer.key); files != files_.end()) {
+      computer.files = files->second.files();
     }
   }
   return result;

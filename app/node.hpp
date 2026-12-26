@@ -3,10 +3,13 @@
 #include "settings.hpp"
 
 #include <net/endpoint.hpp>
+#include <session/chat.hpp>
+#include <session/file_share.hpp>
 #include <session/meeting.hpp>
 #include <session/session.hpp>
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -37,6 +40,8 @@ struct Computer {
   bool nearby{};
   Stage stage{};
   std::string code{};
+  std::vector<session::Said> said{};
+  std::vector<session::File> files{};
 
   // While connected.
   session::Access ours{};   // Whether we may use it.
@@ -47,8 +52,6 @@ struct Computer {
   std::uint32_t watched{};
   std::optional<bool> mayControl{};
   std::shared_ptr<const desktop::Pointer> pointer{};
-  std::vector<session::Said> said{};
-  std::vector<session::File> files{};
   std::chrono::microseconds roundTrip{};
   std::chrono::microseconds delay{}; // Of the picture.
   double megabits{};                 // That the network carries, per second.
@@ -60,9 +63,12 @@ struct Notice {
     noAnswer,
     notPaired, // Another code, or the other person did not want to.
     forgotten, // By the other computer, so this one did the same.
+    said,      // The other computer wrote something.
+    offered,   // It wants to send a file.
   };
   What what{};
-  std::string computer;
+  net::Key key{}; // Empty if no computer answered.
+  std::string computer{};
 };
 
 // How we want to use another computer. Goes on after the connection was lost.
@@ -90,7 +96,9 @@ public:
     // Called on other threads.
     std::function<void(const net::Key&, video::Picture)> onPicture;
     std::function<void(clipboard::Content)> onCopied;
-    std::function<void(const Settings&)> onSettings; // Save them.
+    // Store these before it returns.
+    std::function<void(const Settings&)> onSettings;
+    std::function<void(const net::Key&, const session::Talk&)> onTalk;
     std::function<void(const Notice&)> onNotice;
     // This can take long. Calls done later, on the thread of the node.
     using Done = std::function<void(const std::vector<net::Address>&)>;
@@ -99,7 +107,8 @@ public:
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
   };
-  Node(std::unique_ptr<net::Wire> wire, Settings settings, Parts parts);
+  using Talks = std::map<net::Key, session::Talk>;
+  Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts);
   ~Node();
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
@@ -123,7 +132,7 @@ public:
   void approve(const net::Key& key);
   void cancel(const net::Key& key);
   // The other computer does the same, as soon as it can be reached.
-  void forget(const net::Key& key);
+  void forget(net::Key key);
   // Tries at once to reach a computer that is away.
   void refresh(const net::Key& key);
 
@@ -137,6 +146,16 @@ public:
   // The same for mouse and keyboard, which nobody sees in the view.
   using Control = std::function<void(session::Controller&, net::Link&)>;
   void control(const net::Key& key, const Control& use);
+
+  // Arrives when the other computer can be reached.
+  void say(const net::Key& key, std::string text);
+  void clearTalk(const net::Key& key);
+
+  // False if there is no such file, or no connection.
+  bool offerFile(const net::Key& key, const std::filesystem::path& path);
+  void acceptFile(const net::Key& key, std::uint32_t id, const std::filesystem::path& path);
+  // Declines or cancels it.
+  void stopFile(const net::Key& key, std::uint32_t id, bool sending);
 
   void setScreens(std::vector<video::Screen> screens);
   // To every computer that we use, or that uses us.
@@ -167,6 +186,8 @@ private:
   net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);
+  // Of a connection that was agreed on.
+  net::Link* linkTo(const net::Key& key);
   [[nodiscard]] std::vector<Computer> describe();
   // Returns when to call it again.
   net::Time publish(net::Time now);
@@ -180,7 +201,8 @@ private:
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
   std::map<net::Key, Nearby> found_;
-  std::map<net::Key, std::vector<session::Said>> said_; // While there is no session.
+  std::map<net::Key, session::Chat> chats_;
+  std::map<net::Key, session::FileShare> files_;
   std::map<net::Key, net::Time> allowedUntil_;
   std::map<net::Key, net::Time> callAgainAt_;
   bool changed_{true};

@@ -121,10 +121,8 @@ TEST_CASE("nothing can be seen or used without being allowed to") {
   test.b.viewer().watch(7, 0, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   test.b.sound().listen(true, test.both.b.link());
-  test.b.say("hello", test.both.b.link());
-  REQUIRE(test.both.runUntil([&] { return !test.a.said().empty(); }));
-  CHECK(test.a.said().front().text == "hello");
-  CHECK(!test.a.said().front().byUs);
+  test.both.runFor(std::chrono::milliseconds{50});
+  CHECK(test.a.theirs() == Access::asked);
   CHECK(test.taking == 0);
   CHECK(!test.a.isControlled());
   CHECK(test.b.viewer().screens().empty());
@@ -140,10 +138,6 @@ TEST_CASE("nothing can be copied to or said on a computer without being allowed 
             .source = session::Source::microphone, .number = 1, .sound = {}, .before = {}},
         sound));
     test.both.b.link().sendDatagram(sound);
-    const auto before = test.a.said().size();
-    test.b.say("that was all", test.both.b.link());
-    REQUIRE(test.both.runUntil([&] { return test.a.said().size() > before; }));
-    // A datagram can be later than a message.
     test.both.runFor(std::chrono::milliseconds{50});
     return test.a.copied().has_value() || test.voices > 0;
   };
