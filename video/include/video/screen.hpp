@@ -19,6 +19,7 @@ struct Screen {
   int left{};
   int top{};
   Size place;
+  bool operator==(const Screen&) const = default;
 };
 
 // The main one is first.

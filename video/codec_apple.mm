@@ -242,6 +242,8 @@ struct Decoder::State {
     NSDictionary* attributes = @{
       (__bridge NSString*)kCVPixelBufferIOSurfacePropertiesKey : @{},
       (__bridge NSString*)kCVPixelBufferMetalCompatibilityKey : @YES,
+      (__bridge NSString*)
+      kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
     };
     const VTDecompressionOutputCallbackRecord callback{&onPicture, this};
     if (VTDecompressionSessionCreate(nullptr, format.get(), nullptr,

@@ -2,6 +2,7 @@
 
 #include "send.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -106,8 +107,10 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
   if (kapb::decode<Done>(message)) {
     if (watched_ && !watched_->notDone.empty()) {
       if (const auto taken = watched_->notDone.front()) {
-        watched_->delay = std::chrono::duration_cast<std::chrono::microseconds>(
-            now - *taken - link.statistics().roundTrip / 2);
+        // The way back takes about half of the round trip, but sometimes less.
+        watched_->delay = std::max(std::chrono::duration_cast<std::chrono::microseconds>(
+                                       now - *taken - link.statistics().roundTrip / 2),
+                                   std::chrono::microseconds{0});
       }
       watched_->notDone.pop_front();
     }

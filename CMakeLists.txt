@@ -12,7 +12,7 @@ if(CMAKE_HOST_APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "The oldest macOS this runs on")
 endif()
 
-project(kapc LANGUAGES C CXX)
+project(kapc VERSION 0.1.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX)
 endif()
