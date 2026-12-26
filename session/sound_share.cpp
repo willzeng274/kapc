@@ -77,8 +77,9 @@ void SoundShare::listen(const bool on, net::Link& link) {
   send(WantSound{.on = on}, net::Stream::control, link);
 }
 
-void SoundShare::stopSystem() {
+void SoundShare::stopForThem() {
   system_.reset();
+  fromMicrophone_.reset();
 }
 
 void SoundShare::speak(const bool on) {
@@ -96,9 +97,9 @@ bool SoundShare::on(const net::ByteView message) {
   return true;
 }
 
-void SoundShare::onDatagram(const net::ByteView data) {
+void SoundShare::onDatagram(const net::ByteView data, const bool mayUseUs) {
   const auto message = kapb::decode<Sound>(data);
-  if (!message || (message->source == Source::system && !listens_)) {
+  if (!message || !(message->source == Source::system ? listens_ : mayUseUs)) {
     return;
   }
   auto& incoming = message->source == Source::system ? fromSystem_ : fromMicrophone_;

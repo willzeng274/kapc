@@ -48,7 +48,7 @@ struct Sounding {
   }
   static void connect(Connected::Side& side, SoundShare& share) {
     side.onMessage = [&](const net::MessageReceived& received) { share.on(received.message); };
-    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data); };
+    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data, true); };
     side.update = [&](net::Time) {
       share.update(side.link());
       return net::Time::max();

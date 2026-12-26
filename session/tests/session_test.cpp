@@ -1,6 +1,7 @@
 #include "connected.hpp"
 
 #include <native.hpp>
+#include <session.hpp>
 #include <session/session.hpp>
 
 #include <atomic>
@@ -24,6 +25,7 @@ struct Pair {
   std::atomic<int> pictures{};
   int taking{};
   bool pointer{};
+  int voices{};
   Session a{parts()};
   Session b{parts()};
 
@@ -44,7 +46,12 @@ struct Pair {
             .devices = {.system = [](const auto&) { return std::make_shared<int>(); },
                         .microphone = [](const auto&) { return std::make_shared<int>(); },
                         .speaker = [](const auto&) { return std::make_shared<int>(); },
-                        .voice = [](const auto&) { return std::make_shared<int>(); }}};
+                        .voice =
+                            [this](const auto&) {
+                              ++voices;
+                              return std::shared_ptr<void>{
+                                  &voices, [](void* count) { --*static_cast<int*>(count); }};
+                            }}};
   }
 
   Pair() {
@@ -102,8 +109,41 @@ TEST_CASE("nothing can be seen or used without being allowed to") {
   CHECK(test.b.viewer().screens().empty());
 }
 
+TEST_CASE("nothing can be copied to or said on a computer without being allowed to") {
+  Pair test;
+  const auto comeThrough = [&] {
+    session::ClipboardShare::send({{{"text/plain", {std::byte{'h'}}}}}, test.both.b.link());
+    net::Bytes sound;
+    REQUIRE(kapb::encode(
+        session::Sound{
+            .source = session::Source::microphone, .number = 1, .sound = {}, .before = {}},
+        sound));
+    test.both.b.link().sendDatagram(sound);
+    const auto before = test.a.said().size();
+    test.b.say("that was all", test.both.b.link());
+    REQUIRE(test.both.runUntil([&] { return test.a.said().size() > before; }));
+    // A datagram can be later than a message.
+    test.both.runFor(std::chrono::milliseconds{50});
+    return test.a.copied().has_value() || test.voices > 0;
+  };
+  CHECK(!comeThrough());
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  CHECK(!comeThrough());
+  test.a.answer(true, test.both.a.link());
+  CHECK(comeThrough());
+  CHECK(test.voices == 1);
+  test.a.answer(false, test.both.a.link());
+  CHECK(test.voices == 0);
+  CHECK(!comeThrough());
+}
+
 TEST_CASE("what is copied on one computer is there on the other") {
   Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return test.b.ours() == Access::allowed; }));
   const clipboard::Content content{{{"text/plain", {std::byte{'h'}, std::byte{'i'}}}}};
   session::ClipboardShare::send(content, test.both.a.link());
   std::optional<clipboard::Content> copied;

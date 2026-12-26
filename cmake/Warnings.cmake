@@ -5,3 +5,7 @@ if(MSVC)
 else()
   target_compile_options(warnings INTERFACE -Wall -Wextra -Wconversion -Wshadow -Werror)
 endif()
+# When GCC optimizes, it finds these in its own std::vector where nothing is wrong.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(warnings INTERFACE -Wno-free-nonheap-object -Wno-maybe-uninitialized)
+endif()

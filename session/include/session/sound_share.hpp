@@ -27,14 +27,14 @@ public:
 
   // What the other computer plays.
   void listen(bool on, net::Link& link);
-  // Stops sending what this one plays.
-  void stopSystem();
+  // Stops everything that only a computer may do that uses this one.
+  void stopForThem();
   // Sends the microphone of this one.
   void speak(bool on);
 
   // False if the message is about something else.
   bool on(net::ByteView message);
-  void onDatagram(net::ByteView data);
+  void onDatagram(net::ByteView data, bool mayUseUs);
   void update(net::Link& link);
 
 private:

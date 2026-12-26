@@ -26,7 +26,7 @@ void Session::answer(const bool allowed, net::Link& link) {
   host_.stop();
   host_.showPointer(true);
   control_.stop();
-  sound_.stopSystem();
+  sound_.stopForThem();
 }
 
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
@@ -64,7 +64,7 @@ bool Session::onGeneral(const net::ByteView message) {
 
 void Session::on(const net::Event& event, net::Link& link, const net::Time now) {
   if (const auto* const datagram = std::get_if<net::DatagramReceived>(&event)) {
-    return sound_.onDatagram(datagram->data);
+    return sound_.onDatagram(datagram->data, theirs_ == Access::allowed);
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
   // What they do to this computer only counts when they may.
@@ -72,8 +72,13 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
       (host_.on(message, link, now) || control_.on(message, link) || sound_.on(message))) {
     return host_.showPointer(!control_.isControlled());
   }
-  if (onGeneral(message) || controller_.on(message) || viewer_.on(stream, message) ||
-      clipboard_.on(message)) {
+  if (onGeneral(message) || controller_.on(message) || viewer_.on(stream, message)) {
+    return;
+  }
+  if (clipboard_.on(message)) {
+    if (!isSharing()) {
+      clipboard_ = {};
+    }
     return;
   }
   files_.on(message, link);

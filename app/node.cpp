@@ -242,8 +242,7 @@ void Node::sendCopied(clipboard::Content content) {
   post([this, content = std::move(content)] {
     for (const auto& [id, peer] : peers_) {
       auto* const link = endpoint_.link(id);
-      if (link != nullptr && peer->session && settings_.clipboard &&
-          (peer->applied || peer->session->theirs() == session::Access::allowed)) {
+      if (link != nullptr && peer->session && settings_.clipboard && peer->session->isSharing()) {
         session::ClipboardShare::send(content, *link);
       }
     }
