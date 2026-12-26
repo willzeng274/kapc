@@ -24,10 +24,12 @@ Settings example() {
                     .name = "Büro",
                     .clipboard = false,
                     .sound = true,
-                    .virtualScreen = false,
+                    .virtualScreen = true,
+                    .background = false,
                     .stream = {app::Quality::balanced, 30, 5},
                     .prefer = session::Prefer::sharp,
                     .known = {}};
+  settings.shortcuts[2] = {.key = 0x70004, .modifiers = 3};
   settings.known.push_back({.key = net::makeKeyPair().open,
                             .name = "Laptop",
                             .withoutAsking = true,

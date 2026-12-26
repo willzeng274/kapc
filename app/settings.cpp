@@ -85,11 +85,17 @@ Loaded load(const fs::path& file) {
   settings.clipboard = general->clipboard;
   settings.sound = general->sound;
   settings.virtualScreen = general->virtual_screen;
+  settings.background = general->background;
   settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
                      .perSecond = general->per_second,
                      .leastPerSecond = general->least_per_second};
   settings.prefer = static_cast<session::Prefer>(general->prefer);
   for (const auto& record : *records) {
+    if (const auto shortcut = kapb::decode<stored::Shortcut>(record);
+        shortcut && shortcut->action < kActions) {
+      settings.shortcuts[shortcut->action] = {.key = shortcut->key,
+                                              .modifiers = shortcut->modifiers};
+    }
     if (const auto known = kapb::decode<stored::Known>(record)) {
       settings.known.push_back({.key = copy<net::Key>(known->key),
                                 .name = std::string{known->name},
@@ -112,11 +118,19 @@ bool save(const Settings& settings, const fs::path& file) {
                              .clipboard = settings.clipboard,
                              .sound = settings.sound,
                              .virtual_screen = settings.virtualScreen,
+                             .background = settings.background,
                              .quality = static_cast<std::uint8_t>(settings.stream.quality),
                              .per_second = static_cast<std::uint8_t>(settings.stream.perSecond),
                              .least_per_second =
                                  static_cast<std::uint8_t>(settings.stream.leastPerSecond),
                              .prefer = static_cast<std::uint8_t>(settings.prefer)});
+  for (std::size_t action = 0; action < kActions; ++action) {
+    if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
+      addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),
+                                          .key = shortcut.key,
+                                          .modifiers = shortcut.modifiers});
+    }
+  }
   for (const auto& known : settings.known) {
     std::string addresses;
     for (const auto& address : known.addresses) {

@@ -8,6 +8,7 @@ message Settings = 1 {
   clipboard: bool
   sound: bool
   virtual_screen: bool     # When there is no monitor.
+  background: bool         # Goes on while the window is closed.
   quality: u8              # From 1 to 4.
   per_second: u8
   least_per_second: u8
@@ -23,6 +24,13 @@ message Known = 2 {
   quality: u8              # These are 0 for what is in Settings.
   per_second: u8
   least_per_second: u8
+}
+
+# Only for one that is not as it was at first.
+message Shortcut = 5 {
+  action: u8
+  key: u32                 # The page and usage of a USB keyboard.
+  modifiers: u8            # The sum of 1 for Shift, 2 for Control, 4 for Option and 8 for Command.
 }
 
 message Talk = 3 {

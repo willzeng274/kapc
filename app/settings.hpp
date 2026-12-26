@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shortcuts.hpp"
+
 #include <net/crypto.hpp>
 #include <session/screen_viewer.hpp>
 
@@ -45,9 +47,11 @@ struct Settings {
   std::string name{}; // Of this computer, for others.
   bool clipboard{true};
   bool sound{true};
-  bool virtualScreen{true};
+  bool virtualScreen{};
+  bool background{true}; // Others can reach this computer while the window is closed.
   Stream stream{};
   session::Prefer prefer{session::Prefer::either};
+  Shortcuts shortcuts{defaultShortcuts()};
   std::vector<Known> known{};
   bool operator==(const Settings&) const = default;
 
