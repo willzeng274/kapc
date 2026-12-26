@@ -19,7 +19,7 @@ add_library(
 target_include_directories(net PUBLIC include)
 target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema monocypher warnings)
 if(WIN32)
-  target_link_libraries(net PRIVATE bcrypt ws2_32)
+  target_link_libraries(net PRIVATE bcrypt iphlpapi ws2_32)
 endif()
 
 if(BUILD_TESTING)

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <vector>
 
 namespace net {
 namespace {
@@ -26,6 +27,11 @@ Address fromRaw(const sockaddr_in6& raw) {
   std::memcpy(address.ip.data(), &raw.sin6_addr, address.ip.size());
   return address;
 }
+
+// Only on the same network (scope 2), and not a registered group (flag 1), see
+// RFC 4291, 2.7. The rest spells kapc.
+constexpr std::array<std::uint8_t, 16> kGroup{0xFF, 0x12, 0, 0, 0,   0,   0,   0,
+                                              0,    0,    0, 0, 'k', 'a', 'p', 'c'};
 
 template <typename Value>
 bool set(const Descriptor descriptor, const int level, const int option, const Value value) {
@@ -57,6 +63,15 @@ sockaddr_in6 ownAddress(const Descriptor descriptor) {
   socklen_t size = sizeof(raw);
   getsockname(descriptor, reinterpret_cast<sockaddr*>(&raw), &size);
   return raw;
+}
+
+// Receives what is sent to the group on this network. Networks come and go, so
+// this is repeated, and being in it already is fine.
+bool joinGroup(const Descriptor descriptor, const unsigned network) {
+  ipv6_mreq group{};
+  std::memcpy(&group.ipv6mr_multiaddr, kGroup.data(), kGroup.size());
+  group.ipv6mr_interface = network;
+  return set(descriptor, IPPROTO_IPV6, IPV6_JOIN_GROUP, group) || lastError() == kAlreadyUsed;
 }
 
 } // namespace
@@ -95,6 +110,9 @@ std::optional<Socket> Socket::open(const std::uint16_t port) {
   // It works without these too, only with more losses.
   static_cast<void>(set(state->network, SOL_SOCKET, SO_RCVBUF, kKernelBuffer));
   static_cast<void>(set(state->network, SOL_SOCKET, SO_SNDBUF, kKernelBuffer));
+  for (const auto network : networks()) {
+    static_cast<void>(joinGroup(state->network, network));
+  }
   return Socket{std::move(state)};
 }
 
@@ -107,6 +125,21 @@ void Socket::send(const Address& to, const ByteView packet) {
   static_cast<void>(::sendto(state_->network, reinterpret_cast<const char*>(packet.data()),
                              static_cast<BufferSize>(packet.size()), 0,
                              reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)));
+}
+
+bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
+  Address group{.port = port};
+  std::memcpy(group.ip.data(), kGroup.data(), kGroup.size());
+  bool possible = false;
+  for (const auto network : networks()) {
+    group.scope = network;
+    if (joinGroup(state_->network, network) &&
+        set(state_->network, IPPROTO_IPV6, IPV6_MULTICAST_IF, network)) {
+      send(group, packet);
+      possible = true;
+    }
+  }
+  return possible;
 }
 
 std::optional<Socket::Received> Socket::receive() {
@@ -122,7 +155,7 @@ std::optional<Socket::Received> Socket::receive() {
 #ifdef _WIN32
       // Windows reports here that an earlier packet could not be delivered, or
       // that this one is too large. Neither says anything about the next.
-      const auto error = WSAGetLastError();
+      const auto error = lastError();
       if (error == WSAECONNRESET || error == WSAEMSGSIZE) {
         continue;
       }

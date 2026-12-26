@@ -17,3 +17,13 @@ message Confirm = 3 {
   answerer: u32
   handshake: bytes<256>
 }
+
+# Sent to every computer on the local network. Those that want to be found
+# answer.
+message Look = 4 {
+}
+
+message Here = 5 {
+  key: u8[32]              # Not proof of anything yet. The handshake is.
+  name: string<64>
+}

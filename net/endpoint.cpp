@@ -3,6 +3,7 @@
 #include <call.hpp>
 
 #include <algorithm>
+#include <cstring>
 #include <string_view>
 
 namespace net {
@@ -105,6 +106,10 @@ void Endpoint::moveTo(const LinkId id, const Address& address) {
   }
 }
 
+bool Endpoint::look(const std::uint16_t port) {
+  return socket_.sendToAll(port, handshakePacket(call::Look{}));
+}
+
 std::optional<EndpointEvent> Endpoint::run(const Time until) {
   for (;;) {
     auto now = Clock::now();
@@ -194,6 +199,8 @@ void Endpoint::receive(const Socket::Received& received, const Time now) {
     onCall(content, received.from, now);
     onAnswer(content, received.from, now);
     onConfirm(content, received.from, now);
+    onLook(content, received.from);
+    onHere(content, received.from);
   }
 }
 
@@ -266,6 +273,27 @@ void Endpoint::onConfirm(const ByteView packet, const Address& from, const Time 
   const auto theirs = found->second.theirs;
   answering_.erase(found);
   open(message->answerer, theirs, handshake, from, false, {}, now);
+}
+
+void Endpoint::onLook(const ByteView packet, const Address& from) {
+  if (name_.empty() || !kapb::decode<call::Look>(packet)) {
+    return;
+  }
+  call::Here here{.name = name_};
+  std::memcpy(here.key.data(), own_.open.data(), here.key.size());
+  socket_.send(from, handshakePacket(here));
+}
+
+void Endpoint::onHere(const ByteView packet, const Address& from) {
+  const auto here = kapb::decode<call::Here>(packet);
+  if (!here) {
+    return;
+  }
+  Found found{.name = std::string{here->name}, .address = from};
+  std::memcpy(found.key.data(), here->key.data(), found.key.size());
+  if (found.key != own_.open) {
+    events_.emplace_back(std::move(found));
+  }
 }
 
 void Endpoint::open(const LinkId ours, const LinkId theirs, const Handshake& handshake,

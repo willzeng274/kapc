@@ -121,6 +121,29 @@ TEST_CASE("a link moves to another address without a break") {
   CHECK(next<net::Received>(caller, answerer));
 }
 
+TEST_CASE("computers on the same network find each other") {
+  const auto key = net::makeKeyPair();
+  auto looking = makeEndpoint();
+  auto waiting = makeEndpoint(key);
+
+  // Not before it wants to be found.
+  if (!looking.look(waiting.port())) {
+    MESSAGE("no network here can do this");
+    return;
+  }
+  static_cast<void>(waiting.run(Clock::now() + 50ms));
+  CHECK(!looking.run(Clock::now() + 50ms));
+
+  waiting.beFoundAs("Desk");
+  looking.look(waiting.port());
+  const auto found = next<net::Found>(looking, waiting);
+  REQUIRE(found);
+  CHECK(found->name == "Desk");
+  CHECK(found->key == key.open);
+  static_cast<void>(looking.call(found->address));
+  CHECK(next<net::Connected>(looking, waiting));
+}
+
 TEST_CASE("strangers' packets do nothing") {
   auto endpoint = makeEndpoint();
   auto stranger = net::Socket::open(0);

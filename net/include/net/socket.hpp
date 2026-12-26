@@ -30,6 +30,10 @@ public:
   };
   [[nodiscard]] std::optional<Received> receive();
 
+  // To every computer on the local networks that listens to the same port. False
+  // if no network can do that.
+  bool sendToAll(std::uint16_t port, ByteView packet);
+
   // Returns when a packet arrived, at the given time, or after wake.
   void wait(Time until);
   // From any thread.

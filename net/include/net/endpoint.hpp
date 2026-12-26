@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 
 namespace net {
@@ -30,7 +31,13 @@ struct Received {
 struct Closed {
   LinkId id{};
 };
-using EndpointEvent = std::variant<Connected, Received, Closed>;
+// A computer answered look. Anyone can claim any key here.
+struct Found {
+  Key key{};
+  std::string name;
+  Address address;
+};
+using EndpointEvent = std::variant<Connected, Received, Closed, Found>;
 
 // Every connection of this computer, on one socket. For one thread, except wake.
 class Endpoint {
@@ -47,6 +54,12 @@ public:
   // computer. Only for a link that we called. The other side follows by itself.
   void moveTo(LinkId id, const Address& address);
 
+  // Answers other computers on the local network that look for some. Not with an
+  // empty name.
+  void beFoundAs(std::string name) { name_ = std::move(name); }
+  // False if no network can do this.
+  bool look(std::uint16_t port);
+
   // Sends and receives until something happens, but no longer than this.
   [[nodiscard]] std::optional<EndpointEvent> run(Time until);
   void wake() { socket_.wake(); }
@@ -61,6 +74,8 @@ private:
   void onCall(ByteView packet, const Address& from, Time now);
   void onAnswer(ByteView packet, const Address& from, Time now);
   void onConfirm(ByteView packet, const Address& from, Time now);
+  void onLook(ByteView packet, const Address& from);
+  void onHere(ByteView packet, const Address& from);
   void onData(ByteView packet, const Address& from, Time now);
   void open(LinkId ours, LinkId theirs, const Handshake& handshake, const Address& address,
             bool weCalled, Bytes confirm, Time now);
@@ -70,6 +85,7 @@ private:
 
   Socket socket_;
   KeyPair own_;
+  std::string name_;
   std::map<LinkId, Calling> calling_;
   std::map<LinkId, Answering> answering_;
   std::map<LinkId, Open> open_;
