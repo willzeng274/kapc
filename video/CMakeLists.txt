@@ -1,14 +1,18 @@
 if(APPLE)
-  add_library(video STATIC codec_apple.mm picture_apple.mm)
+  add_library(video STATIC codec_apple.mm picture_apple.mm screen_apple.mm)
   target_compile_options(video PRIVATE -fobjc-arc)
   target_link_libraries(
-    video PUBLIC "-framework CoreMedia" "-framework CoreVideo" "-framework Foundation"
-                 "-framework VideoToolbox"
+    video PUBLIC "-framework AppKit" "-framework CoreMedia" "-framework CoreVideo"
+                 "-framework ScreenCaptureKit" "-framework VideoToolbox"
   )
 else()
   include(Ffmpeg)
-  add_library(video STATIC codec_ffmpeg.cpp picture_ffmpeg.cpp)
+  add_library(video STATIC codec_ffmpeg.cpp picture_ffmpeg.cpp screen_ffmpeg.cpp)
   target_link_libraries(video PUBLIC ffmpeg)
+  if(NOT WIN32)
+    find_package(X11 REQUIRED COMPONENTS Xrandr)
+    target_link_libraries(video PRIVATE X11::Xrandr)
+  endif()
 endif()
 target_include_directories(video PUBLIC include)
 target_link_libraries(video PRIVATE warnings)
