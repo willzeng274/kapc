@@ -28,6 +28,7 @@ void Network::pump(Side& from, Cable& cable, const bool toB) {
     if (chance(options_.loss) || start - now_ > options_.longestQueue) {
       continue;
     }
+    from.waits.push_back(std::chrono::duration_cast<std::chrono::microseconds>(start - now_));
     cable.freeAt =
         start + std::chrono::duration_cast<net::Clock::duration>(std::chrono::duration<double>{
                     static_cast<double>(packet->size()) / options_.bytesPerSecond});

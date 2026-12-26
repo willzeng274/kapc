@@ -9,6 +9,7 @@ struct Arrival {
 # Which packets arrived and when. The other side needs it to repeat what was
 # lost and to notice when the network fills up.
 message Report = 1 {
+  time: u64                # Microseconds, on the clock of whoever writes this.
   first: u64               # The packet number that arrivals starts at.
   arrivals: list<Arrival, 512>
 }

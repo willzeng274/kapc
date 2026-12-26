@@ -1,6 +1,7 @@
 #include <net/link.hpp>
 
 #include "arrivals.hpp"
+#include "rate.hpp"
 #include "stream.hpp"
 
 #include <wire.hpp>
@@ -39,16 +40,26 @@ constexpr auto kFirstRoundTrip = 333ms;
 constexpr auto kReportDelay = 5ms;
 constexpr std::size_t kPacketsPerReport = 32;
 
+// Reports are not reported themselves. But one in so many asks for it, so that
+// both sides can forget what is settled.
+constexpr std::size_t kReportsPerPing = 8;
+
 // A quiet link is checked now and then, so that a lost one is noticed and
 // routers do not forget it. UDP is forgotten after 30 s at the earliest (RFC 4787
 // recommends more).
 constexpr auto kQuiet = 5s;
 constexpr auto kSilentTooLong = 15s;
 
-// Until the network has been measured.
-constexpr double kFirstBytesPerSecond = 20e6 / 8;
-// How far ahead packets may be sent, because timers are not exact.
+// Video goes out a bit faster than the rate, so that the end of a frame is not
+// late. It has pauses to make up for it. A large transfer does not.
+constexpr double kVideoFaster = 1.25;
+// Timers are not exact, so packets may be this much too early.
 constexpr auto kBurst = 2ms;
+
+std::uint64_t microseconds(const Time time) {
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<Microseconds>(time.time_since_epoch()).count());
+}
 
 struct SentPiece {
   Stream stream{};
@@ -69,7 +80,7 @@ struct SentPacket {
 
 struct Link::State {
   State(const Handshake::Ciphers& keys, const Time now)
-      : ciphers{keys}, lastReceived{now}, lastSent{now}, maySend{now} {}
+      : ciphers{keys}, lastReceived{now}, lastSent{now}, maySend{now}, rate{now} {}
 
   // ---- sending ----
 
@@ -91,7 +102,8 @@ struct Link::State {
                  Arrivals::kMostInReport);
     const auto report = arrivals.report(most, now);
     if (report &&
-        add(text, wire::Report{.first = report->first,
+        add(text, wire::Report{.time = microseconds(now),
+                               .first = report->first,
                                .arrivals = std::span{report->arrivals}.first(report->count)})) {
       packet.reportEnd = report->end();
     }
@@ -127,7 +139,11 @@ struct Link::State {
     if (const auto at = askAgainAt(); at && now >= *at) {
       askAgain();
     }
-    const bool dataDue = hasData() && now >= maySend;
+    const bool heldBack = hasData() && !hasRoom();
+    if (heldBack) {
+      rate.heldBack(now);
+    }
+    const bool dataDue = hasData() && now >= maySend && !heldBack;
     const bool reportDue = reportAt && now >= *reportAt;
     const bool pingDue = ping || now - lastSent >= kQuiet;
     if (!dataDue && !reportDue && !pingDue && !closing) {
@@ -162,8 +178,11 @@ struct Link::State {
     if (reportAt && text.size() + kOverhead<wire::Report> + wire::Arrival::kSize <= kRoom) {
       addReport(text, packet, now);
     }
-    if (pingDue && !packet.needsReport) {
+    if (!packet.needsReport && (pingDue || ++unconfirmed >= kReportsPerPing)) {
       packet.needsReport = add(text, wire::Ping{});
+    }
+    if (packet.needsReport) {
+      unconfirmed = 0;
     }
     if (text.empty()) {
       return std::nullopt;
@@ -175,13 +194,18 @@ struct Link::State {
     if (packet.needsReport) {
       maySend = std::max(maySend, now - kBurst) +
                 std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{
-                    static_cast<double>(sealed.size()) / kFirstBytesPerSecond});
+                    static_cast<double>(sealed.size()) /
+                    (rate.bytesPerSecond() * (packet.datagram ? kVideoFaster : 1))});
+      onTheWay += sealed.size();
+      rate.sent(sealed.size(), now);
       lastAsked = now;
     }
     sent.emplace(nextNumber - 1, std::move(packet));
     ++statistics.packetsSent;
     return sealed;
   }
+
+  [[nodiscard]] bool hasRoom() const { return static_cast<double>(onTheWay) < rate.mostOnTheWay(); }
 
   Bytes seal(const Bytes& text) {
     Bytes out(sizeof(Number));
@@ -203,7 +227,7 @@ struct Link::State {
 
   // When the oldest packet has been missing for so long that we ask about it.
   [[nodiscard]] std::optional<Time> askAgainAt() const {
-    if (std::ranges::none_of(sent, [](const auto& entry) { return entry.second.needsReport; })) {
+    if (onTheWay == 0) {
       return std::nullopt;
     }
     return lastAsked + (longestTrip() + kReportDelay) * (1 << std::min(asked, 6));
@@ -227,6 +251,9 @@ struct Link::State {
   SendStream& stream(const Stream which) { return streamsOut[static_cast<std::size_t>(which)]; }
 
   void settle(SentPacket& packet, const bool arrived) {
+    if (packet.needsReport) {
+      onTheWay -= packet.size;
+    }
     for (const auto& piece : packet.pieces) {
       arrived ? stream(piece.stream).arrived(piece.offset, piece.size)
               : stream(piece.stream).lost(piece.offset, piece.size);
@@ -249,7 +276,10 @@ struct Link::State {
         ++at;
         continue;
       }
-      statistics.packetsLost += at->second.needsReport ? 1 : 0;
+      if (at->second.needsReport) {
+        ++statistics.packetsLost;
+        rate.lost();
+      }
       settle(at->second, false);
       at = sent.erase(at);
     }
@@ -280,6 +310,12 @@ struct Link::State {
       if (ago != kArrivedLongAgo) {
         const auto trip = now - found->second.sent - ArrivalStep{ago};
         sample = std::max(std::chrono::duration_cast<Microseconds>(trip), 0us);
+        if (found->second.needsReport) {
+          rate.arrived(found->second.size, found->second.sent,
+                       Microseconds{report.time} -
+                           std::chrono::duration_cast<Microseconds>(ArrivalStep{ago}),
+                       now);
+        }
       }
       largestArrived = std::max(largestArrived, number);
       settle(found->second, true);
@@ -290,6 +326,7 @@ struct Link::State {
       measure(*sample);
     }
     findLost(now);
+    rate.update(roundTrip.value_or(kFirstRoundTrip), now);
     return true;
   }
 
@@ -364,7 +401,7 @@ struct Link::State {
       return Time::max();
     }
     auto at = std::min(lastSent + kQuiet, lastReceived + kSilentTooLong);
-    if (hasData()) {
+    if (hasData() && hasRoom()) {
       at = std::min(at, maySend);
     }
     for (const auto& other : {reportAt, lostAt, askAgainAt()}) {
@@ -394,6 +431,8 @@ struct Link::State {
   Time lastSent;
   Time lastAsked{};
   Time maySend;
+  std::size_t onTheWay{};
+  Rate rate;
   int asked{};
   bool ping{};
   bool closing{};
@@ -402,6 +441,7 @@ struct Link::State {
   Arrivals arrivals;
   std::optional<Time> reportAt;
   std::size_t unreported{};
+  std::size_t unconfirmed{};
 
   std::optional<Microseconds> roundTrip;
   std::optional<Microseconds> variation;
@@ -449,6 +489,8 @@ bool Link::isClosed() const {
 Link::Statistics Link::statistics() const {
   auto result = state_->statistics;
   result.roundTrip = state_->roundTrip.value_or(0us);
+  result.bytesPerSecond = state_->rate.bytesPerSecond();
+  result.waiting = state_->rate.waiting();
   for (const auto& stream : state_->streamsOut) {
     result.bytesWaiting += stream.waiting();
   }

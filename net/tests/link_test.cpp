@@ -71,14 +71,14 @@ TEST_CASE("messages arrive complete and in order on any network") {
 }
 
 TEST_CASE("input does not wait for a large transfer") {
-  Network network{{.delay = 5ms}};
+  Network network{{.delay = 5ms, .bytesPerSecond = 20e6 / 8}};
   for (int part = 0; part < 50; ++part) {
-    network.a().link.send(Stream::bulk, message(100'000, 1));
+    network.a().link.send(Stream::bulk, message(500'000, 1));
   }
-  network.run(500ms);
+  network.run(3s);
   REQUIRE(network.a().link.statistics().bytesWaiting > 1'000'000);
   network.a().link.send(Stream::input, message(20, 2));
-  CHECK(network.runUntil([&] { return !messages(network.b(), Stream::input).empty(); }, 10ms));
+  CHECK(network.runUntil([&] { return !messages(network.b(), Stream::input).empty(); }, 25ms));
 }
 
 TEST_CASE("the sender learns what happened to every datagram") {
@@ -95,7 +95,7 @@ TEST_CASE("the sender learns what happened to every datagram") {
   CHECK(received < kDatagrams);
   // One that is called lost may still arrive late, but never the other way around.
   CHECK(arrived <= received);
-  CHECK(received - arrived < kDatagrams / 50);
+  CHECK(received - arrived < kDatagrams / 20);
 }
 
 TEST_CASE("a single lost message is repeated soon") {

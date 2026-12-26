@@ -70,6 +70,10 @@ public:
 
   struct Statistics {
     std::chrono::microseconds roundTrip{};
+    // How fast to send. Give a video encoder this, less what else is sent.
+    double bytesPerSecond{};
+    // How long packets wait in a queue on the way.
+    std::chrono::microseconds waiting{};
     std::uint64_t packetsSent{};
     std::uint64_t packetsLost{};
     // Waiting to be sent or to arrive, in streams.

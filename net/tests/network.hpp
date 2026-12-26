@@ -30,6 +30,7 @@ public:
     std::vector<net::Event> events;
     std::uint64_t bytesSent{};
     std::size_t largestPacket{};
+    std::vector<std::chrono::microseconds> waits; // In the queue, for each packet.
   };
   Side& a() { return *a_; }
   Side& b() { return *b_; }
