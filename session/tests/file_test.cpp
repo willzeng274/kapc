@@ -1,0 +1,152 @@
+#include "connected.hpp"
+
+#include <session/file_share.hpp>
+
+#include <session.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <string>
+
+namespace fs = std::filesystem;
+using session::File;
+using session::FileShare;
+using session::FileState;
+
+namespace {
+
+// Side a sends files to side b.
+struct Sharing {
+  Connected both;
+  FileShare from;
+  FileShare to;
+  fs::path folder{fs::temp_directory_path() /
+                  ("kapc-files-" + std::to_string(std::random_device{}()))};
+
+  Sharing() {
+    fs::create_directory(folder);
+    connect(both.a, from);
+    connect(both.b, to);
+  }
+  ~Sharing() { fs::remove_all(folder); }
+
+  static void connect(Connected::Side& side, FileShare& share) {
+    side.onMessage = [&](const net::MessageReceived& received) {
+      CHECK(share.on(received.message, side.link()));
+    };
+    side.update = [&](const net::Time now) { return share.update(side.link(), now); };
+  }
+
+  // Returns the file as the receiver sees it.
+  File offer(const std::string& name, const std::string& content) {
+    std::ofstream{folder / name, std::ios::binary} << content;
+    const auto before = to.files().size();
+    REQUIRE(from.offer(folder / name, both.a.link()));
+    REQUIRE(both.runUntil([&] { return to.files().size() > before; }));
+    return to.files().back();
+  }
+  bool both_are(const FileState state) {
+    return both.runUntil(
+        [&] { return from.files().back().state == state && to.files().back().state == state; });
+  }
+  static std::string read(const fs::path& path) {
+    std::ifstream file{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{file}, {}};
+  }
+};
+
+std::string noise(const std::size_t size) {
+  std::minstd_rand random{1};
+  std::string result(size, '\0');
+  for (auto& letter : result) {
+    letter = static_cast<char>(random());
+  }
+  return result;
+}
+
+} // namespace
+
+TEST_CASE("a file arrives as it was") {
+  Sharing test;
+  for (const auto size :
+       {std::size_t{0}, std::size_t{1}, std::size_t{262'144}, std::size_t{5'000'000}}) {
+    CAPTURE(size);
+    const auto content = noise(size);
+    const auto offered = test.offer("photo.jpg", content);
+    CHECK(offered.state == FileState::offered);
+    CHECK(offered.name == "photo.jpg");
+    CHECK(offered.size == size);
+    const auto target = test.folder / "received.jpg";
+    test.to.accept(offered.id, target, test.both.b.link());
+    CHECK(test.both_are(FileState::done));
+    CHECK(Sharing::read(target) == content);
+    CHECK(!fs::exists(test.folder / "received.jpg.part"));
+  }
+}
+
+TEST_CASE("a file that is stopped leaves nothing behind") {
+  Sharing test;
+  const auto offered = test.offer("large", noise(50'000'000));
+  const auto target = test.folder / "received";
+  test.to.accept(offered.id, target, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 0; }));
+  SUBCASE("by the one that sends it") {
+    test.from.stop(offered.id, true, test.both.a.link());
+  }
+  SUBCASE("by the one that wants it") {
+    test.to.stop(offered.id, false, test.both.b.link());
+  }
+  CHECK(test.both_are(FileState::stopped));
+  CHECK(!fs::exists(target));
+  CHECK(!fs::exists(test.folder / "received.part"));
+}
+
+TEST_CASE("a file that nobody wants does not move") {
+  Sharing test;
+  const auto offered = test.offer("a", "content");
+  test.to.stop(offered.id, false, test.both.b.link());
+  CHECK(test.both_are(FileState::stopped));
+  CHECK(test.from.files().back().moved == 0);
+}
+
+TEST_CASE("a file that is gone or cannot be written stops") {
+  Sharing test;
+  const auto offered = test.offer("a", "content");
+  SUBCASE("gone") {
+    fs::remove(test.folder / "a");
+    test.to.accept(offered.id, test.folder / "b", test.both.b.link());
+  }
+  SUBCASE("cannot be written") {
+    test.to.accept(offered.id, test.folder / "no such folder" / "b", test.both.b.link());
+  }
+  CHECK(test.both_are(FileState::stopped));
+  CHECK(!test.from.offer(test.folder / "missing", test.both.a.link()));
+  CHECK(!test.from.offer(test.folder, test.both.a.link()));
+}
+
+TEST_CASE("nothing arrives that was not accepted") {
+  Sharing test;
+  const auto offered = test.offer("a", "content");
+  net::Bytes message;
+  const net::Bytes data(7, std::byte{1});
+  REQUIRE(kapb::encode(session::FilePart{.id = offered.id, .data = data}, message));
+  CHECK(test.to.on(message, test.both.b.link()));
+  CHECK(test.to.files().back().moved == 0);
+  CHECK(test.to.files().back().state == FileState::offered);
+}
+
+TEST_CASE("names from another computer are safe") {
+  CHECK(session::safeName("Résumé 2.pdf") == "Résumé 2.pdf");
+  CHECK(session::safeName("../../.zshrc") == "_.._.zshrc");
+  CHECK(session::safeName("..") == "file");
+  CHECK(session::safeName("") == "file");
+  CHECK(session::safeName("C:\\a\nb") == "C__a_b");
+  CHECK(session::safeName("name. . ") == "name");
+  std::string umlauts;
+  for (int letter = 0; letter < 200; ++letter) {
+    umlauts += "ü";
+  }
+  CHECK(session::safeName(umlauts).size() == 254);
+}

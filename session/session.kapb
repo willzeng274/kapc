@@ -109,3 +109,55 @@ message Pinch = 17 {
   phase: Phase
   larger: i32              # In millionths of the size.
 }
+
+# ---- clipboard ----
+#
+# Sent whole when someone copies. Copied starts, a part for each format follows,
+# or more if it is large, and CopiedAll ends it.
+
+message Copied = 20 {
+}
+
+message CopiedPart = 21 {
+  item: u16                # macOS can copy several things at once.
+  type: string<255>
+  data: bytes<1000000>
+  more: bool               # The next part continues this one.
+}
+
+message CopiedAll = 22 {
+}
+
+# ---- messages ----
+
+message Say = 30 {
+  text: string<100000>
+}
+
+# ---- files ----
+
+message OfferFile = 40 {
+  id: u32                  # Picked by the one that has the file.
+  size: u64
+  name: string<255>
+}
+
+message AcceptFile = 41 {
+  id: u32
+}
+
+message FilePart = 42 {
+  id: u32
+  data: bytes<262144>
+}
+
+# The last part is on the disk of the other computer.
+message FileArrived = 43 {
+  id: u32
+}
+
+# From either side, at any time.
+message StopFile = 44 {
+  id: u32
+  sending: bool            # Whether the one that says this has the file.
+}
