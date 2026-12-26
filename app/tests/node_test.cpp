@@ -91,6 +91,15 @@ TEST_CASE("paired computers connect by themselves, whichever starts first") {
     two.desk.start();
     CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
   }
+  SUBCASE("when neither has an address of the other") {
+    two.desk.stop();
+    two.laptop.stop();
+    two.desk.settings.known.front().addresses.clear();
+    two.laptop.settings.known.front().addresses.clear();
+    two.desk.start();
+    two.laptop.start();
+    CHECK(two.world.runUntil([&] { return two.areConnected(); }, 1s));
+  }
   // And that is one connection, which works in both directions.
   two.world.run(1min);
   REQUIRE(two.areConnected());
@@ -390,4 +399,17 @@ TEST_CASE("a held modifier and drag survive normal silence but not a dead contro
     two.desk.node().pauseForThem(two.laptop.key(), true);
     CHECK(released());
   }
+}
+
+TEST_CASE("opening Add device before the local network is allowed still finds a neighbour") {
+  Two two;
+  two.world.cut(two.laptop.host(), true);
+  two.laptop.node().look();
+  two.world.run(4s);
+  CHECK_FALSE(two.laptop.sees(two.desk).nearby);
+  two.world.cut(two.laptop.host(), false);
+  CHECK(two.world.runUntil([&] { return two.laptop.sees(two.desk).nearby; }, 3s));
+  two.laptop.node().look(false);
+  two.world.run(30s);
+  CHECK_FALSE(two.laptop.sees(two.desk).nearby);
 }

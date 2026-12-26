@@ -134,8 +134,8 @@ public:
   void sayGoodbye();
 
   void changeSettings(const std::function<void(Settings&)>& change);
-  // Looks for computers on the local network.
-  void look();
+  // Repeat discovery while the list is open. A manual refresh sends a new request now.
+  void look(bool active = true);
 
   // By name or address, or one that is nearby.
   void pair(const std::string& host);
@@ -208,6 +208,8 @@ private:
   void onSession(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
   void applyUse(Peer& peer);
   // Returns when to call it again.
+  // Drops neighbours that stopped answering. Gives when the next one is due.
+  net::Time forgetNearby(net::Time now);
   net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);
@@ -226,6 +228,7 @@ private:
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
   std::map<net::Key, Nearby> found_;
+  net::Time lookAgainAt_{net::Time::max()};
   std::map<net::Key, session::Chat> chats_;
   std::map<net::Key, session::FileShare> files_;
   // What goes on for another computer that uses us, when its connection was lost.

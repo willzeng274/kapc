@@ -11,8 +11,10 @@ using net::Clock;
 using net::Time;
 using Meet = session::Meeting::Stage;
 
-// A computer answers look at once. After two that it missed it is gone.
-constexpr auto kNearbyFor = 25s;
+// Find neighbours within two seconds of local network access being granted.
+// Tolerate two missed replies before removing one from the list.
+constexpr auto kLookEvery = 2s;
+constexpr auto kNearbyFor = 3 * kLookEvery;
 // How often to call a computer that is away. Often enough that nobody waits who
 // uses it, and otherwise not worth any energy. It calls too when it is back.
 constexpr auto kCallUsedAfter = 2s;
@@ -94,6 +96,7 @@ struct Node::Call {
   bool pairs{};
   std::set<net::LinkId> links{};
   int lookingUp{};
+  std::vector<net::Address> called{}; // The same one can be found in several ways.
 };
 
 Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts)
@@ -121,8 +124,11 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
   changed_ = true;
 }
 
-void Node::look() {
-  endpoint_.look(parts_.portOfOthers);
+void Node::look(const bool active) {
+  lookAgainAt_ = active ? endpoint_.now() + kLookEvery : Time::max();
+  if (active) {
+    endpoint_.look(parts_.portOfOthers);
+  }
 }
 
 void Node::pair(const std::string& host) {
@@ -318,7 +324,10 @@ void Node::sendCopied(const clipboard::Content& content) {
 
 void Node::run() {
   const auto now = endpoint_.now();
-  auto until = callAgain(now);
+  if (now >= lookAgainAt_) {
+    look();
+  }
+  auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now)});
   std::erase_if(calls_, [&](const auto& call) {
     if (!call->links.empty() || call->lookingUp > 0) {
       return false;
@@ -559,6 +568,24 @@ void Node::remember(const Peer& peer) {
 void Node::onFound(const net::Found& found, const Time now) {
   found_[found.key] = {.name = found.name, .address = found.address, .at = now};
   changed_ = true;
+  // It may be at an address that is not known, or that cannot be stored.
+  if (settings_.find(found.key) != nullptr && find(found.key) == nullptr) {
+    const auto before =
+        std::ranges::find(calls_, found.key, [](const auto& call) { return call->key; });
+    before != calls_.end() ? callAddresses(**before, {found.address}) : call(found.key, false);
+  }
+}
+
+Time Node::forgetNearby(const Time now) {
+  if (std::erase_if(found_, [&](const auto& each) { return now - each.second.at >= kNearbyFor; }) >
+      0) {
+    changed_ = true;
+  }
+  auto next = Time::max();
+  for (const auto& [key, found] : found_) {
+    next = std::min(next, found.at + kNearbyFor);
+  }
+  return next;
 }
 
 void Node::call(const net::Key& key, const bool pairs) {
@@ -596,7 +623,9 @@ void Node::callHosts(const std::string& name, const std::optional<net::Key>& key
 
 void Node::callAddresses(Call& call, const std::vector<net::Address>& addresses) {
   for (const auto& address : addresses) {
-    if (call.links.size() < kMostAddresses) {
+    if (call.called.size() < kMostAddresses &&
+        std::ranges::find(call.called, address) == call.called.end()) {
+      call.called.push_back(address);
       call.links.insert(endpoint_.call(address));
     }
   }
@@ -760,11 +789,9 @@ std::vector<Computer> Node::describe() {
     }
   }
   for (const auto& [key, found] : found_) {
-    if (now - found.at < kNearbyFor) {
-      auto& computer = add(key, found.name);
-      computer.nearby = true;
-      computer.address = hostOf(net::toString(found.address));
-    }
+    auto& computer = add(key, found.name);
+    computer.nearby = true;
+    computer.address = hostOf(net::toString(found.address));
   }
   for (const auto& call : calls_) {
     if (!call->pairs) {
