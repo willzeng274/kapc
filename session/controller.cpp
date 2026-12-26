@@ -1,0 +1,84 @@
+#include <session/controller.hpp>
+
+#include "send.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace session {
+namespace {
+
+constexpr double kWhole = 65536; // One more than the largest place in Move.
+constexpr double kMillion = 1e6;
+
+std::uint16_t scaled(const double place) {
+  return static_cast<std::uint16_t>(std::clamp(place * kWhole, 0.0, kWhole - 1));
+}
+
+} // namespace
+
+void Controller::take(net::Link& link) {
+  allowed_.reset();
+  place_.reset();
+  send(TakeControl{}, net::Stream::input, link);
+}
+
+void Controller::stop(net::Link& link) {
+  allowed_.reset();
+  place_.reset();
+  send(StopControl{}, net::Stream::input, link);
+}
+
+void Controller::move(const Place& place, net::Link& link) {
+  place_ = place;
+  update(link);
+}
+
+void Controller::sendMove(net::Link& link) {
+  if (const auto place = std::exchange(place_, std::nullopt)) {
+    send(Move{.screen = place->screen, .x = scaled(place->x), .y = scaled(place->y)},
+         net::Stream::input, link);
+  }
+}
+
+void Controller::button(const input::Button button, const bool down, const int clicks,
+                        net::Link& link) {
+  sendMove(link); // It has to be in the right place.
+  send(Press{.button = static_cast<Button>(button),
+             .down = down,
+             .clicks = static_cast<std::uint8_t>(clicks)},
+       net::Stream::input, link);
+}
+
+void Controller::key(const input::Key key, const bool down, net::Link& link) {
+  sendMove(link);
+  send(Type{.key = key, .down = down}, net::Stream::input, link);
+}
+
+void Controller::scroll(const int right, const int down, const bool smooth, net::Link& link) {
+  sendMove(link);
+  send(Scroll{.right = right, .down = down, .smooth = smooth}, net::Stream::input, link);
+}
+
+void Controller::pinch(const input::Phase phase, const double larger, net::Link& link) {
+  sendMove(link);
+  send(Pinch{.phase = static_cast<Phase>(phase),
+             .larger = static_cast<std::int32_t>(std::lround(larger * kMillion))},
+       net::Stream::input, link);
+}
+
+bool Controller::on(const net::ByteView message) {
+  const auto controlled = kapb::decode<Controlled>(message);
+  if (controlled) {
+    allowed_ = controlled->allowed;
+  }
+  return controlled.has_value();
+}
+
+void Controller::update(net::Link& link) {
+  if (link.unsent(net::Stream::input) == 0) {
+    sendMove(link);
+  }
+}
+
+} // namespace session

@@ -1,0 +1,207 @@
+#include "native.hpp"
+
+#include <ApplicationServices/ApplicationServices.h>
+#include <IOKit/hidsystem/IOHIDLib.h>
+#include <IOKit/hidsystem/IOHIDShared.h>
+#include <IOKit/hidsystem/ev_keymap.h>
+
+// macOS only accepts input from other programs at the login window when they have
+// this section.
+__attribute__((used, section("__CGPreLoginApp,__cgpreloginapp"))) static const char kBeforeLogin[] =
+    "";
+
+namespace input {
+namespace {
+
+// Fields and types that Apple uses itself but does not document. Other programs
+// that make gestures and media keys use the same.
+constexpr auto kSystemDefined = static_cast<CGEventType>(NX_SYSDEFINED);
+constexpr auto kSystemSubtype = static_cast<CGEventField>(83);
+constexpr auto kSystemData1 = static_cast<CGEventField>(149);
+constexpr auto kSystemData2 = static_cast<CGEventField>(150);
+constexpr auto kGesture = static_cast<CGEventType>(29);
+constexpr auto kGestureKind = static_cast<CGEventField>(110);
+constexpr auto kGestureLarger = static_cast<CGEventField>(113);
+constexpr auto kGesturePhase = static_cast<CGEventField>(132);
+constexpr std::int64_t kZoom = 8;
+
+struct Flags {
+  Key key;
+  IOOptionBits bits;
+};
+constexpr Flags kModifierFlags[]{
+    {0x700E0, NX_CONTROLMASK | NX_DEVICELCTLKEYMASK},
+    {0x700E1, NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK},
+    {0x700E2, NX_ALTERNATEMASK | NX_DEVICELALTKEYMASK},
+    {0x700E3, NX_COMMANDMASK | NX_DEVICELCMDKEYMASK},
+    {0x700E4, NX_CONTROLMASK | NX_DEVICERCTLKEYMASK},
+    {0x700E5, NX_SHIFTMASK | NX_DEVICERSHIFTKEYMASK},
+    {0x700E6, NX_ALTERNATEMASK | NX_DEVICERALTKEYMASK},
+    {0x700E7, NX_COMMANDMASK | NX_DEVICERCMDKEYMASK},
+};
+
+CGMouseButton number(const Button button) {
+  switch (button) {
+  case Button::left:
+    return kCGMouseButtonLeft;
+  case Button::right:
+    return kCGMouseButtonRight;
+  default:
+    return static_cast<CGMouseButton>(static_cast<int>(button) - 1);
+  }
+}
+
+CGPoint pointer() {
+  const auto event = CGEventCreate(nullptr);
+  const auto place = CGEventGetLocation(event);
+  CFRelease(event);
+  return place;
+}
+
+void post(const CGEventRef event) {
+  if (event != nullptr) {
+    CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
+  }
+}
+
+class Mac final : public Injector::Native {
+public:
+  explicit Mac(const io_connect_t connection)
+      : connection_{connection},
+        capsLock_{(CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) &
+                   kCGEventFlagMaskAlphaShift) != 0} {}
+  ~Mac() override { IOServiceClose(connection_); }
+
+  void move(const double x, const double y, const std::set<Button>& held) override {
+    // Nothing can be dragged with an ordinary move.
+    const auto button = held.empty() ? Button::left : *held.begin();
+    const auto type = held.empty()              ? kCGEventMouseMoved
+                      : button == Button::left  ? kCGEventLeftMouseDragged
+                      : button == Button::right ? kCGEventRightMouseDragged
+                                                : kCGEventOtherMouseDragged;
+    postMouse(type, {x, y}, button, 1);
+  }
+
+  void button(const Button button, const bool down, const int clicks) override {
+    const auto type = button == Button::left ? (down ? kCGEventLeftMouseDown : kCGEventLeftMouseUp)
+                      : button == Button::right
+                          ? (down ? kCGEventRightMouseDown : kCGEventRightMouseUp)
+                          : (down ? kCGEventOtherMouseDown : kCGEventOtherMouseUp);
+    postMouse(type, pointer(), button, clicks);
+  }
+
+  void scroll(const int right, const int down, const bool smooth) override {
+    const int part = smooth ? kScrollStep / kPixelsInStep : kScrollStep;
+    // Up and left are positive here.
+    post(CGEventCreateScrollWheelEvent(nullptr,
+                                       smooth ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, 2,
+                                       -down / part, -right / part));
+  }
+
+  void key(const int code, const Key key, const bool down, const bool repeats) override {
+    if ((code & kMedia) != 0) {
+      return mediaKey(code & ~kMedia, down);
+    }
+    NXEventData data{};
+    data.key.keyCode = static_cast<UInt16>(code);
+    data.key.repeat = repeats ? 1 : 0;
+    if (key == kCapsLock) {
+      if (down) {
+        capsLock_ = !capsLock_;
+        postKey(NX_FLAGSCHANGED, data);
+      }
+      return;
+    }
+    if (!isModifier(key)) {
+      // This uses the modifiers that are down. Giving them once more would keep
+      // shortcuts of the system from working.
+      return postKey(down ? NX_KEYDOWN : NX_KEYUP, data);
+    }
+    if (down) {
+      modifiers_.insert(key);
+    } else {
+      modifiers_.erase(key);
+    }
+    postKey(NX_FLAGSCHANGED, data);
+  }
+
+  void pinch(const Phase phase, const double larger) override {
+    const auto event = CGEventCreate(nullptr);
+    if (event == nullptr) {
+      return;
+    }
+    CGEventSetType(event, kGesture);
+    CGEventSetIntegerValueField(event, kGestureKind, kZoom);
+    // 1 begins, 2 changes and 4 ends.
+    CGEventSetIntegerValueField(event, kGesturePhase, 1 << (static_cast<int>(phase) - 1));
+    CGEventSetDoubleValueField(event, kGestureLarger, larger);
+    post(event);
+  }
+
+private:
+  [[nodiscard]] IOOptionBits flags() const {
+    IOOptionBits result = capsLock_ ? NX_ALPHASHIFTMASK : 0;
+    for (const auto& [modifier, bits] : kModifierFlags) {
+      result |= modifiers_.contains(modifier) ? bits : 0;
+    }
+    return result;
+  }
+
+  // Events made with CGEventCreateKeyboardEvent do not reach everything that
+  // listens to shortcuts. These go the way of a real keyboard.
+  void postKey(const UInt32 type, const NXEventData& data) const {
+    const bool changes = type == NX_FLAGSCHANGED;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // Its successor needs an entitlement.
+    IOHIDPostEvent(connection_, type, IOGPoint{0, 0}, &data, kNXEventDataVersion,
+                   changes ? flags() : 0, changes ? kIOHIDSetGlobalEventFlags : 0);
+#pragma clang diagnostic pop
+  }
+
+  static void mediaKey(const int code, const bool down) {
+    const auto event = CGEventCreate(nullptr);
+    if (event == nullptr) {
+      return;
+    }
+    const auto state = down ? NX_KEYDOWN : NX_KEYUP;
+    CGEventSetType(event, kSystemDefined);
+    CGEventSetFlags(event, static_cast<CGEventFlags>(state) << 8);
+    CGEventSetIntegerValueField(event, kSystemSubtype, NX_SUBTYPE_AUX_CONTROL_BUTTONS);
+    CGEventSetIntegerValueField(event, kSystemData1, code << 16 | state << 8);
+    CGEventSetIntegerValueField(event, kSystemData2, -1);
+    post(event);
+  }
+
+  void postMouse(const CGEventType type, const CGPoint place, const Button button,
+                 const int clicks) const {
+    const auto event = CGEventCreateMouseEvent(nullptr, type, place, number(button));
+    if (event == nullptr) {
+      return;
+    }
+    CGEventSetFlags(event, flags());
+    // macOS does not count clicks itself.
+    CGEventSetIntegerValueField(event, kCGMouseEventClickState, clicks);
+    post(event);
+  }
+
+  io_connect_t connection_;
+  std::set<Key> modifiers_;
+  bool capsLock_;
+};
+
+} // namespace
+
+std::unique_ptr<Injector::Native> Injector::Native::make() {
+  if (!AXIsProcessTrusted()) {
+    return nullptr;
+  }
+  const auto service =
+      IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass));
+  io_connect_t connection = IO_OBJECT_NULL;
+  const auto opened = IOServiceOpen(service, mach_task_self(), kIOHIDParamConnectType, &connection);
+  IOObjectRelease(service);
+  return opened == KERN_SUCCESS ? std::make_unique<Mac>(connection) : nullptr;
+}
+
+} // namespace input

@@ -1,19 +1,12 @@
 #include <session/screen_viewer.hpp>
 
-#include <session.hpp>
+#include "send.hpp"
 
 #include <string>
 #include <string_view>
 
 namespace session {
 namespace {
-
-void sendControl(const auto& message, net::Link& link) {
-  net::Bytes bytes;
-  if (kapb::encode(message, bytes)) {
-    link.send(net::Stream::control, bytes);
-  }
-}
 
 video::Size size(const std::uint32_t width, const std::uint32_t height) {
   return {static_cast<int>(width), static_cast<int>(height)};
@@ -39,12 +32,12 @@ void ScreenViewer::watch(const std::uint32_t screen, net::Link& link) {
     ++done_;
     wake_();
   });
-  sendControl(Watch{.number = ++number_, .screen = screen}, link);
+  send(Watch{.number = ++number_, .screen = screen}, net::Stream::control, link);
 }
 
 void ScreenViewer::stop(net::Link& link) {
   receiver_.reset();
-  sendControl(StopWatching{}, link);
+  send(StopWatching{}, net::Stream::control, link);
 }
 
 bool ScreenViewer::on(const net::Stream stream, const net::ByteView message) {
@@ -81,10 +74,10 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message) {
 
 void ScreenViewer::update(net::Link& link) {
   if (wantsWhole_.exchange(false)) {
-    sendControl(WantWhole{}, link);
+    send(WantWhole{}, net::Stream::control, link);
   }
   for (auto done = done_.exchange(0); done > 0; --done) {
-    sendControl(Done{}, link);
+    send(Done{}, net::Stream::control, link);
   }
 }
 

@@ -16,6 +16,7 @@ public:
     net::Endpoint endpoint;
     net::LinkId id{};
     std::function<void(const net::MessageReceived&)> onMessage{};
+    std::function<void(const net::Bytes&)> onDatagram{};
     // Returns when to call it again.
     std::function<net::Time(net::Time)> update{[](net::Time) { return net::Time::max(); }};
 
@@ -65,6 +66,8 @@ private:
     } else if (const auto* received = std::get_if<net::Received>(&*event)) {
       if (const auto* message = std::get_if<net::MessageReceived>(&received->event)) {
         side.onMessage(*message);
+      } else {
+        side.onDatagram(std::get<net::DatagramReceived>(received->event).data);
       }
     }
   }

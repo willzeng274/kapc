@@ -1,0 +1,124 @@
+#include <session/sound_share.hpp>
+
+#include "send.hpp"
+
+#include <deque>
+#include <mutex>
+#include <utility>
+
+namespace session {
+namespace {
+
+// While the network is busy sound gets old. More than this is not worth sending.
+constexpr std::size_t kMostWaiting = 10;
+
+} // namespace
+
+struct SoundShare::Outgoing {
+  sound::Encoder encoder; // Only used by the thread of the device.
+  std::mutex mutex;
+  std::deque<sound::Packet> packets;
+  std::shared_ptr<void> device; // Last, because it uses the others.
+
+  template <typename Open> Outgoing(const Open& open, const std::function<void()>& wake) {
+    device = open([this, wake](const std::span<const float> samples) {
+      encoder.give(samples);
+      while (auto packet = encoder.take()) {
+        const std::lock_guard lock{mutex};
+        packets.push_back(std::move(*packet));
+        if (packets.size() > kMostWaiting) {
+          packets.pop_front();
+        }
+      }
+      wake();
+    });
+  }
+
+  void send(const Source source, net::Link& link) {
+    const std::lock_guard lock{mutex};
+    for (const auto& packet : std::exchange(packets, {})) {
+      net::Bytes data;
+      const Sound sound{.source = source,
+                        .number = packet.number,
+                        .sound = packet.sound,
+                        .before = packet.before};
+      if (kapb::encode(sound, data)) {
+        link.sendDatagram(std::move(data));
+      }
+    }
+  }
+};
+
+struct SoundShare::Incoming {
+  sound::Player player;
+  std::shared_ptr<void> device; // Last, because it uses the other.
+
+  explicit Incoming(const Devices& devices) {
+    device = devices.speaker([this](const std::span<float> samples) { player.play(samples); });
+  }
+};
+
+SoundShare::Devices SoundShare::realDevices() {
+  return {.system =
+              [](sound::OnSamples onSamples) {
+                return std::make_shared<sound::SystemSound>(std::move(onSamples));
+              },
+          .microphone =
+              [](sound::OnSamples onSamples) {
+                return std::make_shared<sound::Microphone>(std::move(onSamples));
+              },
+          .speaker =
+              [](sound::Fill fill) { return std::make_shared<sound::Speaker>(std::move(fill)); }};
+}
+
+SoundShare::SoundShare(std::function<void()> wake, Devices devices)
+    : wake_{std::move(wake)}, devices_{std::move(devices)} {}
+SoundShare::~SoundShare() = default;
+
+void SoundShare::listen(const bool on, net::Link& link) {
+  listens_ = on;
+  if (!on) {
+    fromSystem_.reset();
+  }
+  send(WantSound{.on = on}, net::Stream::control, link);
+}
+
+void SoundShare::speak(const bool on) {
+  microphone_ = on ? std::make_unique<Outgoing>(devices_.microphone, wake_) : nullptr;
+}
+
+bool SoundShare::on(const net::ByteView message) {
+  const auto want = kapb::decode<WantSound>(message);
+  if (!want) {
+    return false;
+  }
+  if (want->on != (system_ != nullptr)) {
+    system_ = want->on ? std::make_unique<Outgoing>(devices_.system, wake_) : nullptr;
+  }
+  return true;
+}
+
+void SoundShare::onDatagram(const net::ByteView data) {
+  const auto message = kapb::decode<Sound>(data);
+  if (!message || (message->source == Source::system && !listens_)) {
+    return;
+  }
+  auto& incoming = message->source == Source::system ? fromSystem_ : fromMicrophone_;
+  if (!incoming) {
+    incoming = std::make_unique<Incoming>(devices_);
+  }
+  incoming->player.give({.number = message->number,
+                         .sound = {message->sound.begin(), message->sound.end()},
+                         .before = {message->before.begin(), message->before.end()}});
+}
+
+void SoundShare::update(net::Link& link) {
+  if (system_) {
+    system_->send(Source::system, link);
+  }
+  if (microphone_) {
+    microphone_->send(Source::microphone, link);
+  }
+}
+
+} // namespace session

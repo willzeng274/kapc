@@ -51,3 +51,133 @@ message Video = 5 {
   delay: u32               # Microseconds that a recent picture took to be shown.
   data: bytes<8000000>
 }
+
+# ---- mouse and keyboard ----
+#
+# All in the input stream, so they arrive in this order and before anything else.
+# The keys and buttons that are down go up again when the connection ends.
+
+message TakeControl = 10 {
+}
+
+message StopControl = 11 {
+}
+
+# The answer to TakeControl.
+message Controlled = 12 {
+  allowed: bool            # By the system. macOS asks the user first.
+}
+
+message Move = 13 {
+  screen: u32
+  x: u16                   # From 0 at the left to 65535 at the right.
+  y: u16                   # From 0 at the top to 65535 at the bottom.
+}
+
+enum Button : u8 {
+  left = 1
+  right = 2
+  middle = 3
+  back = 4
+  forward = 5
+}
+
+message Press = 14 {
+  button: Button
+  down: bool
+  clicks: u8               # 2 for the second press of a double click.
+}
+
+message Type = 15 {
+  key: u32                 # The page and usage of a USB keyboard.
+  down: bool               # Again while it is down to repeat it.
+}
+
+message Scroll = 16 {
+  right: i32               # In 120ths of a step of a wheel.
+  down: i32
+  smooth: bool             # From a trackpad.
+}
+
+enum Phase : u8 {
+  begin = 1
+  change = 2
+  end = 3
+}
+
+message Pinch = 17 {
+  phase: Phase
+  larger: i32              # In millionths of the size.
+}
+
+# ---- clipboard ----
+#
+# Sent whole when someone copies. Copied starts, a part for each format follows,
+# or more if it is large, and CopiedAll ends it.
+
+message Copied = 20 {
+}
+
+message CopiedPart = 21 {
+  item: u16                # macOS can copy several things at once.
+  type: string<255>
+  data: bytes<1000000>
+  more: bool               # The next part continues this one.
+}
+
+message CopiedAll = 22 {
+}
+
+# ---- messages ----
+
+message Say = 30 {
+  text: string<100000>
+}
+
+# ---- files ----
+
+message OfferFile = 40 {
+  id: u32                  # Picked by the one that has the file.
+  size: u64
+  name: string<255>
+}
+
+message AcceptFile = 41 {
+  id: u32
+}
+
+message FilePart = 42 {
+  id: u32
+  data: bytes<262144>
+}
+
+# The last part is on the disk of the other computer.
+message FileArrived = 43 {
+  id: u32
+}
+
+# From either side, at any time.
+message StopFile = 44 {
+  id: u32
+  sending: bool            # Whether the one that says this has the file.
+}
+
+# ---- sound ----
+
+# Asks for what the other computer plays.
+message WantSound = 50 {
+  on: bool
+}
+
+enum Source : u8 {
+  system = 1
+  microphone = 2
+}
+
+# Not in a stream. One that is late is of no use.
+message Sound = 51 {
+  source: Source
+  number: u32
+  sound: bytes<550>        # 10 ms in Opus.
+  before: bytes<550>       # The packet before it once more.
+}

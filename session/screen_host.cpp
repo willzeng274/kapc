@@ -1,6 +1,6 @@
 #include <session/screen_host.hpp>
 
-#include <session.hpp>
+#include "send.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -24,19 +24,6 @@ constexpr auto kLookAgainAfter = 1ms;
 // Frames that may be waiting to be shown, on top of those on their way. One is
 // being decoded, and the next is ready.
 constexpr std::size_t kMostWaiting = 2;
-
-void send(const video::Frame& frame, const std::uint32_t watch,
-          const std::chrono::microseconds delay, net::Link& link) {
-  static thread_local net::Bytes message;
-  const Video video{.watch = watch,
-                    .codec = frame.codec == video::Codec::h264 ? Codec::h264 : Codec::hevc,
-                    .whole = frame.whole,
-                    .delay = static_cast<std::uint32_t>(delay.count()),
-                    .data = frame.bytes};
-  if (kapb::encode(video, message)) {
-    link.send(net::Stream::video, message);
-  }
-}
 
 } // namespace
 
@@ -77,10 +64,7 @@ void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Lin
                       .pixels_high = static_cast<std::uint32_t>(screen.pixels.height)});
     names += screen.name + "\n";
   }
-  net::Bytes message;
-  if (kapb::encode(Screens{.places = places, .names = names}, message)) {
-    link.send(net::Stream::control, message);
-  }
+  send(Screens{.places = places, .names = names}, net::Stream::control, link);
   // It may have another size now.
   if (watched_) {
     watched_->ended = true;
@@ -137,7 +121,13 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     });
   }
   while (const auto made = watched.sender.take()) {
-    send(made->frame, watched.number, watched.delay, link);
+    const auto& frame = made->frame;
+    send(Video{.watch = watched.number,
+               .codec = frame.codec == video::Codec::h264 ? Codec::h264 : Codec::hevc,
+               .whole = frame.whole,
+               .delay = static_cast<std::uint32_t>(watched.delay.count()),
+               .data = frame.bytes},
+         net::Stream::video, link);
     watched.notDone.push_back(made->shown);
   }
   const auto unsent = link.unsent(net::Stream::video);

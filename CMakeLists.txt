@@ -20,6 +20,7 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 if(NOT MSVC)
   # Some optimisation, because the tests simulate minutes of network traffic.
   set(CMAKE_C_FLAGS_DEBUG "-g -O1")
@@ -45,6 +46,10 @@ option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare w
 add_subdirectory(kapb)
 add_subdirectory(net)
 add_subdirectory(video)
+add_subdirectory(input)
+add_subdirectory(clipboard)
+add_subdirectory(sound)
+add_subdirectory(desktop)
 add_subdirectory(session)
 
 include(Format)

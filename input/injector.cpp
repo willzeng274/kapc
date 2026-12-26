@@ -1,0 +1,63 @@
+#include "native.hpp"
+
+namespace input {
+
+Injector::Injector(std::unique_ptr<Native> native) : native_{std::move(native)} {}
+Injector::~Injector() {
+  if (native_) {
+    releaseAll();
+  }
+}
+Injector::Injector(Injector&&) noexcept = default;
+Injector& Injector::operator=(Injector&&) noexcept = default;
+
+std::optional<Injector> Injector::make() {
+  auto native = Native::make();
+  return native ? std::optional{Injector{std::move(native)}} : std::nullopt;
+}
+
+void Injector::move(const double x, const double y) {
+  native_->move(x, y, buttons_);
+}
+
+void Injector::button(const Button button, const bool down, const int clicks) {
+  if (down ? buttons_.insert(button).second : buttons_.erase(button) > 0) {
+    native_->button(button, down, clicks);
+  }
+}
+
+void Injector::scroll(const int right, const int down, const bool smooth) {
+  native_->scroll(right, down, smooth);
+}
+
+void Injector::key(const Key key, const bool down) {
+  const auto code = toCode(key);
+  const bool changes = down ? keys_.insert(key).second : keys_.erase(key) > 0;
+  const bool repeats = !changes && down && !isModifier(key) && key != kCapsLock;
+  if (code && (changes || repeats)) {
+    native_->key(*code, key, down, repeats);
+  }
+}
+
+void Injector::pinch(const Phase phase, const double larger) {
+  // One that begins twice lost its end, and one that never began means nothing.
+  if (phase == Phase::begin && pinching_) {
+    native_->pinch(Phase::end, 0);
+  } else if (phase != Phase::begin && !pinching_) {
+    return;
+  }
+  pinching_ = phase != Phase::end;
+  native_->pinch(phase, larger);
+}
+
+void Injector::releaseAll() {
+  while (!keys_.empty()) {
+    key(*keys_.begin(), false);
+  }
+  while (!buttons_.empty()) {
+    button(*buttons_.begin(), false, 1);
+  }
+  pinch(Phase::end, 0);
+}
+
+} // namespace input
