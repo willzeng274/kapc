@@ -27,6 +27,10 @@ if(NOT MSVC)
   set(CMAKE_OBJCXX_FLAGS_DEBUG "-g -O1")
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(WIN32)
+  # Next to the DLLs they need.
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CTest)
@@ -41,5 +45,6 @@ option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare w
 add_subdirectory(kapb)
 add_subdirectory(net)
 add_subdirectory(video)
+add_subdirectory(session)
 
 include(Format)

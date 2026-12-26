@@ -1,0 +1,39 @@
+#pragma once
+
+#include <net/link.hpp>
+#include <video/screen.hpp>
+#include <video/sender.hpp>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace session {
+
+// Shows a screen of this computer to one that asks for it.
+class ScreenHost {
+public:
+  // Starts to take pictures, until what it returns is gone.
+  using Take =
+      std::function<std::shared_ptr<void>(std::uint32_t screen, video::Capture::OnPicture)>;
+  static std::shared_ptr<void> takeFromScreen(std::uint32_t screen, video::Capture::OnPicture);
+
+  // wake is called on another thread when it is time for update.
+  ScreenHost(std::function<void()> wake, Take take = takeFromScreen);
+  ~ScreenHost();
+
+  // Call it once connected, and when the screens change.
+  void tellScreens(const std::vector<video::Screen>& screens, net::Link& link);
+  // False if the message is about something else.
+  bool on(net::ByteView message, net::Link& link, net::Time now);
+  // Returns when to call it again.
+  [[nodiscard]] net::Time update(net::Link& link, net::Time now);
+
+private:
+  struct Watched;
+  std::function<void()> wake_;
+  Take take_;
+  std::unique_ptr<Watched> watched_;
+};
+
+} // namespace session

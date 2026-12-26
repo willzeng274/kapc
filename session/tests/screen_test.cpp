@@ -1,0 +1,164 @@
+#include "connected.hpp"
+
+#include <session/screen_host.hpp>
+#include <session/screen_viewer.hpp>
+
+#include <session.hpp>
+
+#include <atomic>
+#include <mutex>
+#include <thread>
+
+using video::Size;
+
+namespace {
+
+constexpr Size kSize{320, 180};
+
+video::Picture plain(const std::uint32_t colour) {
+  return video::fromPixels(
+      std::vector<std::uint32_t>(static_cast<std::size_t>(kSize.width * kSize.height), colour),
+      kSize);
+}
+
+// Side a has a screen of one colour, and side b can watch it.
+struct Watching {
+  Connected both;
+  std::mutex mutex;
+  std::uint32_t seen{};
+  int started{};
+  bool works{true};
+  std::chrono::milliseconds slow{0};
+  std::uint32_t asked{};
+  std::weak_ptr<void> taking;
+  video::Capture::OnPicture give;
+
+  session::ScreenHost host{[this] { both.a.endpoint.wake(); },
+                           [this](const std::uint32_t screen, video::Capture::OnPicture onPicture) {
+                             ++started;
+                             asked = screen;
+                             if (works) {
+                               onPicture(plain(0xFF2040C0));
+                             } else {
+                               onPicture(std::nullopt);
+                             }
+                             give = std::move(onPicture);
+                             const auto held = std::make_shared<int>();
+                             taking = held;
+                             return held;
+                           }};
+  session::ScreenViewer viewer{[this] { both.b.endpoint.wake(); },
+                               [this](const video::Picture& picture) {
+                                 std::this_thread::sleep_for(slow);
+                                 const std::lock_guard lock{mutex};
+                                 seen = toPixels(picture).front();
+                               }};
+
+  Watching() {
+    both.a.onMessage = [this](const net::MessageReceived& received) {
+      host.on(received.message, both.a.link(), net::Clock::now());
+    };
+    both.a.update = [this](const net::Time now) { return host.update(both.a.link(), now); };
+    both.b.onMessage = [this](const net::MessageReceived& received) {
+      viewer.on(received.stream, received.message);
+    };
+    both.b.update = [this](net::Time) {
+      viewer.update(both.b.link());
+      return net::Time::max();
+    };
+  }
+
+  // Colours change a little on the way.
+  bool sees(const std::uint32_t colour) {
+    const std::lock_guard lock{mutex};
+    for (const int shift : {0, 8, 16}) {
+      if (std::abs(static_cast<int>(seen >> shift & 0xFF) -
+                   static_cast<int>(colour >> shift & 0xFF)) > 10) {
+        return false;
+      }
+    }
+    return seen != 0;
+  }
+};
+
+} // namespace
+
+TEST_CASE("the viewer learns which screens there are") {
+  Watching test;
+  const std::vector<video::Screen> screens{
+      {.id = 7, .name = "Büro", .pixels = {3840, 2160}, .place = {1920, 1080}},
+      {.id = 9, .name = "", .pixels = {800, 600}, .left = -800, .top = 20, .place = {800, 600}}};
+  test.host.tellScreens(screens, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return test.viewer.screens().size() == 2; }));
+  const auto& first = test.viewer.screens()[0];
+  CHECK(first.id == 7);
+  CHECK(first.name == "Büro");
+  CHECK(first.pixels == Size{3840, 2160});
+  CHECK(first.place == Size{1920, 1080});
+  const auto& second = test.viewer.screens()[1];
+  CHECK(second.name.empty());
+  CHECK(second.left == -800);
+  CHECK(second.top == 20);
+}
+
+TEST_CASE("the viewer sees the screen it asked for until it stops") {
+  Watching test;
+  test.viewer.watch(7, test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  CHECK(test.asked == 7);
+  test.give(plain(0xFF30A050));
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
+  test.viewer.stop(test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.taking.expired(); }));
+}
+
+TEST_CASE("a screen that cannot be captured is tried again") {
+  Watching test;
+  test.works = false;
+  test.viewer.watch(7, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.started == 1; }));
+  test.works = true;
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  CHECK(test.started == 2);
+}
+
+TEST_CASE("the picture comes back after a frame that cannot be decoded") {
+  Watching test;
+  test.viewer.watch(7, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  net::Bytes damaged;
+  const net::Bytes nonsense(100, std::byte{1});
+  REQUIRE(kapb::encode(
+      session::Video{
+          .watch = 1, .codec = session::Codec::h264, .whole = true, .delay = 0, .data = nonsense},
+      damaged));
+  test.viewer.on(net::Stream::video, damaged);
+  // Only a whole frame can be shown now.
+  test.give(plain(0xFF30A050));
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
+}
+
+TEST_CASE("a viewer that is slow gets fewer pictures instead of old ones") {
+  Watching test;
+  test.slow = std::chrono::milliseconds{50};
+  test.viewer.watch(7, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  const auto start = net::Clock::now();
+  auto next = start;
+  std::uint32_t shade = 0;
+  // Much faster than it can show them.
+  test.both.runUntil([&] {
+    const auto now = net::Clock::now();
+    if (now >= next) {
+      next += std::chrono::milliseconds{10};
+      test.give(plain(0xFF000000 | (shade += 0x030201)));
+    }
+    return now - start > std::chrono::seconds{2};
+  });
+  test.give(plain(0xFF30A050));
+  const auto last = net::Clock::now();
+  CHECK(test.both.runUntil([&] { return test.sees(0xFF30A050); }));
+  CHECK(net::Clock::now() - last < std::chrono::milliseconds{400});
+  CHECK(test.viewer.delay() > test.slow);
+  CHECK(test.viewer.delay() < std::chrono::milliseconds{400});
+}

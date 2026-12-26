@@ -14,7 +14,8 @@ if(WIN32)
     target_link_libraries(ffmpeg INTERFACE "${ffmpeg_build_SOURCE_DIR}/lib/lib${LIBRARY}.dll.a")
   endforeach()
   # Programs only start with the DLLs next to them.
-  set(FFMPEG_DLLS "${ffmpeg_build_SOURCE_DIR}/bin")
+  file(COPY "${ffmpeg_build_SOURCE_DIR}/bin/" DESTINATION "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+       FILES_MATCHING PATTERN "*.dll")
 else()
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(FFMPEG_LIBRARIES REQUIRED IMPORTED_TARGET libavcodec libavdevice
