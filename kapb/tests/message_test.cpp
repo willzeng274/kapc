@@ -1,4 +1,4 @@
-#include <kapb/message.hpp>
+#include <hello.hpp>
 
 #include <doctest/doctest.h>
 
@@ -12,37 +12,7 @@
 
 namespace {
 
-enum class System : std::uint8_t { macos = 1, windows = 2 };
-constexpr bool isKnown(const System value) {
-  return value == System::macos || value == System::windows;
-}
-
-struct Screen {
-  std::uint16_t width{};
-  std::uint16_t height{};
-
-  static constexpr std::size_t kSize = 4;
-  template <typename Self, typename Visitor> static bool visit(Self& self, Visitor& visitor) {
-    return visitor(self.width) && visitor(self.height);
-  }
-  bool operator==(const Screen&) const = default;
-};
-
-struct Hello {
-  System system{};
-  bool ready{};
-  std::array<std::uint8_t, 2> key{};
-  std::string_view name;
-  std::span<const std::byte> icon;
-  kapb::List<Screen> screens;
-
-  static constexpr kapb::Identity kIdentity{.schema = 7, .message = 2};
-  static constexpr std::size_t kFixedSize = 16;
-  template <typename Self, typename Visitor> static bool visit(Self& self, Visitor& visitor) {
-    return visitor(self.system) && visitor(self.ready) && visitor(self.key) &&
-           visitor(self.name, 8) && visitor(self.icon, 4) && visitor(self.screens, 3);
-  }
-};
+using namespace hello;
 
 using Bytes = std::vector<std::byte>;
 
@@ -98,6 +68,25 @@ TEST_CASE("a message comes back as it was sent") {
   Bytes again;
   REQUIRE(kapb::encode(*hello, again));
   CHECK(again == kExample);
+}
+
+TEST_CASE("a message can be empty") {
+  Bytes out;
+  REQUIRE(kapb::encode(Bye{}, out));
+  CHECK(out == bytes({7, 0, 3, 0, 0, 0}));
+  CHECK(kapb::decode<Bye>(out));
+}
+
+TEST_CASE("the largest size covers a full message") {
+  const std::array<Screen, 3> screens{};
+  const Bytes icon(4);
+  auto full = example();
+  full.name = "12345678";
+  full.icon = icon;
+  full.screens = screens;
+  Bytes out;
+  REQUIRE(kapb::encode(full, out));
+  CHECK(out.size() == Hello::kLargestSize);
 }
 
 TEST_CASE("a message says what it is") {
