@@ -1,0 +1,105 @@
+#include "machine.hpp"
+
+#include <native.hpp>
+
+#include <algorithm>
+
+// The mouse and keyboard.
+class Machine::Hands final : public input::Injector::Native {
+public:
+  explicit Hands(Machine& machine) : machine_{machine} { machine_.controlled = true; }
+  ~Hands() override { machine_.controlled = false; }
+
+  void move(double, double, const std::set<input::Button>&) override {}
+  void button(const input::Button button, const bool down, int) override {
+    down ? static_cast<void>(machine_.buttonsDown.insert(button))
+         : static_cast<void>(machine_.buttonsDown.erase(button));
+  }
+  void scroll(int, int, bool) override {}
+  void key(int, const input::Key key, const bool down, bool) override {
+    down ? static_cast<void>(machine_.keysDown.insert(key))
+         : static_cast<void>(machine_.keysDown.erase(key));
+  }
+
+private:
+  Machine& machine_;
+};
+
+namespace {
+
+net::Key makeSecret(std::mt19937_64& random) {
+  net::Key secret;
+  std::ranges::generate(secret, [&] { return static_cast<std::byte>(random()); });
+  return secret;
+}
+
+} // namespace
+
+Machine::Machine(World& world, const std::string& name)
+    : settings{.secret = makeSecret(world.random()), .name = name, .known = {}}, world_{world},
+      host_{world.add()} {
+  start();
+}
+Machine::~Machine() {
+  crash();
+}
+
+net::Key Machine::key() const {
+  return net::keyPairFrom(settings.secret).open;
+}
+
+session::Session::Parts Machine::parts() {
+  const auto silence = [](const auto&) { return std::make_shared<int>(); };
+  return {
+      .wake = {},
+      .onPicture = {},
+      .take =
+          [this](std::uint32_t, bool, const auto&) {
+            ++watching;
+            return std::shared_ptr<void>{&watching,
+                                         [](void* count) { --*static_cast<int*>(count); }};
+          },
+      .makeInjector = [this] { return input::Injector{std::make_unique<Hands>(*this)}; },
+      .look = [] { return std::nullopt; },
+      .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
+}
+
+void Machine::start() {
+  crash();
+  node_ = std::make_unique<app::Node>(
+      world_.plug(host_), settings,
+      app::Node::Parts{
+          .onView = [this](app::View now) { view = std::move(now); },
+          .onPicture = [](const net::Key&, const video::Picture&) {},
+          .onCopied = [this](clipboard::Content content) { copied = std::move(content); },
+          .onSettings = [this](const app::Settings& changed) { settings = changed; },
+          .onNotice = [this](const app::Notice& notice) { notices.push_back(notice); },
+          .lookUp = [this](const std::string& host, std::uint16_t,
+                           const auto& done) { done(world_.lookUp(host)); },
+          .portOfOthers = World::kPort,
+          .session = [this] { return parts(); }});
+  node_->setScreens(
+      {{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}},
+       {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 320, .place = {320, 180}}});
+  world_.start(host_, [this] { node_->run(); });
+}
+
+void Machine::stop() {
+  node_->sayGoodbye();
+  crash();
+}
+
+void Machine::crash() {
+  world_.crash(host_);
+  node_.reset();
+  view = {};
+}
+
+app::Computer Machine::sees(const Machine& other) const {
+  const auto found = std::ranges::find(view.computers, other.key(), &app::Computer::key);
+  return found == view.computers.end() ? app::Computer{} : *found;
+}
+
+bool Machine::wasTold(const app::Notice::What what) const {
+  return std::ranges::find(notices, what, &app::Notice::what) != notices.end();
+}

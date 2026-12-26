@@ -1,11 +1,12 @@
 # What two computers say before they trust each other.
 schema meeting = 4
 
-# The first message, from both. They only pair if one of them does not know the
-# other.
+# The first message, from both. They pair if one of them does not know the other
+# and someone asked for it at the one that calls. Otherwise both forget the other.
 message Meet = 1 {
   name: string<255>        # Of the computer.
   known: bool
+  pair: bool               # Only from the one that calls.
 }
 
 # How they agree on a code is in net/pairing.hpp. The caller starts.

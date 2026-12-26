@@ -14,8 +14,8 @@ struct Meetings {
   Meeting b;
 
   Meetings(const bool aKnowsB, const bool bKnowsA, const net::Hash& atA = {},
-           const net::Hash& atB = {})
-      : a{true, aKnowsB, atA}, b{false, bKnowsA, atB} {
+           const net::Hash& atB = {}, const Meeting::Call call = Meeting::Call::fromUsToPair)
+      : a{call, aKnowsB, atA}, b{Meeting::Call::fromThem, bKnowsA, atB} {
     connect(both.a, a);
     connect(both.b, b);
     a.start("Laptop", both.a.link());
@@ -56,6 +56,14 @@ TEST_CASE("both people have to agree when one computer is new") {
     test.a.enter(test.b.code(), test.both.a.link());
   }
   CHECK(test.reach(Stage::done, Stage::done));
+}
+
+TEST_CASE("both forget the other when one did and nobody wants to pair them") {
+  for (const bool callerKnows : {true, false}) {
+    CAPTURE(callerKnows);
+    Meetings test{callerKnows, !callerKnows, {}, {}, Meeting::Call::fromUs};
+    CHECK(test.reach(Stage::forgotten, Stage::forgotten));
+  }
 }
 
 TEST_CASE("a wrong code ends it") {

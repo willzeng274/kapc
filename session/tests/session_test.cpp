@@ -94,6 +94,27 @@ TEST_CASE("one computer uses another after it was allowed to") {
   CHECK(!test.a.isControlled());
 }
 
+TEST_CASE("a computer that stopped using another has to ask again") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.pictures > 0 && test.a.isControlled(); }));
+
+  test.b.stopUsing(test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.a.theirs() == Access::none; }));
+  CHECK(test.taking == 0);
+  CHECK(!test.a.isControlled());
+  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  test.both.runFor(std::chrono::milliseconds{50});
+  CHECK(test.taking == 0);
+  CHECK(!test.a.isControlled());
+}
+
 TEST_CASE("nothing can be seen or used without being allowed to") {
   Pair test;
   test.b.askToUse(test.both.b.link());

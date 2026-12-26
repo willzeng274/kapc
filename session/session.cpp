@@ -16,17 +16,26 @@ void Session::askToUse(net::Link& link) {
   send(AskToUse{}, net::Stream::control, link);
 }
 
-void Session::answer(const bool allowed, net::Link& link) {
-  theirs_ = allowed ? Access::allowed : Access::refused;
-  send(MayUse{.allowed = allowed}, net::Stream::control, link);
-  if (allowed) {
-    tellScreens(link);
-    return;
-  }
+void Session::stopUsing(net::Link& link) {
+  ours_ = Access::none;
+  viewer_.stop(link);
+  controller_.stop(link);
+  sound_.listen(false, link);
+  sound_.speak(false);
+  send(StopUsing{}, net::Stream::control, link);
+}
+
+void Session::stopForThem() {
   host_.stop();
   host_.showPointer(true);
   control_.stop();
   sound_.stopForThem();
+}
+
+void Session::answer(const bool allowed, net::Link& link) {
+  theirs_ = allowed ? Access::allowed : Access::refused;
+  send(MayUse{.allowed = allowed}, net::Stream::control, link);
+  allowed ? tellScreens(link) : stopForThem();
 }
 
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
@@ -49,6 +58,11 @@ void Session::say(const std::string& text, net::Link& link) {
 bool Session::onGeneral(const net::ByteView message) {
   if (kapb::decode<AskToUse>(message)) {
     theirs_ = Access::asked;
+    return true;
+  }
+  if (kapb::decode<StopUsing>(message)) {
+    theirs_ = Access::none;
+    stopForThem();
     return true;
   }
   if (const auto may = kapb::decode<MayUse>(message)) {

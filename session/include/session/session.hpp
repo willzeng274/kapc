@@ -40,6 +40,7 @@ public:
   // ---- using the other computer ----
 
   void askToUse(net::Link& link);
+  void stopUsing(net::Link& link);
   [[nodiscard]] Access ours() const { return ours_; }
   ScreenViewer& viewer() { return viewer_; }
   Controller& controller() { return controller_; }
@@ -73,6 +74,7 @@ public:
 private:
   bool onGeneral(net::ByteView message);
   void tellScreens(net::Link& link);
+  void stopForThem();
 
   Access ours_{};
   Access theirs_{};

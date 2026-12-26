@@ -11,6 +11,10 @@ message MayUse = 61 {
   allowed: bool
 }
 
+# It has to ask again after this.
+message StopUsing = 62 {
+}
+
 # ---- screens ----
 #
 # The one that has the screens tells which there are, as soon as it is connected
