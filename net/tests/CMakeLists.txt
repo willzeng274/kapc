@@ -7,6 +7,7 @@ add_executable(
   handshake_test.cpp
   link_test.cpp
   network.cpp
+  pairing_test.cpp
   rate_test.cpp
   stream_test.cpp
 )

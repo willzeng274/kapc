@@ -11,6 +11,7 @@ add_library(
   endpoint.cpp
   handshake.cpp
   link.cpp
+  pairing.cpp
   ranges.cpp
   rate.cpp
   socket.cpp
