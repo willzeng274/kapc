@@ -4,7 +4,7 @@ Use one computer from another. See its screen, use your own keyboard and mouse o
 
 This repository is being built one piece at a time. Each piece is finished and tested before the next one starts.
 
-1. **kapb**, the format of every message. Everything else sends messages, so it comes first.
+1. **[kapb](kapb)**, the format of every message. Everything else sends messages, so it comes first.
 2. **Connections**: pairing two computers, encryption, and moving between networks without dropping.
 3. **Video transport**: packets, repairing losses, and choosing a bitrate. Built against a simulated network, so bad connections can be repeated exactly.
 4. **Screens**: capturing, encoding, decoding and showing them on each system.
