@@ -115,6 +115,68 @@ TEST_CASE("a computer that stopped using another has to ask again") {
   CHECK(!test.a.isControlled());
 }
 
+TEST_CASE("nothing goes on while one of them pauses it") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  const auto start = [&] {
+    test.b.controller().take(test.both.b.link());
+    session::ClipboardShare::send({{{"text/plain", {std::byte{'h'}}}}}, test.both.b.link());
+  };
+  test.b.viewer().watch(7, 0, test.both.b.link());
+  start();
+  const auto goesOn = [&] { return test.taking == 1 && test.a.isControlled(); };
+  REQUIRE(test.both.runUntil([&] { return goesOn() && test.pictures > 0; }));
+  CHECK(test.a.copied());
+
+  const auto isStill = [&] {
+    start();
+    test.both.runFor(std::chrono::milliseconds{50}); // Some were on their way.
+    const int before = test.pictures;
+    test.both.runFor(std::chrono::milliseconds{50});
+    return test.taking == 0 && !test.a.isControlled() && !test.a.copied() &&
+           test.pictures == before && !test.a.isSharing() && !test.b.isSharing();
+  };
+  test.a.pauseForThem(true, test.both.a.link());
+  CHECK(!goesOn());
+  REQUIRE(test.both.runUntil([&] { return test.b.paused().byThem; }));
+  CHECK(isStill());
+  test.b.pause(true, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.pausedForThem().byThem; }));
+  // Both have to end it.
+  test.a.pauseForThem(false, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.paused().byThem; }));
+  CHECK(isStill());
+  // What was asked for meanwhile starts then.
+  test.b.pause(false, test.both.b.link());
+  CHECK(test.both.runUntil(goesOn));
+}
+
+TEST_CASE("the computer that is used can end a part of it") {
+  Pair test;
+  test.b.askToUse(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
+  test.a.answer(true, test.both.a.link());
+  REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
+  test.b.viewer().watch(7, 0, test.both.b.link());
+  test.b.controller().take(test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.taking == 1 && test.a.isControlled(); }));
+
+  test.a.takeBack(test.both.a.link());
+  CHECK(!test.a.isControlled());
+  CHECK(test.taking == 1);
+  CHECK(test.both.runUntil([&] { return test.pointer; }));
+  CHECK(test.both.runUntil([&] { return test.b.tookBack(); }));
+  test.a.stopShowing(test.both.a.link());
+  CHECK(test.taking == 0);
+  CHECK(test.both.runUntil([&] { return test.b.stoppedShowing(); }));
+  // It may start again.
+  test.b.viewer().watch(7, 0, test.both.b.link());
+  CHECK(test.both.runUntil([&] { return test.taking == 1; }));
+}
+
 TEST_CASE("nothing can be seen or used without being allowed to") {
   Pair test;
   test.b.askToUse(test.both.b.link());

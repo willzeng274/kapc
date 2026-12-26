@@ -30,6 +30,19 @@ enum class Stage : std::uint8_t {
   connected,
 };
 
+// How we want to use another computer. Goes on after the connection was lost.
+struct Use {
+  std::optional<std::uint32_t> screen{}; // The main one if empty.
+  bool show{true};
+  bool visible{true}; // Whether anyone can see the window. If not, no video comes.
+  bool paused{};
+  bool control{true};
+  bool clipboard{true};
+  bool listen{true};
+  bool speak{};
+  bool operator==(const Use&) const = default;
+};
+
 // Another computer, as it is at one moment.
 struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
@@ -43,10 +56,15 @@ struct Computer {
   std::vector<session::Said> said{};
   std::vector<session::File> files{};
 
+  // Nothing unless we use it, or want to.
+  std::optional<Use> use{};
+
   // While connected.
   session::Access ours{};   // Whether we may use it.
   session::Access theirs{}; // Whether it may use us.
-  bool isUsed{};            // By us, or we are waiting to.
+  session::Pause paused{};  // Of what we see.
+  session::Pause pausedForThem{};
+  bool watchesUs{};
   bool controlsUs{};
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
@@ -63,21 +81,14 @@ struct Notice {
     noAnswer,
     notPaired, // Another code, or the other person did not want to.
     forgotten, // By the other computer, so this one did the same.
+    refused,   // We may not use the other computer.
+    ended,     // We did, until someone ended it there.
     said,      // The other computer wrote something.
     offered,   // It wants to send a file.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.
   std::string computer{};
-};
-
-// How we want to use another computer. Goes on after the connection was lost.
-struct Use {
-  std::optional<std::uint32_t> screen{}; // The main one if empty.
-  bool watch{true};                      // Not while nobody can see the window.
-  bool control{true};
-  bool listen{true};
-  bool speak{};
 };
 
 // What a node knows, at one moment.
@@ -136,14 +147,20 @@ public:
   // Tries at once to reach a computer that is away.
   void refresh(const net::Key& key);
 
-  void use(const net::Key& key, const Use& use);
+  // Asks for it, as soon as the other computer can be reached. Then goes on until
+  // stopUsing, or until someone there ends it.
+  void use(const net::Key& key);
+  // Does nothing if it is not used.
+  void changeUse(const net::Key& key, const std::function<void(Use&)>& change);
   void stopUsing(const net::Key& key);
-  void answer(const net::Key& key, bool allowed);
 
-  // For everything else that happens in a connection. Does nothing if there is none.
-  using Act = std::function<void(session::Session&, net::Link&)>;
-  void act(const net::Key& key, const Act& act);
-  // The same for mouse and keyboard, which nobody sees in the view.
+  // For the other direction. It can be ended with an answer, too.
+  void answer(const net::Key& key, bool allowed);
+  void pauseForThem(const net::Key& key, bool on);
+  void stopShowing(const net::Key& key);
+  void takeBack(const net::Key& key);
+
+  // Uses the mouse and the keyboard there, if it may.
   using Control = std::function<void(session::Controller&, net::Link&)>;
   void control(const net::Key& key, const Control& use);
 
@@ -181,6 +198,10 @@ private:
   void progress(Peer& peer);
   void startSession(Peer& peer);
   void remember(const Peer& peer);
+  [[nodiscard]] std::string nameOf(const Peer& peer);
+  [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
+  void onReceived(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
+  void onSession(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
   void applyUse(Peer& peer);
   // Returns when to call it again.
   net::Time callAgain(net::Time now);
@@ -203,7 +224,12 @@ private:
   std::map<net::Key, Nearby> found_;
   std::map<net::Key, session::Chat> chats_;
   std::map<net::Key, session::FileShare> files_;
-  std::map<net::Key, net::Time> allowedUntil_;
+  // What goes on for another computer that uses us, when its connection was lost.
+  struct Allowed {
+    net::Time until;
+    bool paused{};
+  };
+  std::map<net::Key, Allowed> allowed_;
   std::map<net::Key, net::Time> callAgainAt_;
   bool changed_{true};
   net::Time published_{};

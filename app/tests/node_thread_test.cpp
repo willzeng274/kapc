@@ -96,7 +96,7 @@ TEST_CASE("a node works on its own thread, with a real network and real video") 
       laptop.waitFor([](auto& each) { return each.stage == app::Stage::typeCode; });
   laptop.thread.tell([&](app::Node& node) { node.enter(atLaptop.key, atDesk.code); });
   desk.thread.tell([&](app::Node& node) { node.approve(atDesk.key); });
-  laptop.thread.tell([&](app::Node& node) { node.use(atLaptop.key, {}); });
+  laptop.thread.tell([&](app::Node& node) { node.use(atLaptop.key); });
   desk.waitFor([](auto& each) { return each.theirs == session::Access::asked; });
   desk.thread.tell([&](app::Node& node) { node.answer(atDesk.key, true); });
   desk.waitFor([](auto& each) { return each.controlsUs; });

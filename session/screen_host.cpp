@@ -90,6 +90,13 @@ void ScreenHost::stop() {
   watched_.reset();
 }
 
+void ScreenHost::pause(const bool on) {
+  if (std::exchange(isPaused_, on) != on && watched_) {
+    watched_->pictures.reset();
+    watched_->startAgain();
+  }
+}
+
 void ScreenHost::showPointer(const bool shows) {
   if (std::exchange(withPointer_, shows) != shows && watched_) {
     watched_->startAgain();
@@ -132,6 +139,10 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     return net::Time::max();
   }
   auto& watched = *watched_;
+  if (isPaused_) {
+    static_cast<void>(watched.sender.take()); // It may just have finished one.
+    return net::Time::max();
+  }
   if (watched.ended && now >= watched.startAt) {
     watched.pictures.reset();
     watched.ended = false;

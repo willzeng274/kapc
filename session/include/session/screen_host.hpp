@@ -26,6 +26,9 @@ public:
   // Call it once connected, and when the screens change.
   void tellScreens(const std::vector<video::Screen>& screens, net::Link& link);
   void stop();
+  [[nodiscard]] bool isWatched() const { return watched_ != nullptr; }
+  // Whoever watches keeps the last picture.
+  void pause(bool on);
   // Whoever uses the mouse of this computer from another one sees the pointer
   // there without any delay, so the video does not need it.
   void showPointer(bool shows);
@@ -39,6 +42,7 @@ private:
   std::function<void()> wake_;
   Take take_;
   bool withPointer_{true};
+  bool isPaused_{};
   std::unique_ptr<Watched> watched_;
 };
 

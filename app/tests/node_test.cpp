@@ -39,7 +39,7 @@ struct Two {
   }
   // The laptop uses the desk.
   void use() {
-    laptop.node().use(desk.key(), {});
+    laptop.node().use(desk.key());
     REQUIRE(eventually([&] { return desk.sees(laptop).theirs == Access::asked; }));
     CHECK(desk.watching == 0);
     CHECK(!desk.controlled);
@@ -144,21 +144,23 @@ TEST_CASE("one uses the other after it was allowed, also after a lost connection
   CHECK(two.eventually([&] { return two.laptop.sees(two.desk).watched == 7; }));
 
   SUBCASE("the one that uses it starts again by itself") {
-    two.desk.node().act(two.laptop.key(), [](auto&, net::Link& link) { link.close(); });
+    two.world.cut(two.desk.host(), true);
     CHECK(two.eventually([&] { return !two.isUsed(); }));
-    CHECK(two.world.runUntil([&] { return two.isUsed(); }, 3s));
+    two.world.cut(two.desk.host(), false);
+    CHECK(two.world.runUntil([&] { return two.isUsed(); }, 5s));
   }
   SUBCASE("until it does not want to any more") {
     two.laptop.node().stopUsing(two.desk.key());
     CHECK(two.eventually([&] { return !two.desk.controlled && two.desk.watching == 0; }));
     CHECK(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::none; }));
     // The next time it has to ask again.
-    two.laptop.node().use(two.desk.key(), {});
+    two.laptop.node().use(two.desk.key());
     CHECK(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
   }
   SUBCASE("or the other one ends it") {
     two.desk.node().answer(two.laptop.key(), false);
-    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).ours == Access::refused; }));
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::ended); }));
+    CHECK(two.eventually([&] { return !two.laptop.sees(two.desk).use; }));
     CHECK(!two.desk.controlled);
     CHECK(two.desk.watching == 0);
   }
@@ -222,13 +224,79 @@ TEST_CASE("a file goes to another computer, or fails when that is lost") {
   std::filesystem::remove_all(folder);
 }
 
+TEST_CASE("someone who may not use a computer is told, and can ask again") {
+  Two two;
+  two.pair();
+  for (int time = 0; time < 2; ++time) {
+    two.laptop.notices.clear();
+    two.laptop.node().use(two.desk.key());
+    REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).theirs == Access::asked; }));
+    two.desk.node().answer(two.laptop.key(), false);
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::refused); }));
+    CHECK(two.eventually([&] { return !two.laptop.sees(two.desk).use; }));
+  }
+}
+
+TEST_CASE("both computers can pause, stop and start again") {
+  Two two;
+  two.pair();
+  two.use();
+  const auto change = [&](const auto& how) { two.laptop.node().changeUse(two.desk.key(), how); };
+  const auto isStill = [&] { return two.desk.watching == 0 && !two.desk.controlled; };
+
+  SUBCASE("the one that uses it pauses") {
+    change([](app::Use& use) { use.paused = true; });
+    CHECK(two.eventually([&] { return two.desk.sees(two.laptop).pausedForThem.byThem; }));
+    CHECK(isStill());
+    change([](app::Use& use) { use.paused = false; });
+  }
+  SUBCASE("the one that is used pauses, also over a lost connection") {
+    two.desk.node().pauseForThem(two.laptop.key(), true);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).paused.byThem; }));
+    CHECK(isStill());
+    two.world.cut(two.desk.host(), true);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));
+    two.world.cut(two.desk.host(), false);
+    CHECK(two.eventually([&] { return two.laptop.sees(two.desk).paused.byThem; }));
+    two.world.run(1min);
+    CHECK(isStill());
+    two.desk.node().pauseForThem(two.laptop.key(), false);
+  }
+  SUBCASE("the one that uses it stops") {
+    change([](app::Use& use) { use.show = false; });
+    CHECK(two.eventually(isStill));
+    CHECK(two.desk.sees(two.laptop).theirs == Access::allowed);
+    change([](app::Use& use) { use.show = true; });
+  }
+  SUBCASE("the one that is used stops") {
+    two.desk.node().stopShowing(two.laptop.key());
+    CHECK(two.eventually([&] {
+      const auto use = two.laptop.sees(two.desk).use;
+      return use && !use->show;
+    }));
+    CHECK(isStill());
+    change([](app::Use& use) { use.show = true; });
+  }
+  SUBCASE("the one that is used takes its mouse back") {
+    two.desk.node().takeBack(two.laptop.key());
+    CHECK(two.eventually([&] {
+      const auto use = two.laptop.sees(two.desk).use;
+      return use && !use->control;
+    }));
+    CHECK(!two.desk.controlled);
+    CHECK(two.desk.watching == 1);
+    change([](app::Use& use) { use.control = true; });
+  }
+  CHECK(two.eventually([&] { return two.isUsed(); }));
+}
+
 TEST_CASE("a trusted computer can come in without asking, also after a restart") {
   Two two;
   two.pair();
   two.desk.node().changeSettings(
       [&](Settings& settings) { settings.find(two.laptop.key())->withoutAsking = true; });
   two.desk.stop();
-  two.laptop.node().use(two.desk.key(), {});
+  two.laptop.node().use(two.desk.key());
   two.world.run(1min);
   two.desk.start();
   CHECK(two.world.runUntil([&] { return two.isUsed(); }, 3s));
@@ -245,4 +313,14 @@ TEST_CASE("copied content goes to a computer that is used, and back") {
   CHECK(two.eventually([&] { return two.desk.copied == content; }));
   two.desk.node().sendCopied(content);
   CHECK(two.eventually([&] { return two.laptop.copied == content; }));
+
+  // Until the one that uses it does not want that.
+  two.laptop.copied.reset();
+  two.desk.copied.reset();
+  two.laptop.node().changeUse(two.desk.key(), [](app::Use& use) { use.clipboard = false; });
+  two.laptop.node().sendCopied(content);
+  two.desk.node().sendCopied(content);
+  two.world.run(10s);
+  CHECK(!two.laptop.copied);
+  CHECK(!two.desk.copied);
 }

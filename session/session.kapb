@@ -44,6 +44,17 @@ message Watch = 2 {
 message StopWatching = 3 {
 }
 
+# From either side, and only the same one can end it. Until both did, nothing is
+# seen, heard, copied or controlled.
+message PauseUse = 7 {
+  on: bool
+  watching: bool           # Whether the one that says this is the one that watches.
+}
+
+# The one that has the screen does not show it any more. Watch starts it again.
+message StopShowing = 8 {
+}
+
 # A frame could not be decoded. The next one must not need it.
 message WantWhole = 4 {
 }
@@ -81,6 +92,10 @@ message StopControl = 11 {
 # The answer to TakeControl.
 message Controlled = 12 {
   allowed: bool            # By the system. macOS asks the user first.
+}
+
+# The one that is controlled does not want that any more. TakeControl starts it again.
+message TakeBack = 19 {
 }
 
 message Move = 13 {

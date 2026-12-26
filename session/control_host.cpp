@@ -3,6 +3,7 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace session {
 namespace {
@@ -14,12 +15,29 @@ constexpr auto kLookEvery = std::chrono::milliseconds{50};
 
 } // namespace
 
+void ControlHost::start(net::Link& link) {
+  injector_ = make_();
+  pointer_.reset();
+  lookAt_ = {};
+  send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+}
+
+void ControlHost::pause(const bool on, net::Link& link) {
+  if (std::exchange(isPaused_, on) == on) {
+    return;
+  }
+  injector_.reset();
+  if (!on && isWanted_) {
+    start(link);
+  }
+}
+
 bool ControlHost::on(const net::ByteView message, net::Link& link) {
   if (kapb::decode<TakeControl>(message)) {
-    injector_ = make_();
-    pointer_.reset();
-    lookAt_ = {};
-    send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+    isWanted_ = true;
+    if (!isPaused_) {
+      start(link);
+    }
     return true;
   }
   if (kapb::decode<StopControl>(message)) {

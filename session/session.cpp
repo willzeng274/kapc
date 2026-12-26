@@ -16,8 +16,39 @@ void Session::askToUse(net::Link& link) {
   send(AskToUse{}, net::Stream::control, link);
 }
 
+void Session::pause(const bool on, net::Link& link) {
+  paused_.byUs = on;
+  send(PauseUse{.on = on, .watching = true}, net::Stream::control, link);
+}
+
+void Session::pauseForThem(const bool on, net::Link& link) {
+  pausedForThem_.byUs = on;
+  applyPause(link);
+  send(PauseUse{.on = on, .watching = false}, net::Stream::control, link);
+}
+
+void Session::applyPause(net::Link& link) {
+  const bool isPaused = pausedForThem_.isOn();
+  host_.pause(isPaused);
+  control_.pause(isPaused, link);
+  sound_.pauseForThem(isPaused);
+  host_.showPointer(!control_.isControlled());
+}
+
+void Session::stopShowing(net::Link& link) {
+  stopForThem();
+  send(StopShowing{}, net::Stream::control, link);
+}
+
+void Session::takeBack(net::Link& link) {
+  control_.stop();
+  host_.showPointer(true);
+  send(TakeBack{}, net::Stream::control, link);
+}
+
 void Session::stopUsing(net::Link& link) {
   ours_ = Access::none;
+  paused_ = {};
   viewer_.stop(link);
   controller_.stop(link);
   sound_.listen(false, link);
@@ -50,13 +81,15 @@ void Session::tellScreens(net::Link& link) {
   host_.tellScreens(screens_, link);
 }
 
-bool Session::onGeneral(const net::ByteView message) {
+bool Session::onGeneral(const net::ByteView message, net::Link& link) {
   if (kapb::decode<AskToUse>(message)) {
     theirs_ = Access::asked;
     return true;
   }
   if (kapb::decode<StopUsing>(message)) {
     theirs_ = Access::none;
+    pausedForThem_ = {};
+    applyPause(link);
     stopForThem();
     return true;
   }
@@ -64,7 +97,35 @@ bool Session::onGeneral(const net::ByteView message) {
     ours_ = may->allowed ? Access::allowed : Access::refused;
     return true;
   }
+  if (const auto pause = kapb::decode<PauseUse>(message)) {
+    if (pause->watching) {
+      pausedForThem_.byThem = pause->on;
+      applyPause(link);
+    } else {
+      paused_.byThem = pause->on;
+    }
+    return true;
+  }
+  if (kapb::decode<StopShowing>(message)) {
+    stoppedShowing_ = true;
+    return true;
+  }
+  if (kapb::decode<TakeBack>(message)) {
+    tookBack_ = true;
+    return true;
+  }
   return false;
+}
+
+bool Session::onUse(const net::ByteView message, net::Link& link, const net::Time now) {
+  if (theirs_ != Access::allowed) {
+    return false;
+  }
+  if (control_.on(message, link)) {
+    host_.showPointer(!control_.isControlled());
+    return true;
+  }
+  return host_.on(message, link, now) || sound_.on(message);
 }
 
 void Session::on(const net::Event& event, net::Link& link, const net::Time now) {
@@ -72,12 +133,8 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
     return sound_.onDatagram(datagram->data, theirs_ == Access::allowed);
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
-  // What they do to this computer only counts when they may.
-  if (theirs_ == Access::allowed &&
-      (host_.on(message, link, now) || control_.on(message, link) || sound_.on(message))) {
-    return host_.showPointer(!control_.isControlled());
-  }
-  if (onGeneral(message) || controller_.on(message) || viewer_.on(stream, message)) {
+  if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message) ||
+      viewer_.on(stream, message)) {
     return;
   }
   if (clipboard_.on(message) && !isSharing()) {

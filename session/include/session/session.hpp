@@ -10,9 +10,19 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace session {
+
+// Of what one computer sees and does of the other. Nothing goes on while either
+// wants that.
+struct Pause {
+  bool byUs{};
+  bool byThem{};
+  [[nodiscard]] bool isOn() const { return byUs || byThem; }
+  bool operator==(const Pause&) const = default;
+};
 
 enum class Access : std::uint8_t { none, asked, allowed, refused };
 
@@ -38,6 +48,11 @@ public:
   [[nodiscard]] Access ours() const { return ours_; }
   ScreenViewer& viewer() { return viewer_; }
   Controller& controller() { return controller_; }
+  void pause(bool on, net::Link& link);
+  [[nodiscard]] const Pause& paused() const { return paused_; }
+  // Whether the other computer ended this since the last call.
+  [[nodiscard]] bool stoppedShowing() { return std::exchange(stoppedShowing_, false); }
+  [[nodiscard]] bool tookBack() { return std::exchange(tookBack_, false); }
 
   // ---- being used by it ----
 
@@ -47,13 +62,20 @@ public:
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }
+  [[nodiscard]] bool isWatched() const { return host_.isWatched(); }
+  void pauseForThem(bool on, net::Link& link);
+  [[nodiscard]] const Pause& pausedForThem() const { return pausedForThem_; }
+  // They stay allowed to start again.
+  void stopShowing(net::Link& link);
+  void takeBack(net::Link& link);
 
   // ---- both ----
 
   SoundShare& sound() { return sound_; }
   // One of them uses the other. Only then they have one clipboard.
   [[nodiscard]] bool isSharing() const {
-    return ours_ == Access::allowed || theirs_ == Access::allowed;
+    return (ours_ == Access::allowed && !paused_.isOn()) ||
+           (theirs_ == Access::allowed && !pausedForThem_.isOn());
   }
   // What was copied there, once.
   [[nodiscard]] std::optional<clipboard::Content> copied() { return clipboard_.take(); }
@@ -63,12 +85,19 @@ public:
   [[nodiscard]] net::Time update(net::Link& link, net::Time now);
 
 private:
-  bool onGeneral(net::ByteView message);
+  bool onGeneral(net::ByteView message, net::Link& link);
+  // What only counts from a computer that may use this one.
+  bool onUse(net::ByteView message, net::Link& link, net::Time now);
   void tellScreens(net::Link& link);
   void stopForThem();
+  void applyPause(net::Link& link);
 
   Access ours_{};
   Access theirs_{};
+  Pause paused_;
+  Pause pausedForThem_;
+  bool stoppedShowing_{};
+  bool tookBack_{};
   std::vector<video::Screen> screens_;
 
   ScreenHost host_;

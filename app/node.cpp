@@ -41,7 +41,16 @@ struct Node::Peer {
   std::string address;
   session::Meeting meeting;
   std::unique_ptr<session::Session> session;
-  std::optional<Use> applied;
+  // What the other computer was told about how we use it.
+  struct Applied {
+    std::uint32_t screen{};
+    bool watch{};
+    bool paused{};
+    bool control{};
+    bool listen{};
+    bool speak{};
+  };
+  Applied applied;
   std::shared_ptr<const desktop::Pointer> pointer;
 };
 
@@ -103,7 +112,7 @@ void Node::cancel(const net::Key& key) {
 void Node::forget(const net::Key key) {
   uses_.erase(key);
   callAgainAt_.erase(key);
-  allowedUntil_.erase(key);
+  allowed_.erase(key);
   chats_.erase(key);
   files_.erase(key);
   parts_.onTalk(key, {});
@@ -139,8 +148,8 @@ void Node::approve(const net::Key& key) {
   }
 }
 
-void Node::use(const net::Key& key, const Use& use) {
-  uses_[key] = use;
+void Node::use(const net::Key& key) {
+  uses_.try_emplace(key, Use{.clipboard = settings_.clipboard, .listen = settings_.sound});
   if (auto* const peer = find(key); peer != nullptr && peer->session) {
     applyUse(*peer);
   }
@@ -148,38 +157,63 @@ void Node::use(const net::Key& key, const Use& use) {
   changed_ = true;
 }
 
+void Node::changeUse(const net::Key& key, const std::function<void(Use&)>& change) {
+  const auto use = uses_.find(key);
+  if (use == uses_.end()) {
+    return;
+  }
+  change(use->second);
+  if (auto* const peer = find(key); peer != nullptr && peer->session) {
+    applyUse(*peer);
+  }
+  changed_ = true;
+}
+
 void Node::stopUsing(const net::Key& key) {
   uses_.erase(key);
-  auto* const peer = find(key);
-  auto* const link = peer == nullptr ? nullptr : endpoint_.link(peer->id);
-  if (link != nullptr && peer->session) {
-    peer->session->stopUsing(*link);
-    peer->applied.reset();
+  if (auto* const link = linkTo(key)) {
+    auto& peer = *find(key);
+    peer.session->stopUsing(*link);
+    peer.applied = {};
   }
   changed_ = true;
 }
 
 void Node::answer(const net::Key& key, const bool allowed) {
   if (!allowed) {
-    allowedUntil_.erase(key);
+    allowed_.erase(key);
   }
-  act(key, [allowed](auto& session, auto& link) { session.answer(allowed, link); });
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->answer(allowed, *link);
+    changed_ = true;
+  }
 }
 
-void Node::act(const net::Key& key, const Act& act) {
-  auto* const peer = find(key);
-  auto* const link = peer == nullptr ? nullptr : endpoint_.link(peer->id);
-  if (link != nullptr && peer->session) {
-    act(*peer->session, *link);
+void Node::pauseForThem(const net::Key& key, const bool on) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->pauseForThem(on, *link);
+    changed_ = true;
+  }
+}
+
+void Node::stopShowing(const net::Key& key) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->stopShowing(*link);
+    changed_ = true;
+  }
+}
+
+void Node::takeBack(const net::Key& key) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->takeBack(*link);
     changed_ = true;
   }
 }
 
 void Node::control(const net::Key& key, const Control& use) {
-  auto* const peer = find(key);
-  auto* const link = peer == nullptr ? nullptr : endpoint_.link(peer->id);
-  if (link != nullptr && peer->session) {
-    use(peer->session->controller(), *link);
+  auto* const link = linkTo(key);
+  if (link != nullptr && find(key)->applied.control) {
+    use(find(key)->session->controller(), *link);
   }
 }
 
@@ -229,7 +263,7 @@ void Node::setScreens(std::vector<video::Screen> screens) {
 void Node::sendCopied(const clipboard::Content& content) {
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
-    if (link != nullptr && peer->session && settings_.clipboard && peer->session->isSharing()) {
+    if (link != nullptr && sharesClipboard(*peer)) {
       session::ClipboardShare::send(content, *link);
     }
   }
@@ -304,62 +338,108 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
     if (peer == peers_.end() || link == nullptr) {
       return;
     }
-    if (!peer->second->session && peer->second->meeting.stage() == Meet::done) {
-      startSession(*peer->second); // The other computer uses this one of two.
+    onReceived(*peer->second, received->event, *link, now);
+  }
+}
+
+void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, const Time now) {
+  const auto* const message = std::get_if<net::MessageReceived>(&event);
+  if (!peer.session && peer.meeting.stage() == Meet::done) {
+    startSession(peer); // The other computer uses this one of two.
+  }
+  if (!peer.session) {
+    if (message != nullptr) {
+      peer.meeting.on(message->message, link);
+      progress(peer);
     }
-    if (!peer->second->session) {
-      if (const auto* const message = std::get_if<net::MessageReceived>(&received->event)) {
-        peer->second->meeting.on(message->message, *link);
-        progress(*peer->second);
-      }
-      return;
-    }
-    const auto& key = peer->second->key;
-    const auto name = peer->second->meeting.name();
-    auto& chat = chats_[key];
+    return;
+  }
+  if (message != nullptr && message->stream == net::Stream::control) {
+    auto& chat = chats_[peer.key];
     const auto last = chat.talk().lastTheirs;
-    if (const auto* const message = std::get_if<net::MessageReceived>(&received->event);
-        message != nullptr && chat.on(message->message, *link)) {
-      parts_.onTalk(key, chat.talk());
+    if (chat.on(message->message, link)) {
+      parts_.onTalk(peer.key, chat.talk());
       if (chat.talk().lastTheirs != last) {
-        parts_.onNotice({Notice::What::said, key, name});
+        parts_.onNotice({Notice::What::said, peer.key, nameOf(peer)});
       }
       changed_ = true;
       return;
     }
-    auto& files = files_[key];
+  }
+  if (message != nullptr &&
+      (message->stream == net::Stream::control || message->stream == net::Stream::bulk)) {
+    auto& files = files_[peer.key];
     const auto offers = files.files().size();
-    if (const auto* const message = std::get_if<net::MessageReceived>(&received->event);
-        message != nullptr && files.on(message->message, *link)) {
+    if (files.on(message->message, link)) {
       if (files.files().size() != offers) {
-        parts_.onNotice({Notice::What::offered, key, name});
+        parts_.onNotice({Notice::What::offered, peer.key, nameOf(peer)});
       }
       changed_ = true;
       return;
     }
-    auto& session = *peer->second->session;
-    session.on(received->event, *link, now);
-    if (session.theirs() == session::Access::none) {
-      allowedUntil_.erase(peer->second->key);
+  }
+  onSession(peer, event, link, now);
+}
+
+std::string Node::nameOf(const Peer& peer) {
+  const auto* const known = settings_.find(peer.key);
+  return known == nullptr ? peer.meeting.name() : known->name;
+}
+
+// Whoever uses the other computer decides. On the other one the settings do.
+bool Node::sharesClipboard(const Peer& peer) const {
+  const auto use = uses_.find(peer.key);
+  return peer.session && peer.session->isSharing() &&
+         (use == uses_.end() ? settings_.clipboard : use->second.clipboard);
+}
+
+void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const Time now) {
+  using session::Access;
+  auto& session = *peer.session;
+  const auto before = session.ours();
+  session.on(event, link, now);
+
+  if (session.theirs() == Access::none) {
+    allowed_.erase(peer.key);
+  } else if (session.theirs() == Access::asked) {
+    const auto* const known = settings_.find(peer.key);
+    const auto allowed = allowed_.find(peer.key);
+    const bool isAllowed = allowed != allowed_.end() && now < allowed->second.until;
+    if (isAllowed && allowed->second.paused) {
+      session.pauseForThem(true, link);
     }
-    if (session.theirs() == session::Access::asked) {
-      const auto* const known = settings_.find(peer->second->key);
-      const auto until = allowedUntil_.find(peer->second->key);
-      if ((known != nullptr && known->withoutAsking) ||
-          (until != allowedUntil_.end() && now < until->second)) {
-        session.answer(true, *link);
-      }
-      changed_ = true;
+    if (isAllowed || (known != nullptr && known->withoutAsking)) {
+      session.answer(true, link);
     }
-    if (session.ours() == session::Access::allowed) {
-      applyUse(*peer->second);
+    changed_ = true;
+  }
+
+  const auto use = uses_.find(peer.key);
+  if (session.ours() == Access::refused && before != Access::refused) {
+    if (use != uses_.end()) {
+      parts_.onNotice({before == Access::allowed ? Notice::What::ended : Notice::What::refused,
+                       peer.key, nameOf(peer)});
+      uses_.erase(use);
     }
-    if (auto content = session.copied(); content && settings_.clipboard) {
-      parts_.onCopied(std::move(*content));
+    peer.applied = {};
+  } else if (use != uses_.end()) {
+    if (session.stoppedShowing()) {
+      use->second.show = false;
+      peer.applied = {.screen = peer.applied.screen, .paused = peer.applied.paused};
     }
-    if (const auto* const message = std::get_if<net::MessageReceived>(&received->event)) {
-      changed_ |= message->stream == net::Stream::control;
+    if (session.tookBack()) {
+      use->second.control = false;
+      peer.applied.control = false;
     }
+    if (session.ours() == Access::allowed) {
+      applyUse(peer);
+    }
+  }
+  if (auto content = session.copied(); content && sharesClipboard(peer)) {
+    parts_.onCopied(std::move(*content));
+  }
+  if (const auto* const message = std::get_if<net::MessageReceived>(&event)) {
+    changed_ |= message->stream == net::Stream::control;
   }
 }
 
@@ -417,7 +497,8 @@ void Node::remember(const Peer& peer) {
   }
   files_[peer.key].failAll();
   if (peer.session->theirs() == session::Access::allowed) {
-    allowedUntil_[peer.key] = endpoint_.now() + kAllowedFor;
+    allowed_[peer.key] = {.until = endpoint_.now() + kAllowedFor,
+                          .paused = peer.session->pausedForThem().byUs};
   }
 }
 
@@ -505,7 +586,7 @@ void Node::startSession(Peer& peer) {
       others.push_back(id);
       remember(*other);
       other->session.reset();
-      other->applied.reset();
+      other->applied = {};
     }
   }
   if (decides) {
@@ -544,43 +625,47 @@ void Node::startSession(Peer& peer) {
 }
 
 void Node::applyUse(Peer& peer) {
-  const auto use = uses_.find(peer.key);
+  using session::Access;
+  const auto found = uses_.find(peer.key);
   auto* const link = endpoint_.link(peer.id);
-  if (use == uses_.end() || link == nullptr) {
+  if (found == uses_.end() || link == nullptr) {
     return;
   }
   auto& session = *peer.session;
-  if (session.ours() == session::Access::none) {
+  if (session.ours() == Access::none || session.ours() == Access::refused) {
     return session.askToUse(*link);
   }
-  if (session.ours() != session::Access::allowed || session.viewer().screens().empty()) {
+  const auto& screens = session.viewer().screens();
+  if (session.ours() != Access::allowed || screens.empty()) {
     return;
   }
-  const auto& wanted = use->second;
-  const auto before = peer.applied;
-  const auto& screens = session.viewer().screens();
-  const auto exists = [&](const std::uint32_t id) {
-    return std::ranges::find(screens, id, &video::Screen::id) != screens.end();
-  };
-  const auto screen = wanted.screen && exists(*wanted.screen) ? *wanted.screen : screens.front().id;
-  const double most = settings_.mostMbps * 1e6 / 8;
-  const bool changes = !before || before->screen != screen || before->watch != wanted.watch;
-  if (changes && wanted.watch) {
-    session.viewer().watch(screen, most, *link);
-  } else if (changes) {
+  const auto& use = found->second;
+  const bool exists =
+      use.screen && std::ranges::find(screens, *use.screen, &video::Screen::id) != screens.end();
+  const Peer::Applied next{.screen = exists ? *use.screen : screens.front().id,
+                           .watch = use.show && use.visible,
+                           .paused = use.paused,
+                           .control = use.show && use.control,
+                           .listen = use.show && use.listen,
+                           .speak = use.show && use.speak};
+  const auto before = std::exchange(peer.applied, next);
+  if (next.paused != before.paused) {
+    session.pause(next.paused, *link);
+  }
+  if (next.watch && (!before.watch || next.screen != before.screen)) {
+    session.viewer().watch(next.screen, settings_.mostMbps * 1e6 / 8, *link);
+  } else if (!next.watch && before.watch) {
     session.viewer().stop(*link);
   }
-  if (!before || before->control != wanted.control) {
-    wanted.control ? session.controller().take(*link) : session.controller().stop(*link);
+  if (next.control != before.control) {
+    next.control ? session.controller().take(*link) : session.controller().stop(*link);
   }
-  if (!before || before->listen != wanted.listen) {
-    session.sound().listen(wanted.listen, *link);
+  if (next.listen != before.listen) {
+    session.sound().listen(next.listen, *link);
   }
-  if (!before || before->speak != wanted.speak) {
-    session.sound().speak(wanted.speak);
+  if (next.speak != before.speak) {
+    session.sound().speak(next.speak);
   }
-  peer.applied = wanted;
-  peer.applied->screen = screen;
 }
 
 Time Node::callAgain(const Time now) {
@@ -620,7 +705,9 @@ std::vector<Computer> Node::describe() {
     computer.known = true;
     computer.withoutAsking = known.withoutAsking;
     computer.addresses = known.addresses;
-    computer.isUsed = uses_.contains(known.key);
+    if (const auto use = uses_.find(known.key); use != uses_.end()) {
+      computer.use = use->second;
+    }
   }
   for (const auto& [key, found] : found_) {
     if (now - found.at < kNearbyFor) {
@@ -653,9 +740,12 @@ std::vector<Computer> Node::describe() {
     computer.stage = Stage::connected;
     computer.ours = session.ours();
     computer.theirs = session.theirs();
+    computer.paused = session.paused();
+    computer.pausedForThem = session.pausedForThem();
+    computer.watchesUs = session.isWatched();
     computer.controlsUs = session.isControlled();
     computer.screens = session.viewer().screens();
-    computer.watched = peer->applied ? peer->applied->screen.value_or(0) : 0;
+    computer.watched = peer->applied.screen;
     computer.mayControl = session.controller().allowed();
     if (const auto& pointer = session.controller().pointer();
         pointer && (!peer->pointer || *peer->pointer != *pointer)) {
