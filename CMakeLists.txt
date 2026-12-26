@@ -48,6 +48,7 @@ add_subdirectory(net)
 add_subdirectory(video)
 add_subdirectory(input)
 add_subdirectory(clipboard)
+add_subdirectory(sound)
 add_subdirectory(session)
 
 include(Format)
