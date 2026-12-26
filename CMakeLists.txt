@@ -3,10 +3,11 @@ cmake_minimum_required(VERSION 3.25)
 # Reuse object files between builds and branches when ccache is installed.
 find_program(CCACHE ccache)
 if(CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE}")
   set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE}")
 endif()
 
-project(kapc LANGUAGES CXX)
+project(kapc LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,5 +23,6 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(kapb)
+add_subdirectory(net)
 
 include(Format)

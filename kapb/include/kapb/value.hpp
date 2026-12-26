@@ -16,9 +16,6 @@ namespace detail {
 template <typename T>
 concept Enumeration = std::is_enum_v<T>;
 
-template <typename T> inline constexpr std::size_t kSizeOf = sizeof(T);
-template <> inline constexpr std::size_t kSizeOf<bool> = 1;
-
 template <std::integral T> bool storeValue(std::byte* to, const T value) {
   store(to, value);
   return true;
@@ -46,7 +43,7 @@ template <std::integral T> bool loadValue(const std::byte* from, T& value) {
 }
 inline bool loadValue(const std::byte* from, bool& value) {
   const auto byte = load<std::uint8_t>(from);
-  value = byte == 1;
+  value = byte != 0;
   return byte <= 1;
 }
 template <Enumeration T> bool loadValue(const std::byte* from, T& value) {
@@ -70,7 +67,7 @@ public:
   explicit StructWriter(std::byte* to) : to_{to} {}
   template <typename T> bool operator()(const T& value) {
     const bool valid = storeValue(to_, value);
-    to_ += kSizeOf<T>;
+    to_ += sizeof(T);
     return valid;
   }
 
@@ -83,7 +80,7 @@ public:
   explicit StructReader(const std::byte* from) : from_{from} {}
   template <typename T> bool operator()(T& value) {
     const bool valid = loadValue(from_, value);
-    from_ += kSizeOf<T>;
+    from_ += sizeof(T);
     return valid;
   }
 
