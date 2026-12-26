@@ -27,6 +27,8 @@ if(BUILD_TESTING)
   include(Doctest)
 endif()
 
+option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare with")
+
 add_subdirectory(kapb)
 add_subdirectory(net)
 

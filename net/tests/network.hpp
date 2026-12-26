@@ -20,6 +20,9 @@ struct NetworkOptions {
   double copies{0};
   double bytesPerSecond{1e9 / 8};
   std::chrono::microseconds longestQueue{200'000}; // Packets that would wait longer are lost.
+  // Wi-Fi often stops for a moment, to save power or to look at other channels.
+  std::chrono::microseconds freezeEvery{0};
+  std::chrono::microseconds freezeFor{0};
 };
 
 class Network {
@@ -55,6 +58,8 @@ private:
 
   void step(net::Time end);
   void pump(Side& from, Cable& cable, bool toB);
+  // When a packet can leave that would otherwise leave now.
+  [[nodiscard]] net::Time afterFreeze(net::Time time) const;
 
   NetworkOptions options_;
   std::mt19937_64 random_;

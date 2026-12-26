@@ -103,6 +103,32 @@ TEST_CASE("Wi-Fi that delays and loses packets by itself is not mistaken for a f
   CHECK(measure(network, 20s).arrived > 0.6);
 }
 
+TEST_CASE("Wi-Fi that freezes is not mistaken for a full network") {
+  // The first is how two laptops with a weak signal were measured.
+  for (const auto& options : {NetworkOptions{.delay = 3ms,
+                                             .jitter = 5ms,
+                                             .bytesPerSecond = perSecond(18),
+                                             .longestQueue = 1s,
+                                             .freezeEvery = 170ms,
+                                             .freezeFor = 60ms},
+                              NetworkOptions{.delay = 3ms,
+                                             .jitter = 5ms,
+                                             .bytesPerSecond = perSecond(100),
+                                             .longestQueue = 1s,
+                                             .freezeEvery = 600ms,
+                                             .freezeFor = 150ms}}) {
+    Network network{options};
+    Video video{network};
+    measure(network, 5s);
+    const auto result = measure(network, 20s);
+    // Of what is left between the freezes.
+    const auto open = 1 - static_cast<double>(options.freezeFor.count()) /
+                              static_cast<double>(options.freezeEvery.count());
+    CHECK(result.arrived / open > 0.5);
+    CHECK(result.usualWait < 50ms);
+  }
+}
+
 TEST_CASE("a sudden drop is followed within a second") {
   Network network{{.delay = 10ms, .bytesPerSecond = perSecond(50), .longestQueue = 1s}};
   Video video{network};
@@ -124,7 +150,11 @@ TEST_CASE("new room is found again") {
 }
 
 TEST_CASE("a still picture does not change the rate") {
-  Network network{{.delay = 5ms, .jitter = 3ms, .bytesPerSecond = perSecond(100)}};
+  Network network{{.delay = 5ms,
+                   .jitter = 3ms,
+                   .bytesPerSecond = perSecond(100),
+                   .freezeEvery = 700ms,
+                   .freezeFor = 60ms}};
   Video video{network};
   measure(network, 5s);
   const auto before = network.a().link.statistics().bytesPerSecond;

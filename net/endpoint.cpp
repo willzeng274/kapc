@@ -112,10 +112,15 @@ bool Endpoint::look(const std::uint16_t port) {
 
 std::optional<EndpointEvent> Endpoint::run(const Time until) {
   for (;;) {
-    auto now = Clock::now();
-    while (const auto received = socket_.receive()) {
-      receive(*received, now);
+    if (auto event = takeEvent()) {
+      return event;
     }
+    // Each packet gets its own time. With one time for all, those that came in
+    // meanwhile would seem to arrive before they were sent.
+    while (const auto received = socket_.receive()) {
+      receive(*received, Clock::now());
+    }
+    const auto now = Clock::now();
     const auto next = send(now);
     if (auto event = takeEvent()) {
       return event;

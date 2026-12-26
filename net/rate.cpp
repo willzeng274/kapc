@@ -99,15 +99,16 @@ microseconds Rate::shortestTrip(const Time since) const {
 }
 
 double Rate::arrivingPerSecond() const {
-  if (arrivals_.size() < 2) {
-    return 0;
-  }
   const auto last = std::ranges::max(arrivals_, {}, &Arrival::arrived).arrived;
-  std::size_t size = 0;
-  for (const auto& arrival : arrivals_) {
-    size += last - arrival.arrived < kArrivingWindow ? arrival.size : 0;
-  }
-  return static_cast<double>(size) / std::chrono::duration<double>{kArrivingWindow}.count();
+  const auto during = [&](const microseconds window) {
+    std::size_t size = 0;
+    for (const auto& arrival : arrivals_) {
+      size += last - arrival.arrived < window ? arrival.size : 0;
+    }
+    return static_cast<double>(size) / std::chrono::duration<double>{window}.count();
+  };
+  // Packets come in bunches, and a window can end up between two of them.
+  return std::max(during(kArrivingWindow), during(kWindow));
 }
 
 double Rate::sendingPerSecond() const {
@@ -142,10 +143,9 @@ void Rate::update(const microseconds roundTrip, const Time now) {
 
   const bool measured = now - changedAt_ >= std::max<microseconds>(roundTrip, kStandingFor);
   const bool isSudden = waiting_ >= kSudden && now - changedAt_ >= roundTrip + kSuddenFor;
-  if ((measured && standing >= kStanding) || isSudden) {
-    const auto arriving = arrivingPerSecond();
-    // When little is sent, what arrives says nothing about how much fits.
-    limit_ = isUsed(now) ? arriving : rate_;
+  // When little is sent, the queue is someone else's, or the network froze.
+  if (isUsed(now) && ((measured && standing >= kStanding) || isSudden)) {
+    limit_ = arrivingPerSecond();
     slowTo(std::min(rate_, limit_) * kAfterQueue, now);
     return;
   }

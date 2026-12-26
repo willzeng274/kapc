@@ -17,6 +17,14 @@ Network::Network(const NetworkOptions options, const std::uint64_t seed)
   b_.reset(new Side{net::Link{answerer.ciphers(), now_}});
 }
 
+net::Time Network::afterFreeze(const net::Time time) const {
+  if (options_.freezeEvery == 0us) {
+    return time;
+  }
+  const auto place = time.time_since_epoch() % options_.freezeEvery;
+  return place < options_.freezeFor ? time + (options_.freezeFor - place) : time;
+}
+
 void Network::pump(Side& from, Cable& cable, const bool toB) {
   const auto chance = [&](const double probability) {
     return std::uniform_real_distribution<>{}(random_) < probability;
@@ -24,7 +32,7 @@ void Network::pump(Side& from, Cable& cable, const bool toB) {
   while (auto packet = from.link.takePacket(now_)) {
     from.bytesSent += packet->size();
     from.largestPacket = std::max(from.largestPacket, packet->size());
-    const auto start = std::max(cable.freeAt, now_);
+    const auto start = afterFreeze(std::max(cable.freeAt, now_));
     if (chance(options_.loss) || start - now_ > options_.longestQueue) {
       continue;
     }
