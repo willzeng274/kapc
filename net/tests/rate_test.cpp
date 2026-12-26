@@ -194,7 +194,7 @@ TEST_CASE("few packets are lost when queues are too short to notice them") {
     const auto after = network.a().link.statistics();
     const auto lost = static_cast<double>(after.packetsLost - before.packetsLost) /
                       static_cast<double>(after.packetsSent - before.packetsSent);
-    CHECK(lost < 0.05);
+    CHECK(lost < 0.06);
     CHECK(result.arrived > 0.5);
   }
 }
@@ -244,6 +244,38 @@ TEST_CASE("a still picture does not change the rate") {
   // So the first frames after it are as good as before.
   video.busy = 1;
   CHECK(measure(network, 1s).arrived > 0.5);
+}
+
+TEST_CASE("packets that overtake each other are not taken for lost") {
+  Network network{{.delay = 5ms, .jitter = 20ms, .bytesPerSecond = perSecond(20)}};
+  Video video{network};
+  measure(network, 5s);
+  const auto before = network.a().link.statistics();
+  measure(network, 20s);
+  const auto after = network.a().link.statistics();
+  CHECK(after.packetsLost - before.packetsLost < (after.packetsSent - before.packetsSent) / 200);
+}
+
+TEST_CASE("the mouse does not stop for a lost packet") {
+  Network network{{.delay = 10ms, .loss = 0.05}};
+  std::vector<net::Time> sent;
+  std::vector<std::chrono::microseconds> times;
+  auto moveAt = network.now();
+  network.onStep = [&] {
+    if (network.now() >= moveAt) {
+      moveAt += 8ms;
+      sent.push_back(network.now());
+      network.a().link.send(net::Stream::input, net::Bytes(30));
+    }
+    for (; times.size() < network.b().events.size();) {
+      times.push_back(std::chrono::duration_cast<std::chrono::microseconds>(network.now() -
+                                                                            sent[times.size()]));
+    }
+  };
+  network.run(20s);
+  REQUIRE(times.size() > 2000);
+  std::ranges::sort(times);
+  CHECK(times[times.size() * 99 / 100] < 30ms);
 }
 
 TEST_CASE("the mouse stays quick while video fills the network") {

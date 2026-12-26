@@ -33,6 +33,9 @@ public:
 
   void arrived(std::uint64_t offset, std::size_t size);
   void lost(std::uint64_t offset, std::size_t size);
+  // Gives the oldest that did not arrive yet once more, together with what is new. At
+  // most so many bytes.
+  void repeat(std::size_t most);
 
   // What takePiece still has to give.
   [[nodiscard]] std::size_t unsent() const {

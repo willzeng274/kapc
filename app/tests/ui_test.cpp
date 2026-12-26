@@ -251,3 +251,26 @@ TEST_CASE("a message can have several lines, and there is no toast for one that 
   CHECK(waitFor([&] { return atDesk.sees("one\ntwo"); }));
   CHECK(!atDesk.sees("New message from Laptop"));
 }
+
+TEST_CASE("everything can be reached in a small window") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  two.laptop.program->window()->resize(480, 400);
+  two.pair();
+  atLaptop.takePicture("small devices");
+  atLaptop.press("Device settings");
+  atLaptop.takePicture("small device");
+  atLaptop.press("Close");
+  atLaptop.press("Settings");
+  atLaptop.takePicture("small settings");
+  atLaptop.press("Close settings");
+  atLaptop.press("Message");
+  CHECK(waitFor([&] { return atLaptop.sees("Send a file") && atLaptop.sees("Send message"); }));
+  atLaptop.type("Write a message", "hello");
+  atLaptop.press("Send message");
+  atLaptop.takePicture("small talk");
+  atLaptop.press("Close");
+  atLaptop.press("Control screen");
+  two.desk.person().press("Allow");
+  CHECK(waitFor([&] { return two.laptop.atBar().sees("End"); }));
+}

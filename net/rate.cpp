@@ -31,9 +31,10 @@ constexpr auto kStanding = 10ms;
 // Busy Wi-Fi pauses again and again. A queue that no packet escaped for this long, over
 // several pauses, is not only one of them.
 constexpr auto kLongStandingFor = 400ms;
-// Or some packets escape it, but most wait for this long. Without a queue it was 7 ms, see
-// tests/wifi.hpp.
-constexpr auto kMostlyStanding = 40ms;
+// Or some packets escape it, but most wait for this long. Without a queue they took 7 ms
+// more than the fastest, see tests/wifi.hpp. Much less than this takes the Wi-Fi itself for
+// a queue, and more than twice as much carries little more while the mouse gets slow.
+constexpr auto kMostlyStanding = 16ms;
 constexpr auto kSuddenFor = 30ms;
 constexpr auto kSudden = 40ms;
 // When nothing arrived for this long the network paused, as Wi-Fi does. What was

@@ -17,8 +17,9 @@ MainWindow {
 
     width: 980
     height: 640
-    minimumWidth: 760
-    minimumHeight: 520
+    // A third of a laptop screen, as programs that arrange windows make them.
+    minimumWidth: 480
+    minimumHeight: 400
     color: Theme.color.canvas
     title: "kapc"
 
