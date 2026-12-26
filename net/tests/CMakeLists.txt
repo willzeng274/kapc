@@ -15,6 +15,7 @@ add_executable(
   pairing_test.cpp
   rate_test.cpp
   stream_test.cpp
+  tailnet_wire_test.cpp
 )
 target_include_directories(net_tests PRIVATE ..)
 target_link_libraries(net_tests PRIVATE world warnings Threads::Threads)

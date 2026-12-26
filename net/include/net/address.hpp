@@ -20,6 +20,8 @@ struct Address {
 };
 
 [[nodiscard]] std::string toString(const Address& address);
+// Whether it is the address of a computer for itself.
+[[nodiscard]] bool isLoopback(const Address& address);
 
 // Every address of a host, which may be a name or an address. This can take
 // seconds.

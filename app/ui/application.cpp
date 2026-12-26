@@ -49,6 +49,8 @@ Application::Application(Options options)
   desktopTimer_.start();
   lookAfterDesktop();
 
+  // As other programs of the system draw it. What Qt does by itself is spaced too widely.
+  QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
   engine_.setInitialProperties({{QStringLiteral("program"), QVariant::fromValue(&program_)}});
   engine_.loadFromModule("kapc.ui", "Main");
   if (engine_.rootObjects().isEmpty()) {
@@ -139,6 +141,9 @@ void Application::lookAfterDesktop() {
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {
+  if (event->type() == QEvent::Quit) {
+    window_->setProperty("isQuitting", true);
+  }
   if (event->type() == QEvent::ApplicationActivate && !window_->isVisible()) {
     window_->show(); // A click on the icon, for example in the Dock.
   }

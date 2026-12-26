@@ -32,7 +32,7 @@ std::vector<TailnetComputer> readTailnet(const QByteArray& status) {
   const auto peers = QJsonDocument::fromJson(status).object().value(QStringLiteral("Peer"));
   for (const auto& value : peers.toObject()) {
     const auto peer = value.toObject();
-    const auto addresses = peer.value(QStringLiteral("TailscaleIPs")).toArray();
+    auto addresses = peer.value(QStringLiteral("TailscaleIPs")).toVariant().toStringList();
     auto host = peer.value(QStringLiteral("DNSName")).toString();
     if (host.endsWith(QLatin1Char('.'))) {
       host.chop(1);
@@ -43,9 +43,11 @@ std::vector<TailnetComputer> readTailnet(const QByteArray& status) {
     // Phones have a name for people, and the one for the network is good for all.
     const auto name = host.isEmpty() ? peer.value(QStringLiteral("HostName")).toString()
                                      : host.section(QLatin1Char('.'), 0, 0);
+    if (!host.isEmpty()) {
+      addresses.prepend(host);
+    }
     computers.push_back({.name = name,
-                         .address = addresses.first().toString(),
-                         .host = host,
+                         .addresses = addresses,
                          .isOnline = peer.value(QStringLiteral("Online")).toBool()});
   }
   std::ranges::sort(computers, {},

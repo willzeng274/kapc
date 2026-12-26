@@ -7,9 +7,10 @@ Rectangle {
     id: toast
 
     required property Program program
-    property bool silent: false // It would only say what can be seen already.
+    required property Device talksWith // What it writes can be seen already.
 
-    readonly property bool isShown: program.message !== "" && !silent
+    readonly property bool isShown: program.message !== ""
+                                    && (program.messageFrom === null || program.messageFrom !== talksWith)
     readonly property bool isProblem: program.messageKind === Program.Problem
     readonly property int widest: 460
 

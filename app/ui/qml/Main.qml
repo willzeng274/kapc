@@ -12,13 +12,16 @@ MainWindow {
     required property Program program
     property int page: Main.Devices
 
+    // By the system or with ⌘Q. Refusing would keep the whole computer from restarting.
+    property bool isQuitting: false
     readonly property bool isFullScreen: visibility === Window.FullScreen
     readonly property bool hasTitle: page !== Main.Session && !isFullScreen
 
     width: 980
     height: 640
-    minimumWidth: 760
-    minimumHeight: 520
+    // A third of a laptop screen, as programs that arrange windows make them.
+    minimumWidth: 480
+    minimumHeight: 400
     color: Theme.color.canvas
     title: "kapc"
 
@@ -51,7 +54,7 @@ MainWindow {
     }
 
     onClosing: close => {
-        const whyNot = program.whyNotClose();
+        const whyNot = isQuitting ? "" : program.whyNotClose();
         close.accepted = whyNot === "";
         if (whyNot)
             program.say(whyNot);
@@ -188,7 +191,7 @@ MainWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 62
         program: window.program
-        silent: program.messageFrom !== null && program.messageFrom === window.talksWith
+        talksWith: window.talksWith
         onOpenAsked: device => window.talkWith(device)
     }
     PairingDialog {

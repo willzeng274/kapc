@@ -10,6 +10,10 @@
 
 namespace video {
 
+bool maySeeScreens() {
+  return CGPreflightScreenCaptureAccess();
+}
+
 std::vector<Screen> screens() {
   std::uint32_t count = 0;
   CGGetActiveDisplayList(0, nullptr, &count);
@@ -47,7 +51,9 @@ struct Capture::State {
   std::mutex mutex;
   OnPicture onPicture; // Empty once it ended.
   SCStream* stream{};
+  SCStreamConfiguration* configuration{};
   id output;
+  bool withPointer{};
 
   void give(std::optional<Picture> picture) {
     const std::lock_guard lock{mutex};
@@ -89,6 +95,7 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
                  OnPicture onPicture)
     : state_{std::make_shared<State>()} {
   state_->onPicture = std::move(onPicture);
+  state_->withPointer = withPointer;
   const auto state = state_;
   const auto start = ^(SCShareableContent* content, NSError*) {
     SCDisplay* display = nil;
@@ -106,7 +113,6 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
     configuration.height = CGDisplayModeGetPixelHeight(mode);
     CGDisplayModeRelease(mode);
     configuration.minimumFrameInterval = CMTimeMake(1, mostPerSecond);
-    configuration.showsCursor = withPointer;
     configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
     configuration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
     configuration.colorSpaceName = kCGColorSpaceSRGB;
@@ -123,6 +129,8 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
       return; // No longer wanted.
     }
     state->output = output;
+    configuration.showsCursor = state->withPointer;
+    state->configuration = configuration;
     state->stream = [[SCStream alloc]
         initWithFilter:[[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]]
          configuration:configuration
@@ -140,6 +148,14 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
   [SCShareableContent getShareableContentExcludingDesktopWindows:NO
                                              onScreenWindowsOnly:NO
                                                completionHandler:start];
+}
+
+bool Capture::showPointer(const bool shows) {
+  const std::lock_guard lock{state_->mutex};
+  state_->withPointer = shows; // Also if it did not start yet.
+  state_->configuration.showsCursor = shows;
+  [state_->stream updateConfiguration:state_->configuration completionHandler:nil];
+  return true;
 }
 
 Capture::~Capture() {

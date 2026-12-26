@@ -101,7 +101,7 @@ struct Computer {
                   std::vector<std::uint32_t> pixels(640 * 360,
                                                     wanted.screen == 7 ? 0xFF2F5D8A : 0xFF8A5D2F);
                   onPicture(video::fromPixels(pixels, {640, 360}));
-                  return std::make_shared<int>();
+                  return std::make_shared<session::ScreenHost::Pictures>();
                 },
             .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
             .look = [] { return std::nullopt; },
@@ -117,10 +117,11 @@ struct Computer {
     waitFor([&] {
       for (auto* const window : QGuiApplication::allWindows()) {
         auto* const each = qobject_cast<ui::FloatingWindow*>(window);
-        shown =
-            each != nullptr && each->isFloating() && qmlEngine(each) == qmlEngine(program->window())
-                ? each
-                : shown;
+        shown = each != nullptr && each->isFloating() &&
+                        each->property("place").toInt() != ui::FloatingWindow::Beside &&
+                        qmlEngine(each) == qmlEngine(program->window())
+                    ? each
+                    : shown;
       }
       return shown != nullptr;
     });
@@ -140,6 +141,13 @@ struct Two {
     atLaptop.takePicture("empty");
     atLaptop.press("Add device");
     atLaptop.takePicture("add");
+    laptop.program->program().setTailnet(
+        {{.name = "phone", .addresses = {"phone.example.ts.net"}},
+         {.name = "tower", .addresses = {"tower.example.ts.net"}, .isOnline = true}});
+    atLaptop.press("Add manually: Tailscale");
+    CHECK(waitFor([&] { return atLaptop.sees("Tailscale device") && atLaptop.sees("tower"); }));
+    atLaptop.takePicture("add tailscale");
+    atLaptop.press("Add manually: LAN");
     atLaptop.type("Name or IP address", "127.0.0.1");
     atLaptop.hold(Qt::Key_Return);
     REQUIRE(waitFor([&] { return atDesk.sees("Approve") && atLaptop.sees("Pairing code"); }));
@@ -172,6 +180,8 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atLaptop.press("Close");
   atLaptop.press("Settings");
   atLaptop.takePicture("settings");
+  atLaptop.scroll(-2000);
+  atLaptop.takePicture("settings end");
   atLaptop.press("Close settings");
 
   atLaptop.press("Control screen");
@@ -191,7 +201,7 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atViewerBar.press("Stream settings");
   atLaptop.takePicture("stream");
   atViewerBar.press("Messages and files");
-  atLaptop.type("Message", "hello there");
+  atLaptop.type("Write a message", "hello there");
   atLaptop.hold(Qt::Key_Return);
   CHECK(waitFor([&] { return atDesk.sees("New message from Laptop"); }));
   atDesk.takePicture("toast");
@@ -232,6 +242,53 @@ TEST_CASE("the window stays open during a session, and says why") {
   CHECK(two.laptop.program->window()->isVisible());
   CHECK(waitFor(
       [&] { return atLaptop.sees("End or decline the current session before closing kapc."); }));
+  // Unless all of it should end, for example because the computer restarts.
+  QEvent quit{QEvent::Quit};
+  static_cast<QObject*>(two.laptop.program.get())->eventFilter(qGuiApp, &quit);
+  CHECK(two.laptop.program->window()->close());
+}
+
+TEST_CASE("a session does not move or resize anything while it goes on") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  atDesk.press("Allow");
+  auto& program = two.laptop.program->program();
+  REQUIRE(waitFor([&] {
+    return program.used() != nullptr && program.used()->state() == view::Device::State::Shown;
+  }));
+  // The one that is used cannot use the other one at the same time.
+  atDesk.press("Control screen");
+  CHECK(two.desk.program->program().used() == nullptr);
+
+  // Pictures get smaller while the network is slow.
+  auto* const window = two.laptop.program->window();
+  const auto place = window->geometry();
+  program.used()->show(
+      video::fromPixels(std::vector<std::uint32_t>(320 * 180, 0xFF2F5D8A), {320, 180}));
+  CHECK(window->geometry() == place);
+
+  // A hint is beside the bar, so everything in the bar can still be pressed.
+  auto atBar = two.laptop.atBar();
+  atBar.hover("Yield keyboard and pointer");
+  ui::FloatingWindow* hint = nullptr;
+  CHECK(waitFor([&] {
+    for (auto* const each : QGuiApplication::allWindows()) {
+      auto* const floating = qobject_cast<ui::FloatingWindow*>(each);
+      if (floating != nullptr && floating->isFloating() &&
+          floating->property("place").toInt() == ui::FloatingWindow::Beside) {
+        hint = floating;
+      }
+    }
+    return hint != nullptr;
+  }));
+  REQUIRE(hint != nullptr);
+  CHECK(!hint->geometry().intersects(atBar.window()->geometry()));
+  atBar.press("Yield keyboard and pointer");
+  CHECK(waitFor([&] { return !program.used()->controls(); }));
+  CHECK(window->geometry() == place);
 }
 
 TEST_CASE("a message can have several lines, and there is no toast for one that is seen") {
@@ -241,7 +298,7 @@ TEST_CASE("a message can have several lines, and there is no toast for one that 
   two.pair();
   atDesk.press("Message");
   atLaptop.press("Message");
-  atLaptop.type("Message", "one");
+  atLaptop.type("Write a message", "one");
   atLaptop.hold(Qt::Key_Return, Qt::ShiftModifier);
   for (const auto key : {Qt::Key_T, Qt::Key_W, Qt::Key_O}) {
     atLaptop.hold(key);
@@ -250,4 +307,27 @@ TEST_CASE("a message can have several lines, and there is no toast for one that 
   atLaptop.hold(Qt::Key_Return);
   CHECK(waitFor([&] { return atDesk.sees("one\ntwo"); }));
   CHECK(!atDesk.sees("New message from Laptop"));
+}
+
+TEST_CASE("everything can be reached in a small window") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  two.laptop.program->window()->resize(480, 400);
+  two.pair();
+  atLaptop.takePicture("small devices");
+  atLaptop.press("Device settings");
+  atLaptop.takePicture("small device");
+  atLaptop.press("Close");
+  atLaptop.press("Settings");
+  atLaptop.takePicture("small settings");
+  atLaptop.press("Close settings");
+  atLaptop.press("Message");
+  CHECK(waitFor([&] { return atLaptop.sees("Send a file") && atLaptop.sees("Send message"); }));
+  atLaptop.type("Write a message", "hello");
+  atLaptop.press("Send message");
+  atLaptop.takePicture("small talk");
+  atLaptop.press("Close");
+  atLaptop.press("Control screen");
+  two.desk.person().press("Allow");
+  CHECK(waitFor([&] { return two.laptop.atBar().sees("End"); }));
 }

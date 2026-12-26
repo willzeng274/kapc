@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QString>
+#include <QStringList>
 
 #include <vector>
 
@@ -11,8 +12,7 @@ namespace view {
 
 struct TailnetComputer {
   QString name;
-  QString address;
-  QString host; // The name for the network.
+  QStringList addresses; // The first is a name, if it has one.
   bool isOnline{};
   bool operator==(const TailnetComputer&) const = default;
 };

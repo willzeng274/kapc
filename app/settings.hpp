@@ -28,6 +28,9 @@ inline constexpr std::array kPerSecond{30, 60, 120};
 inline constexpr int kFewestPerSecond = 5;
 inline constexpr int kMostLeastPerSecond = 60;
 
+// How to reach another computer. Either prefers the local network.
+enum class Route : std::uint8_t { either = 1, local, tailnet };
+
 // Another computer that this one trusts.
 struct Known {
   net::Key key{};
@@ -39,6 +42,7 @@ struct Known {
   std::optional<Quality> quality{};
   std::optional<int> perSecond{};
   std::optional<int> leastPerSecond{};
+  Route route{Route::either};
   bool operator==(const Known&) const = default;
 };
 

@@ -38,6 +38,8 @@ Item {
                 return qsTr("Waiting for the other side…");
             case Device.Starting:
             case Device.Shown:
+                if (page.device.whyDark)
+                    return page.device.whyDark;
                 return screen.hasPicture ? "" : qsTr("Starting screen…");
             }
             return "";
@@ -65,6 +67,9 @@ Item {
             }
             Words {
                 anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(implicitWidth, page.width - page.covered - 2 * Theme.size.dialogPadding)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
                 text: parent.parent.text
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.small
@@ -132,6 +137,7 @@ Item {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 10
+        height: Math.min(item?.implicitHeight ?? 0, parent.height - 2 * anchors.margins)
         active: page.showsStream && page.device !== null
         sourceComponent: StreamPanel {
             device: page.device

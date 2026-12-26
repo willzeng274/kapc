@@ -19,10 +19,15 @@ public:
     bool withPointer{};
     int perSecond{};
   };
-  using Take = std::function<std::shared_ptr<void>(const Wanted& wanted,
-                                                   video::Capture::OnPicture onPicture)>;
-  static std::shared_ptr<void> takeFromScreen(const Wanted& wanted,
-                                              video::Capture::OnPicture onPicture);
+  struct Pictures {
+    virtual ~Pictures() = default;
+    // False if they have to be taken from the start for that.
+    virtual bool showPointer(bool) { return false; }
+  };
+  using Take = std::function<std::shared_ptr<Pictures>(const Wanted& wanted,
+                                                       video::Capture::OnPicture onPicture)>;
+  static std::shared_ptr<Pictures> takeFromScreen(const Wanted& wanted,
+                                                  video::Capture::OnPicture onPicture);
 
   // wake is called on another thread when it is time for update.
   ScreenHost(std::function<void()> wake, Take take = takeFromScreen);

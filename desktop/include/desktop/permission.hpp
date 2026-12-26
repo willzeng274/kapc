@@ -6,12 +6,14 @@
 namespace desktop {
 
 // What macOS asks the user before a program may do it. Other systems do not.
-enum class Permission : std::uint8_t { seeScreen, useInput, microphone };
+enum class Permission : std::uint8_t { seeScreen, useInput, microphone, localNetwork };
 
 [[nodiscard]] bool isAllowed(Permission permission);
 // Asks the first time. After that it opens the settings, because macOS does not
 // ask twice.
 void ask(Permission permission);
+// Where it can be taken back.
+void openSettings(Permission permission);
 
 [[nodiscard]] bool startsAtLogin();
 // False if it did not work.

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import kapc.ui
 import kapc.view
 
 Item {
@@ -37,7 +38,7 @@ Item {
 
     Rectangle {
         width: Math.min(page.width - 56, 720)
-        height: Math.min(list.contentHeight, page.height - y - 20)
+        height: Math.min(list.contentHeight, page.height - y - 20 - blocked.height)
         anchors.horizontalCenter: parent.horizontalCenter
         y: 12
         visible: list.count > 0
@@ -60,13 +61,39 @@ Item {
 
                 width: ListView.view.width
                 last: index === ListView.view.count - 1
-                whyNotUse: page.program.used ? qsTr("Already in a session") : ""
+                whyNotUse: page.program.inSession ? qsTr("Already in a session") : ""
                 onTalkAsked: page.show(DevicesPage.Talk, device)
                 onSettingsAsked: page.show(DevicesPage.Settings, device)
                 onUseAsked: {
                     device.use();
                     page.sessionAsked();
                 }
+            }
+        }
+    }
+
+    // Without this, all of them would just look offline.
+    Loader {
+        id: blocked
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 20
+        anchors.horizontalCenter: parent.horizontalCenter
+        active: page.visible && Window.visibility !== Window.Hidden
+        sourceComponent: Row {
+            Permissions {
+                id: permissions
+            }
+            visible: !permissions.reachesNetwork
+            spacing: Theme.size.gutter
+            Words {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("macOS blocks the local network for kapc")
+                color: Theme.color.busy
+            }
+            ActionButton {
+                text: qsTr("Settings")
+                hint: qsTr("Allow kapc under Local Network. If it is on already, turn it off and on again.")
+                onTriggered: permissions.openNetworkSettings()
             }
         }
     }
@@ -132,6 +159,7 @@ Item {
         onCloseAsked: page.panel = DevicesPage.None
     }
     DevicePanel {
+        program: page.program
         open: page.panel === DevicesPage.Settings
         device: page.device
         onCloseAsked: page.panel = DevicesPage.None

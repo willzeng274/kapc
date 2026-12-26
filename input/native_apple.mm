@@ -53,6 +53,8 @@ public:
                    kCGEventFlagMaskAlphaShift) != 0} {}
   ~Mac() override { IOServiceClose(connection_); }
 
+  [[nodiscard]] bool isAllowed() const override { return AXIsProcessTrusted(); }
+
   void move(const double x, const double y, const std::set<Button>& held) override {
     // Nothing can be dragged with an ordinary move.
     const auto button = held.empty() ? Button::left : *held.begin();

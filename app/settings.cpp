@@ -29,6 +29,12 @@ std::optional<Quality> toQuality(const std::uint8_t stored) {
              : std::optional{static_cast<Quality>(stored)};
 }
 
+Route toRoute(const std::optional<std::uint8_t> stored) {
+  return stored == static_cast<int>(Route::local)     ? Route::local
+         : stored == static_cast<int>(Route::tailnet) ? Route::tailnet
+                                                      : Route::either;
+}
+
 std::optional<int> orNothing(const std::uint8_t stored) {
   return stored == 0 ? std::nullopt : std::optional<int>{stored};
 }
@@ -104,7 +110,8 @@ Loaded load(const fs::path& file) {
                                 .addresses = split(known->addresses),
                                 .quality = toQuality(known->quality),
                                 .perSecond = orNothing(known->per_second),
-                                .leastPerSecond = orNothing(known->least_per_second)});
+                                .leastPerSecond = orNothing(known->least_per_second),
+                                .route = toRoute(known->route)});
     }
   }
   return {.settings = std::move(settings)};
@@ -146,7 +153,8 @@ bool save(const Settings& settings, const fs::path& file) {
                                 known.quality ? static_cast<int>(*known.quality) : 0),
                             .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
                             .least_per_second =
-                                static_cast<std::uint8_t>(known.leastPerSecond.value_or(0))});
+                                static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
+                            .route = static_cast<std::uint8_t>(known.route)});
   }
   return writeRecords(file, records);
 }

@@ -8,7 +8,7 @@
 namespace session {
 namespace {
 
-// Control limits a stuck key to two seconds. Four checks in that interval
+// No key stays down longer than this after a lost connection. Four checks in that time
 // leave room to retransmit lost packets.
 constexpr auto kInputLimit = std::chrono::milliseconds{2000};
 constexpr auto kCheckInterval = kInputLimit / 4;
@@ -17,6 +17,8 @@ constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
 // How often to look whether the pointer looks different. Later than this is seen.
 constexpr auto kLookEvery = std::chrono::milliseconds{50};
+// Systems do not tell when a permission changes.
+constexpr auto kCheckPermissionEvery = std::chrono::seconds{1};
 
 } // namespace
 
@@ -118,9 +120,25 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   return false;
 }
 
+void ControlHost::checkPermission(net::Link& link) {
+  if (injector_ && !injector_->isAllowed()) {
+    injector_.reset();
+    send(Controlled{.allowed = false}, net::Stream::input, link);
+  } else if (!injector_ && make_()) {
+    start(link);
+  }
+}
+
 net::Time ControlHost::update(net::Link& link, const net::Time now) {
-  if (!injector_) {
+  if (!isWanted_ || isPaused_) {
     return net::Time::max();
+  }
+  if (now >= checkPermissionAt_) {
+    checkPermissionAt_ = now + kCheckPermissionEvery;
+    checkPermission(link);
+  }
+  if (!injector_) {
+    return checkPermissionAt_;
   }
   checkInput(link, now);
   if (now >= lookAt_) {
@@ -137,7 +155,7 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
       pointer_ = std::move(pointer);
     }
   }
-  return std::min(lookAt_, expires_);
+  return std::min({lookAt_, expires_, checkPermissionAt_});
 }
 
 } // namespace session

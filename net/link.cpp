@@ -40,9 +40,14 @@ constexpr auto kFirstRoundTrip = 333ms;
 constexpr auto kPatienceLasts = 10s;
 constexpr auto kForgetLost = 1s;
 
-// Reports are held back a little so that one covers several packets. At 5 ms a
-// repeat is hardly later, and a full-speed video needs 200 of them a second.
-constexpr auto kReportDelay = 5ms;
+// Input that was not confirmed yet goes along with the next. A move of the mouse takes
+// about 30 bytes, and one comes every 8 ms, so this covers a tenth of a second.
+constexpr std::size_t kRepeatedInput = 400;
+
+// Reports are held back a little so that one covers several packets. While the mouse moves
+// something leaves every 8 ms, and the report goes along with that. More packets of their
+// own would only take the Wi-Fi from the mouse, and a repeat is hardly later.
+constexpr auto kReportDelay = 10ms;
 constexpr std::size_t kPacketsPerReport = 32;
 
 // Reports are not reported themselves. But one in so many asks for it, so that
@@ -74,7 +79,7 @@ struct SentPacket {
   std::size_t size{};
   bool needsReport{};
   std::vector<SentPiece> pieces;
-  std::optional<std::uint64_t> reportEnd;
+  std::optional<Arrivals::Reported> report;
 };
 
 } // namespace
@@ -106,7 +111,7 @@ struct Link::State {
         add(text, wire::Report{.time = microseconds(now),
                                .first = report->first,
                                .arrivals = std::span{report->arrivals}.first(report->count)})) {
-      packet.reportEnd = report->end();
+      packet.report = Arrivals::Reported{report->first, report->end(), now};
     }
     reportAt.reset();
     unreported = 0;
@@ -128,6 +133,11 @@ struct Link::State {
            std::ranges::any_of(streamsOut, [](const auto& stream) { return stream.hasPiece(); });
   }
 
+  // Input is so little that it never fills a network, so it waits for nothing.
+  [[nodiscard]] bool hasInput() const {
+    return streamsOut[static_cast<std::size_t>(Stream::input)].hasPiece();
+  }
+
   std::optional<Bytes> takePacket(const Time now) {
     if (closed) {
       return std::nullopt;
@@ -147,20 +157,24 @@ struct Link::State {
     const bool dataDue = hasData() && now >= maySend && !heldBack;
     const bool reportDue = reportAt && now >= *reportAt;
     const bool pingDue = ping || now - lastSent >= kQuiet;
-    if (!dataDue && !reportDue && !pingDue && !closing) {
+    if (!dataDue && !hasInput() && !reportDue && !pingDue && !closing) {
       return std::nullopt;
     }
 
     Bytes text;
     text.reserve(kLargestPacket);
-    SentPacket packet{.sent = now, .size = 0, .needsReport = false, .pieces = {}, .reportEnd = {}};
+    SentPacket packet{.sent = now, .size = 0, .needsReport = false, .pieces = {}, .report = {}};
     if (closing) {
       add(text, wire::Goodbye{});
       closed = true;
       return seal(text);
     }
-    if (dataDue) {
+    if (hasInput()) {
+      // Everything after a lost one would wait for it, so do not wait to find out.
+      stream(Stream::input).repeat(kRepeatedInput);
       addPieces(text, packet, Stream::input);
+    }
+    if (dataDue) {
       addPieces(text, packet, Stream::control);
       while (!datagrams.empty() && add(text, wire::Datagram{.data = datagrams.front()})) {
         datagrams.pop_front();
@@ -267,8 +281,8 @@ struct Link::State {
       arrived ? stream(piece.stream).arrived(piece.offset, piece.size)
               : stream(piece.stream).lost(piece.offset, piece.size);
     }
-    if (arrived && packet.reportEnd) {
-      arrivals.confirmed(*packet.reportEnd);
+    if (arrived && packet.report) {
+      arrivals.confirmed(*packet.report);
     }
   }
 
@@ -420,6 +434,9 @@ struct Link::State {
       return Time::max();
     }
     auto at = std::min(lastSent + kQuiet, lastReceived + kSilentTooLong);
+    if (hasInput()) {
+      return Time::min();
+    }
     if (hasData() && hasRoom()) {
       at = std::min(at, maySend);
     }

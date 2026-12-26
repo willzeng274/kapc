@@ -61,9 +61,11 @@ struct Two {
     REQUIRE(eventually([&] { return desk.program.asking() != nullptr; }));
     CHECK(laptop.program.used()->state() == State::Asking);
     desk.program.asking()->allow(true);
-    REQUIRE(eventually([&] { return laptop.program.used()->state() == State::Starting; }));
+    REQUIRE(eventually([&] {
+      return laptop.program.used()->state() == State::Starting &&
+             Desktop::first(desk.program.users()) == desk.other();
+    }));
     CHECK(desk.program.asking() == nullptr);
-    CHECK(Desktop::first(desk.program.users()) == desk.other());
   }
 };
 
@@ -190,28 +192,28 @@ TEST_CASE("what is said appears, and shows whether it arrived") {
   CHECK(reset.isEmpty());
 }
 
-TEST_CASE("computers nearby and in the tailnet are listed once, and not when paired") {
+TEST_CASE("computers nearby and in the tailnet are listed once, unless they are away or paired") {
   Two two;
+  auto& program = two.laptop.program;
   const auto names = [&] {
     QStringList result;
-    auto* const nearby = two.laptop.program.nearby();
-    for (int row = 0; row < nearby->rowCount(); ++row) {
-      result.append(nearby->index(row, 0).data(Qt::UserRole).toString());
+    for (int row = 0; row < program.nearby()->rowCount(); ++row) {
+      result.append(program.nearby()->index(row, 0).data(Qt::UserRole).toString());
     }
     return result;
   };
-  two.laptop.program.look();
+  program.look();
   CHECK(two.eventually([&] { return names() == QStringList{"Desk"}; }));
-  two.laptop.program.setTailnet(
-      {{.name = "desk", .address = "100.64.0.8", .host = "desk.example.ts.net", .isOnline = true},
-       {.name = "phone", .address = "100.64.0.9", .host = "phone.example.ts.net"}});
-  CHECK(names() == QStringList{"Desk", "phone"});
-  two.laptop.program.pairNearby(0);
+  program.setTailnet({{.name = "desk", .addresses = {"desk.example.ts.net"}, .isOnline = true},
+                      {.name = "tower", .addresses = {"tower.example.ts.net"}, .isOnline = true},
+                      {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.9"}}});
+  CHECK(names() == QStringList{"Desk", "tower"});
+  program.pairNearby(0);
   CHECK(two.eventually([&] { return two.desk.program.pairing() != nullptr; }));
-  two.laptop.program.pairing()->cancelPairing();
+  program.pairing()->cancelPairing();
   CHECK(two.eventually([&] { return two.desk.program.pairing() == nullptr; }));
   two.pair();
-  CHECK(two.eventually([&] { return names() == QStringList{"phone"}; }));
+  CHECK(two.eventually([&] { return names() == QStringList{"tower"}; }));
 }
 
 TEST_CASE("what Tailscale prints is understood") {
@@ -226,10 +228,7 @@ TEST_CASE("what Tailscale prints is understood") {
     }})");
   CHECK(computers ==
         std::vector<view::TailnetComputer>{
-            {.name = "desk",
-             .address = "100.64.0.3",
-             .host = "desk.example.ts.net",
-             .isOnline = true},
-            {.name = "phone", .address = "100.64.0.2", .host = "phone.example.ts.net"}});
+            {.name = "desk", .addresses = {"desk.example.ts.net", "100.64.0.3"}, .isOnline = true},
+            {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.2", "fd7a::2"}}});
   CHECK(view::readTailnet("no such command").empty());
 }

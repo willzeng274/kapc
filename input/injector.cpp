@@ -16,6 +16,10 @@ std::optional<Injector> Injector::make() {
   return native ? std::optional{Injector{std::move(native)}} : std::nullopt;
 }
 
+bool Injector::isAllowed() const {
+  return native_->isAllowed();
+}
+
 void Injector::move(const double x, const double y) {
   native_->move(x, y, buttons_);
 }

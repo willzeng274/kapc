@@ -1,5 +1,6 @@
 #include "windows.hpp"
 
+#include <QGuiApplication>
 #include <QScreen>
 
 #include <algorithm>
@@ -26,7 +27,19 @@ void MainWindow::fit(const QSize picture) {
   setGeometry(QRect{room.center() - QPoint{size.width() / 2, size.height() / 2}, size});
 }
 
+QRect FloatingWindow::placeOf(const QQuickItem* const item) const {
+  return item->mapRectToScene(item->boundingRect()).toRect().translated(corner());
+}
+
 QPoint FloatingWindow::origin() const {
+  if (place_ == Beside) {
+    const auto* const there = QGuiApplication::screenAt(beside_.center());
+    const auto room = (there != nullptr ? there : screen())->geometry();
+    const int above = beside_.top() - height() - kFromEdge;
+    return {std::clamp(beside_.center().x() - width() / 2, room.left(),
+                       std::max(room.left(), room.right() - width())),
+            above >= room.top() ? above : beside_.bottom() + kFromEdge};
+  }
   const auto room = screen()->availableGeometry();
   const int fromEdge = kFromEdge + row_ * (height() + kBetweenRows);
   return {room.center().x() - width() / 2,

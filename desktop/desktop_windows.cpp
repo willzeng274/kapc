@@ -97,6 +97,17 @@ std::optional<Pointer> currentPointer() {
 
 // ---- power ----
 
+void turnScreenOn() {
+  // Only input does that. One step and back leaves the pointer where it is.
+  for (const LONG step : {1, -1}) {
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.dx = step;
+    input.mi.dwFlags = MOUSEEVENTF_MOVE;
+    SendInput(1, &input, sizeof(input));
+  }
+}
+
 struct StayAwake::State {};
 StayAwake::StayAwake(const bool withScreen) {
   SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
@@ -112,6 +123,7 @@ bool isAllowed(Permission) {
   return true;
 }
 void ask(Permission) {}
+void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {
   return false;

@@ -67,7 +67,7 @@ InputFrame {
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 background: null
-                Accessible.name: qsTr("Message")
+                Accessible.name: qsTr("Write a message")
 
                 FontMetrics {
                     id: metrics

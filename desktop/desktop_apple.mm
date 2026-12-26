@@ -10,9 +10,15 @@
 #include <ApplicationServices/ApplicationServices.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <ServiceManagement/ServiceManagement.h>
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 
 // ---- virtual screen ----
 
@@ -168,9 +174,47 @@ std::optional<Pointer> currentPointer() {
 
 // ---- power ----
 
+namespace {
+
+// Whether the whole computer is about to sleep, or does.
+class SystemSleep {
+public:
+  SystemSleep() {
+    follow(NSWorkspaceWillSleepNotification, true);
+    follow(NSWorkspaceDidWakeNotification, false);
+  }
+  [[nodiscard]] bool isOn() const { return isOn_; }
+
+private:
+  void follow(const NSNotificationName name, const bool sleeps) {
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:name
+                                                                object:nil
+                                                                 queue:nil
+                                                            usingBlock:^(NSNotification*) {
+                                                              isOn_ = sleeps;
+                                                            }];
+  }
+  std::atomic<bool> isOn_{};
+};
+
+} // namespace
+
+void turnScreenOn() {
+  // Turning the screen on would keep the computer from going to sleep.
+  static const SystemSleep* const sleep = new SystemSleep; // Until the program ends.
+  if (sleep->isOn() || !CGDisplayIsAsleep(CGMainDisplayID())) {
+    return;
+  }
+  // Only a new one turns it on, so none is kept.
+  IOPMAssertionID active{kIOPMNullAssertionID};
+  if (IOPMAssertionDeclareUserActivity(CFSTR("Someone uses this computer from another one"),
+                                       kIOPMUserActiveRemote, &active) == kIOReturnSuccess) {
+    IOPMAssertionRelease(active);
+  }
+}
+
 struct StayAwake::State {
   IOPMAssertionID awake{kIOPMNullAssertionID};
-  IOPMAssertionID active{kIOPMNullAssertionID};
 };
 
 StayAwake::StayAwake(const bool withScreen) : state_{std::make_unique<State>()} {
@@ -179,14 +223,11 @@ StayAwake::StayAwake(const bool withScreen) : state_{std::make_unique<State>()} 
       kIOPMAssertionLevelOn, CFSTR("Another computer uses this one, or wants to later"),
       &state_->awake);
   if (withScreen) {
-    // This is what turns it on.
-    IOPMAssertionDeclareUserActivity(CFSTR("Someone started to use this computer"),
-                                     kIOPMUserActiveRemote, &state_->active);
+    turnScreenOn();
   }
 }
 StayAwake::~StayAwake() {
   IOPMAssertionRelease(state_->awake);
-  IOPMAssertionRelease(state_->active);
 }
 
 // ---- permissions ----
@@ -197,6 +238,43 @@ void openSettings(NSString* const page) {
   NSString* const address = [@"x-apple.systempreferences:com.apple.preference.security?Privacy_"
       stringByAppendingString:page];
   [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:address]];
+}
+
+// There is no function for this. A packet to everyone fails with this error, and with
+// no other while there is a network.
+bool mayUseNetwork(const ifaddrs& network) {
+  const int descriptor = ::socket(AF_INET6, SOCK_DGRAM, 0);
+  const unsigned index = if_nametoindex(network.ifa_name);
+  sockaddr_in6 everyone{};
+  everyone.sin6_len = sizeof(everyone);
+  everyone.sin6_family = AF_INET6;
+  everyone.sin6_scope_id = index;
+  constexpr in_port_t kDiscard = 9; // Nobody answers there.
+  everyone.sin6_port = htons(kDiscard);
+  inet_pton(AF_INET6, "ff02::1", &everyone.sin6_addr);
+  setsockopt(descriptor, IPPROTO_IPV6, IPV6_MULTICAST_IF, &index, sizeof(index));
+  const auto sent = ::sendto(descriptor, nullptr, 0, 0,
+                             reinterpret_cast<const sockaddr*>(&everyone), sizeof(everyone));
+  const bool isBlocked = sent < 0 && errno == EHOSTUNREACH;
+  ::close(descriptor);
+  return !isBlocked;
+}
+
+bool mayUseLocalNetwork() {
+  ifaddrs* all = nullptr;
+  if (getifaddrs(&all) != 0) {
+    return true;
+  }
+  constexpr unsigned kNeeded = IFF_UP | IFF_RUNNING | IFF_BROADCAST | IFF_MULTICAST;
+  bool may = true;
+  for (const auto* each = all; each != nullptr && may; each = each->ifa_next) {
+    if (each->ifa_addr != nullptr && each->ifa_addr->sa_family == AF_INET6 &&
+        (each->ifa_flags & kNeeded) == kNeeded) {
+      may = mayUseNetwork(*each);
+    }
+  }
+  freeifaddrs(all);
+  return may;
 }
 
 } // namespace
@@ -210,6 +288,8 @@ bool isAllowed(const Permission permission) {
   case Permission::microphone:
     return [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] ==
            AVAuthorizationStatusAuthorized;
+  case Permission::localNetwork:
+    return mayUseLocalNetwork();
   }
 }
 
@@ -235,6 +315,22 @@ void ask(const Permission permission) {
       openSettings(@"Microphone");
     }
     return;
+  case Permission::localNetwork:
+    // macOS asked when kapc looked for other computers.
+    return openSettings(@"LocalNetwork");
+  }
+}
+
+void openSettings(const Permission permission) {
+  switch (permission) {
+  case Permission::seeScreen:
+    return openSettings(@"ScreenCapture");
+  case Permission::useInput:
+    return openSettings(@"Accessibility");
+  case Permission::microphone:
+    return openSettings(@"Microphone");
+  case Permission::localNetwork:
+    return openSettings(@"LocalNetwork");
   }
 }
 

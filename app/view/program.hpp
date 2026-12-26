@@ -21,12 +21,16 @@ class Program final : public QObject {
 
   Q_PROPERTY(QAbstractItemModel* devices READ devices CONSTANT) // That are paired.
   Q_PROPERTY(QAbstractItemModel* nearby READ nearby CONSTANT)   // That are not.
-  Q_PROPERTY(QAbstractItemModel* users READ users CONSTANT)     // That use us now.
+  // All that Tailscale knows, each with a name and the addresses it has.
+  Q_PROPERTY(QVariantList tailnet READ tailnet NOTIFY tailnetChanged)
+  Q_PROPERTY(QAbstractItemModel* users READ users CONSTANT) // That use us now.
   Q_PROPERTY(view::Preferences* preferences READ preferences CONSTANT)
   // Nothing if there is none.
   Q_PROPERTY(view::Device* used READ used NOTIFY changed)       // By us.
   Q_PROPERTY(view::Device* asking READ asking NOTIFY changed)   // To use us.
   Q_PROPERTY(view::Device* pairing READ pairing NOTIFY changed) // With us.
+  // Someone uses this computer, or it uses another one. Two at once would show each other.
+  Q_PROPERTY(bool inSession READ isInSession NOTIFY changed)
   // Something to read for a moment, and the device to open for it, if any.
   Q_PROPERTY(QString message READ message NOTIFY messageChanged)
   Q_PROPERTY(MessageKind messageKind READ messageKind NOTIFY messageChanged)
@@ -46,8 +50,10 @@ public:
 
   [[nodiscard]] QAbstractItemModel* devices() { return &devices_; }
   [[nodiscard]] QAbstractItemModel* nearby() { return &nearby_; }
+  [[nodiscard]] QVariantList tailnet() const;
   [[nodiscard]] QAbstractItemModel* users() { return &users_; }
   [[nodiscard]] Preferences* preferences() { return &preferences_; }
+  [[nodiscard]] bool isInSession() const { return used_ != nullptr || isUsed_; }
   [[nodiscard]] Device* used() const { return used_; }
   [[nodiscard]] Device* asking() const { return asking_; }
   [[nodiscard]] Device* pairing() const { return pairing_; }
@@ -72,6 +78,7 @@ public slots:
 signals:
   void changed();
   void messageChanged();
+  void tailnetChanged();
   // Shortcuts that only change what a window shows.
   void fullScreenAsked();
   void talkAsked();
@@ -80,11 +87,9 @@ signals:
 
 private:
   struct Near {
-    net::Key key{}; // Empty if only Tailscale knows it.
+    net::Key key{};  // Empty if only Tailscale knows it.
+    QString address; // For Tailscale.
     QString name;
-    QString address;
-    bool inTailnet{};
-    bool isOnline{true};
     bool operator==(const Near&) const = default;
   };
   void updateNearby();
@@ -96,8 +101,9 @@ private:
   Rows<Device*> users_;
   Rows<Near> nearby_;
   std::vector<TailnetComputer> tailnet_;
-  std::vector<Device*> strangers_; // That are nearby.
+  std::vector<Device*> strangers_; // On the local network.
   Device* used_{};
+  bool isUsed_{};
   Device* asking_{};
   Device* pairing_{};
   QString message_;

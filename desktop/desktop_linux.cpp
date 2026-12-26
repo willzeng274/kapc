@@ -67,6 +67,22 @@ std::optional<Pointer> currentPointer() {
 
 // ---- power ----
 
+namespace {
+
+void turnOn(Display* const display) {
+  XResetScreenSaver(display);
+  DPMSForceLevel(display, DPMSModeOn);
+}
+
+} // namespace
+
+void turnScreenOn() {
+  if (const OwnedDisplay display{open()}) {
+    turnOn(display.get());
+    XFlush(display.get());
+  }
+}
+
 struct StayAwake::State {
   OwnedDisplay display{open()};
 };
@@ -74,8 +90,7 @@ struct StayAwake::State {
 StayAwake::StayAwake(const bool withScreen) : state_{std::make_unique<State>()} {
   if (auto* const display = state_->display.get()) {
     if (withScreen) {
-      XResetScreenSaver(display);
-      DPMSForceLevel(display, DPMSModeOn);
+      turnOn(display);
     }
     // Until the connection to the display is closed.
     XScreenSaverSuspend(display, True);
@@ -90,6 +105,7 @@ bool isAllowed(Permission) {
   return true;
 }
 void ask(Permission) {}
+void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {
   return false;

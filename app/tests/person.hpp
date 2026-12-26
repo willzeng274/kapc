@@ -11,12 +11,17 @@
 class Person {
 public:
   explicit Person(QQuickWindow* window) : window_{window} {}
+  [[nodiscard]] QQuickWindow* window() const { return window_; }
 
   // Whether something with this name can be seen now.
   [[nodiscard]] bool sees(const QString& name) const;
   // Waits until it is there. Fails the test if it does not come.
   void press(const QString& name);
+  // Only the mouse, without a click.
+  void hover(const QString& name);
   void type(const QString& field, const QString& text);
+  // In the middle of the window, up or down by so many pixels.
+  void scroll(int by);
   void hold(Qt::Key key, Qt::KeyboardModifiers modifiers = {});
 
   // All that can be seen, for when a test fails.
@@ -25,6 +30,8 @@ public:
   void takePicture(const QString& name) const;
 
 private:
+  // Waits until it is there and does not move. In the window.
+  [[nodiscard]] QPoint middleOf(const QString& name) const;
   [[nodiscard]] QAccessibleInterface* find(const QString& name) const;
 
   QQuickWindow* window_;

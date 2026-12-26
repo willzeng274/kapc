@@ -15,15 +15,20 @@ class Permissions : public QObject {
   QML_ELEMENT
   Q_PROPERTY(QAbstractItemModel* list READ list CONSTANT)
   Q_PROPERTY(bool startsAtLogin READ startsAtLogin WRITE setStartsAtLogin NOTIFY changed)
+  Q_PROPERTY(bool reachesNetwork READ reachesNetwork NOTIFY changed)
 
 public:
   explicit Permissions(QObject* parent = nullptr);
   [[nodiscard]] QAbstractItemModel* list() { return &list_; }
   [[nodiscard]] bool startsAtLogin() const { return startsAtLogin_; }
   void setStartsAtLogin(bool on);
+  // False if the system blocks the local network, so that every device seems to be away.
+  [[nodiscard]] bool reachesNetwork() const { return reachesNetwork_; }
 
 public slots:
+  // Or shows where to take it back.
   void ask(int row);
+  void openNetworkSettings();
 
 signals:
   void changed();
@@ -39,6 +44,7 @@ private:
 
   view::Rows<Row> list_;
   bool startsAtLogin_{};
+  bool reachesNetwork_{true};
   QTimer timer_;
 };
 

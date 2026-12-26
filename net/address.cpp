@@ -21,6 +21,15 @@ std::string toString(const Address& address) {
   return "[" + std::string{text.data()} + "]:" + std::to_string(address.port);
 }
 
+bool isLoopback(const Address& address) {
+  in6_addr ip;
+  std::memcpy(&ip, address.ip.data(), sizeof(ip));
+  constexpr std::size_t kIpv4At = 12;
+  constexpr std::byte kIpv4Loopback{127};
+  return IN6_IS_ADDR_LOOPBACK(&ip) ||
+         (IN6_IS_ADDR_V4MAPPED(&ip) && address.ip[kIpv4At] == kIpv4Loopback);
+}
+
 std::vector<Address> lookUp(const std::string& host, const std::uint16_t port) {
   startNetworking();
   addrinfo hints{};

@@ -57,11 +57,11 @@ QtObject {
 
     readonly property QtObject font: QtObject {
         readonly property string mono: Qt.platform.os === "osx" ? "Menlo" : "monospace"
-        readonly property int tiny: 10
-        readonly property int small: 11
-        readonly property int body: 12
-        readonly property int title: 13
-        readonly property int heading: 15
+        readonly property int tiny: 11
+        readonly property int small: 12
+        readonly property int body: 13
+        readonly property int title: 14
+        readonly property int heading: 16
         readonly property int code: 22
     }
 
@@ -75,7 +75,7 @@ QtObject {
     readonly property QtObject size: QtObject {
         readonly property int control: 30
         readonly property int iconButton: 28
-        readonly property int column: 150
+        readonly property int column: 176
         readonly property int formRow: 30
         readonly property int gutter: 12
         readonly property int dialog: 380

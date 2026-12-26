@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property var qualities: [qsTr("Data saver"), qsTr("Balanced"), qsTr("High"), qsTr("Maximum")]
     readonly property var rates: [30, 60, 120]
     readonly property int first: canInherit ? 0 : 1
-    readonly property var inherited: canInherit ? [qsTr("As in Settings")] : []
+    readonly property var inherited: canInherit ? [qsTr("Use global")] : []
 
     spacing: Theme.radius.medium
 
@@ -28,15 +28,19 @@ ColumnLayout {
     }
     FormRow {
         text: qsTr("Frame rate")
+        Segments {
+            visible: !rows.canInherit
+            name: qsTr("Frame rate")
+            choices: rows.rates.map(rate => ({ text: qsTr("%1 fps").arg(rate), value: rate }))
+            chosen: rows.source.perSecond
+            onAsked: rate => rows.source.perSecond = rate
+        }
         Choice {
+            visible: rows.canInherit
             name: qsTr("Frame rate")
             model: rows.inherited.concat(rows.rates.map(rate => qsTr("%1 fps").arg(rate)))
-            chosen: rows.source.perSecond === 0 ? 0
-                    : rows.rates.indexOf(rows.source.perSecond) + 1 - rows.first
-            onAsked: index => {
-                const rate = index + rows.first;
-                rows.source.perSecond = rate === 0 ? 0 : rows.rates[rate - 1];
-            }
+            chosen: rows.rates.indexOf(rows.source.perSecond) + 1
+            onAsked: index => rows.source.perSecond = index === 0 ? 0 : rows.rates[index - 1]
         }
     }
     FormRow {
@@ -49,7 +53,7 @@ ColumnLayout {
             from: rows.canInherit ? fewest - 1 : fewest
             to: 60
             chosen: rows.source.leastPerSecond || from
-            textFromValue: value => value < fewest ? qsTr("As in Settings") : String(value)
+            textFromValue: value => value < fewest ? qsTr("Use global") : String(value)
             valueFromText: text => parseInt(text) || from
             onAsked: value => rows.source.leastPerSecond = value < fewest ? 0 : value
         }

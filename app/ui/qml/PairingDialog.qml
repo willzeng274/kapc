@@ -27,31 +27,18 @@ Dialog {
     }
     onRefused: device.cancelPairing()
 
-    Words {
+    CodeCells {
+        Layout.fillWidth: true
         visible: dialog.stage === Device.ShowCode
-        // Three and three are easier to read than six.
-        text: (dialog.device?.code ?? "").replace(/^(...)/, "$1 ")
-        font.pixelSize: Theme.font.code
-        font.weight: Font.Medium
-        Accessible.name: qsTr("Pairing code %1").arg(dialog.device?.code ?? "")
+        code: dialog.device?.code ?? ""
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Pairing code %1").arg(code)
     }
-    Field {
+    CodeField {
         id: typed
-
-        readonly property int digits: 6
-        readonly property bool isComplete: text.length === digits
-
         Layout.fillWidth: true
         visible: dialog.stage === Device.TypeCode
         name: qsTr("Pairing code")
-        placeholderText: qsTr("%1-digit code").arg(digits)
-        inputMethodHints: Qt.ImhDigitsOnly
-        // Copied codes can come with a space.
-        onTextChanged: {
-            const clean = text.replace(/[^0-9]/g, "").slice(0, digits);
-            if (clean !== text)
-                text = clean;
-        }
         onAccepted: enter.triggered()
     }
 

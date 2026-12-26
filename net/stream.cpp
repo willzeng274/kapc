@@ -61,6 +61,11 @@ void SendStream::lost(const std::uint64_t offset, const std::size_t size) {
   }
 }
 
+void SendStream::repeat(const std::size_t most) {
+  const auto from = start_ + done_;
+  lost(from, static_cast<std::size_t>(std::min<std::uint64_t>(next_ - from, most)));
+}
+
 bool ReceiveStream::receive(const std::uint64_t offset, ByteView bytes) {
   if (offset > next_) {
     const auto [at, isNew] = early_.try_emplace(offset);

@@ -28,6 +28,19 @@ Address fromRaw(const sockaddr_in6& raw) {
   return address;
 }
 
+Address fromRaw(const sockaddr_storage& raw) {
+  if (raw.ss_family == AF_INET6) {
+    return fromRaw(reinterpret_cast<const sockaddr_in6&>(raw));
+  }
+  // As IPv6 writes an IPv4 address.
+  const auto& ipv4 = reinterpret_cast<const sockaddr_in&>(raw);
+  Address address{.port = ntohs(ipv4.sin_port)};
+  constexpr std::size_t kIpv4At = 12;
+  address.ip[kIpv4At - 1] = address.ip[kIpv4At - 2] = std::byte{0xFF};
+  std::memcpy(address.ip.data() + kIpv4At, &ipv4.sin_addr, sizeof(ipv4.sin_addr));
+  return address;
+}
+
 // Only on the same network (scope 2), and not a registered group (flag 1), see
 // RFC 4291, 2.7. The rest spells kapc.
 constexpr std::array<std::uint8_t, 16> kGroup{0xFF, 0x12, 0, 0, 0,   0,   0,   0,
@@ -37,6 +50,14 @@ template <typename Value>
 bool set(const Descriptor descriptor, const int level, const int option, const Value value) {
   return setsockopt(descriptor, level, option, reinterpret_cast<const char*>(&value),
                     sizeof(value)) == 0;
+}
+
+// Has a certain port on every address although someone else has it on a single one.
+void allowNarrower([[maybe_unused]] const Descriptor descriptor,
+                   [[maybe_unused]] const std::uint16_t port) {
+#ifdef __APPLE__ // Elsewhere this would allow the same address twice.
+  static_cast<void>(port != 0 && set(descriptor, SOL_SOCKET, SO_REUSEADDR, 1));
+#endif
 }
 
 // A socket on every address of this computer, or only on the one it uses to
@@ -50,7 +71,27 @@ Descriptor bound(const std::uint16_t port, const in6_addr& where) {
   raw.sin6_family = AF_INET6;
   raw.sin6_port = htons(port);
   raw.sin6_addr = where;
+  allowNarrower(descriptor, port);
   if (!set(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, 0) || !setNonBlocking(descriptor) ||
+      ::bind(descriptor, reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)) != 0) {
+    closeDescriptor(descriptor);
+    return kNoDescriptor;
+  }
+  return descriptor;
+}
+
+// An IPv4 socket on the address that this computer uses to talk to itself.
+Descriptor boundToItself(const std::uint16_t port) {
+  const auto descriptor = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (descriptor == kNoDescriptor) {
+    return kNoDescriptor;
+  }
+  sockaddr_in raw{};
+  raw.sin_family = AF_INET;
+  raw.sin_port = htons(port);
+  raw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  allowNarrower(descriptor, port);
+  if (!setNonBlocking(descriptor) ||
       ::bind(descriptor, reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)) != 0) {
     closeDescriptor(descriptor);
     return kNoDescriptor;
@@ -60,7 +101,8 @@ Descriptor bound(const std::uint16_t port, const in6_addr& where) {
 
 // macOS lets us have a port that another program uses for IPv4, and that program
 // then gets our packets. Returns one that is free, which is the given one unless
-// that is 0. Returns 0 if it is not.
+// that is 0. Returns 0 if it is not. Someone may have it only on the address with which
+// this computer talks to itself, as Tailscale does without an interface of its own.
 std::uint16_t freeForIpv4(const std::uint16_t port) {
   const auto descriptor = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
   if (descriptor == kNoDescriptor) {
@@ -70,6 +112,7 @@ std::uint16_t freeForIpv4(const std::uint16_t port) {
   socklen_t size = sizeof(raw);
   raw.sin_family = AF_INET;
   raw.sin_port = htons(port);
+  allowNarrower(descriptor, port);
   const bool isFree = ::bind(descriptor, reinterpret_cast<const sockaddr*>(&raw), size) == 0 &&
                       ::getsockname(descriptor, reinterpret_cast<sockaddr*>(&raw), &size) == 0;
   closeDescriptor(descriptor);
@@ -92,11 +135,38 @@ bool joinGroup(const Descriptor descriptor, const unsigned network) {
   return set(descriptor, IPPROTO_IPV6, IPV6_JOIN_GROUP, group) || lastError() == kAlreadyUsed;
 }
 
+std::optional<Wire::Received> receiveFrom(const Descriptor descriptor) {
+  // One byte more than we ever send, to notice packets that are not ours.
+  constexpr auto kLargest = kLargestPacket + kMostInFront;
+  std::array<std::byte, kLargest + 1> buffer;
+  for (;;) {
+    sockaddr_storage from{};
+    socklen_t fromSize = sizeof(from);
+    const auto size = ::recvfrom(descriptor, reinterpret_cast<char*>(buffer.data()),
+                                 static_cast<BufferSize>(buffer.size()), 0,
+                                 reinterpret_cast<sockaddr*>(&from), &fromSize);
+    if (size < 0) {
+#ifdef _WIN32
+      // Windows reports here that an earlier packet could not be delivered, or
+      // that this one is too large. Neither says anything about the next.
+      const auto error = lastError();
+      if (error == WSAECONNRESET || error == WSAEMSGSIZE) {
+        continue;
+      }
+#endif
+      return std::nullopt;
+    }
+    if (static_cast<std::size_t>(size) <= kLargest) {
+      return Wire::Received{fromRaw(from), {buffer.begin(), buffer.begin() + size}};
+    }
+  }
+}
+
 } // namespace
 
 struct Socket::State {
   ~State() {
-    for (const auto descriptor : {network, waker}) {
+    for (const auto descriptor : {network, local, waker}) {
       if (descriptor != kNoDescriptor) {
         closeDescriptor(descriptor);
       }
@@ -104,6 +174,9 @@ struct Socket::State {
   }
 
   Descriptor network{kNoDescriptor};
+  // What this computer sends to itself over IPv4. Otherwise another program could take
+  // that, and Tailscale would. Nothing if one already has.
+  Descriptor local{kNoDescriptor};
   // Sends to itself to end a wait. Unlike a pipe, this works on Windows too.
   Descriptor waker{kNoDescriptor};
 };
@@ -122,6 +195,9 @@ std::optional<Socket> Socket::open(const std::uint16_t port) {
     if (const auto wanted = freeForIpv4(port); wanted != 0 && state->network == kNoDescriptor) {
       state->network = bound(wanted, in6addr_any);
     }
+  }
+  if (state->network != kNoDescriptor) {
+    state->local = boundToItself(ntohs(ownAddress(state->network).sin6_port));
   }
   state->waker = bound(0, in6addr_loopback);
   if (state->network == kNoDescriptor || state->waker == kNoDescriptor) {
@@ -167,29 +243,9 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
 }
 
 std::optional<Socket::Received> Socket::receive() {
-  // One byte more than we ever send, to notice packets that are not ours.
-  std::array<std::byte, kLargestPacket + 1> buffer;
-  for (;;) {
-    sockaddr_in6 from{};
-    socklen_t fromSize = sizeof(from);
-    const auto size = ::recvfrom(state_->network, reinterpret_cast<char*>(buffer.data()),
-                                 static_cast<BufferSize>(buffer.size()), 0,
-                                 reinterpret_cast<sockaddr*>(&from), &fromSize);
-    if (size < 0) {
-#ifdef _WIN32
-      // Windows reports here that an earlier packet could not be delivered, or
-      // that this one is too large. Neither says anything about the next.
-      const auto error = lastError();
-      if (error == WSAECONNRESET || error == WSAEMSGSIZE) {
-        continue;
-      }
-#endif
-      return std::nullopt;
-    }
-    if (static_cast<std::size_t>(size) <= kLargestPacket) {
-      return Received{fromRaw(from), {buffer.begin(), buffer.begin() + size}};
-    }
-  }
+  auto received = receiveFrom(state_->network);
+  return received || state_->local == kNoDescriptor ? std::move(received)
+                                                    : receiveFrom(state_->local);
 }
 
 bool Socket::wait(const Time until) {
@@ -198,9 +254,9 @@ bool Socket::wait(const Time until) {
   const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
   const auto milliseconds =
       static_cast<int>(std::clamp<std::chrono::milliseconds>(left, 0ms, 1h).count());
-  std::array<pollfd, 2> descriptors{pollfd{state_->network, POLLIN, 0},
-                                    pollfd{state_->waker, POLLIN, 0}};
-  waitFor(descriptors.data(), static_cast<unsigned>(descriptors.size()), milliseconds);
+  std::array descriptors{pollfd{state_->network, POLLIN, 0}, pollfd{state_->waker, POLLIN, 0},
+                         pollfd{state_->local, POLLIN, 0}};
+  waitFor(descriptors.data(), state_->local == kNoDescriptor ? 2U : 3U, milliseconds);
   if (descriptors[1].revents == 0) {
     return false;
   }

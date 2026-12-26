@@ -7,8 +7,6 @@ Item {
     id: row
 
     required property Device device
-    // An address of only this network means nothing to anyone.
-    readonly property string place: device.address.startsWith("fe80:") ? qsTr("On this network") : device.address
     required property bool last
     property string whyNotUse
 
@@ -17,6 +15,13 @@ Item {
     signal settingsAsked
 
     readonly property bool isUsed: device.state !== Device.Unused
+    // After someone asked for it. It also tries by itself, which is nothing to look at.
+    readonly property bool isChecking: patience.running && !device.online
+
+    Timer {
+        id: patience
+        interval: 4000
+    }
 
     implicitHeight: 54
 
@@ -37,6 +42,13 @@ Item {
         onClicked: row.talkAsked()
     }
 
+    TextMetrics {
+        id: widest
+        font.pixelSize: Theme.font.small
+        font.weight: Font.Medium
+        text: qsTr("Control screen")
+    }
+
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 14
@@ -46,8 +58,8 @@ Item {
         Dot {
             implicitWidth: 7
             implicitHeight: 7
-            name: row.device.online ? qsTr("Online") : qsTr("Offline")
-            color: row.device.online ? Theme.color.online : Theme.color.offline
+            name: row.device.online ? qsTr("Online") : row.isChecking ? qsTr("Checking") : qsTr("Offline")
+            color: row.device.online ? Theme.color.online : row.isChecking ? Theme.color.busy : Theme.color.offline
         }
         Rectangle {
             Layout.preferredWidth: 24
@@ -72,14 +84,14 @@ Item {
                 font.weight: Font.Medium
             }
             Words {
-                text: row.device.online ? row.place + " · " + row.device.latency + " ms"
-                                        : qsTr("Offline")
+                text: row.isChecking ? qsTr("Checking…") : row.device.connection
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.tiny
             }
         }
 
         ActionButton {
+            visible: row.device.online || row.isUsed
             small: true
             text: qsTr("Message")
             hint: qsTr("Messages and files")
@@ -87,6 +99,8 @@ Item {
         }
         ActionButton {
             visible: row.device.online || row.isUsed
+            // As wide as it ever gets, so that nothing moves.
+            Layout.preferredWidth: Math.ceil(widest.advanceWidth) + 22
             small: true
             kind: row.isUsed ? ActionButton.Live : ActionButton.Quiet
             text: !row.isUsed ? qsTr("Control screen")
@@ -96,10 +110,13 @@ Item {
             onTriggered: row.useAsked()
         }
         IconButton {
-            visible: !row.device.online && !row.isUsed
+            visible: !row.device.online && !row.isUsed && !row.isChecking
             iconName: "refresh"
             hint: qsTr("Look for this device now")
-            onTriggered: row.device.refresh()
+            onTriggered: {
+                patience.restart();
+                row.device.refresh();
+            }
         }
         IconButton {
             iconName: "more"

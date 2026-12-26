@@ -48,6 +48,11 @@ net::Key Machine::key() const {
   return net::keyPairFrom(settings.secret).open;
 }
 
+std::string Machine::tailnetAddress() const {
+  const auto written = net::toString(world_.tailnetAddress(host_));
+  return written.substr(1, written.rfind(']') - 1);
+}
+
 session::Session::Parts Machine::parts() {
   const auto silence = [](const auto&) { return std::make_shared<int>(); };
   return {
@@ -56,8 +61,11 @@ session::Session::Parts Machine::parts() {
       .take =
           [this](const auto&, const auto&) {
             ++watching;
-            return std::shared_ptr<void>{&watching,
-                                         [](void* count) { --*static_cast<int*>(count); }};
+            return std::shared_ptr<session::ScreenHost::Pictures>{new session::ScreenHost::Pictures,
+                                                                  [this](auto* gone) {
+                                                                    --watching;
+                                                                    delete gone;
+                                                                  }};
           },
       .makeInjector = [this] { return input::Injector{std::make_unique<Hands>(*this)}; },
       .look = [] { return std::nullopt; },

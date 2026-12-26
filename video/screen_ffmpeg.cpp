@@ -22,6 +22,10 @@ namespace video {
 
 // ---- which screens there are ----
 
+bool maySeeScreens() {
+  return true; // Neither system asks.
+}
+
 #ifdef _WIN32
 
 namespace {
@@ -190,6 +194,9 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
           onPicture(std::nullopt);
         }
       }};
+}
+bool Capture::showPointer(bool) {
+  return false;
 }
 Capture::~Capture() {
   if (state_) {

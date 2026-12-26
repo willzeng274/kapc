@@ -5,12 +5,16 @@ import kapc.view
 ColumnLayout {
     id: settings
 
+    required property Program program
     required property Device device
 
     signal forgotten
 
     spacing: 14
 
+    SectionTitle {
+        text: qsTr("Identity")
+    }
     Card {
         Field {
             Layout.fillWidth: true
@@ -18,82 +22,58 @@ ColumnLayout {
             text: settings.device.name
             onEditingFinished: settings.device.name = text
         }
-        Words {
-            Layout.fillWidth: true
-            text: qsTr("Key  %1").arg(settings.device.id.toUpperCase().replace(/(.{8})/g, "$1 "))
-            color: Theme.color.muted
-            font.family: Theme.font.mono
-            font.pixelSize: Theme.font.tiny
-            wrapMode: Text.Wrap
-        }
     }
 
     SectionTitle {
-        text: qsTr("Addresses")
+        text: qsTr("Route")
     }
     Card {
-        Words {
+        RowLayout {
             Layout.fillWidth: true
-            text: settings.device.addresses.length > 0
-                  ? qsTr("All of these are tried at once, and the first that answers is used.")
-                  : qsTr("Found by itself on the local network. To reach it from elsewhere, add an address, such as its Tailscale name.")
-            color: Theme.color.muted
-            font.pixelSize: Theme.font.small
-            wrapMode: Text.Wrap
-        }
-        Repeater {
-            model: settings.device.addresses
-            RowLayout {
-                id: address
-
-                required property string modelData
-                readonly property bool isUsed: settings.device.online && settings.device.address === modelData
-
+            Segments {
                 Layout.fillWidth: true
-                spacing: 8
-                Dot {
-                    name: address.isUsed ? qsTr("Used now") : qsTr("Not used now")
-                    color: address.isUsed ? Theme.color.online : Theme.color.offline
-                }
-                Words {
-                    Layout.fillWidth: true
-                    text: address.modelData
-                    color: Theme.color.secondary
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.font.tiny
-                    elide: Text.ElideMiddle
-                }
-                Words {
-                    visible: address.isUsed
-                    text: settings.device.latency + " ms"
-                    color: Theme.color.muted
-                    font.family: Theme.font.mono
-                    font.pixelSize: Theme.font.tiny
-                }
-                IconButton {
-                    iconName: "close"
-                    hint: qsTr("Remove this address")
-                    onTriggered: settings.device.removeAddress(address.modelData)
-                }
+                name: qsTr("Route")
+                choices: [
+                    { text: qsTr("Automatic"), value: Device.Automatic },
+                    { text: qsTr("LAN"), value: Device.Local },
+                    { text: qsTr("Tailscale"), value: Device.Tailscale }
+                ]
+                chosen: settings.device.route
+                onAsked: value => settings.device.route = value
             }
+            IconButton {
+                iconName: "refresh"
+                hint: qsTr("Connect again now")
+                onTriggered: settings.device.refresh()
+            }
+        }
+        TailnetChoice {
+            Layout.fillWidth: true
+            visible: settings.device.route === Device.Tailscale
+            program: settings.program
+            addresses: settings.device.tailnetAddresses
+            onPicked: address => settings.device.addAddress(address)
         }
         RowLayout {
             Layout.fillWidth: true
             Field {
-                id: newAddress
+                id: address
+                readonly property string known: settings.device.route === Device.Tailscale
+                    ? settings.device.tailnetAddresses[0] ?? "" : settings.device.localAddress
+
                 Layout.fillWidth: true
-                name: qsTr("Another name or address")
-                placeholderText: name
-                onAccepted: addAddress.triggered()
+                name: qsTr("Name or IP address")
+                placeholderText: settings.device.route === Device.Tailscale ? name : qsTr("Found automatically")
+                text: known
+                onKnownChanged: text = known
+                onAccepted: apply.triggered()
             }
             ActionButton {
-                id: addAddress
-                text: qsTr("Add")
-                whyNot: newAddress.text.trim() ? "" : qsTr("Enter an address first")
-                onTriggered: {
-                    settings.device.addAddress(newAddress.text);
-                    newAddress.clear();
-                }
+                id: apply
+                text: qsTr("Apply")
+                hint: qsTr("Reach the device at this address")
+                whyNot: address.text.trim() ? "" : qsTr("Enter an address first")
+                onTriggered: settings.device.addAddress(address.text)
             }
         }
     }
@@ -119,6 +99,8 @@ ColumnLayout {
                 onAsked: on => settings.device.withoutAsking = on
             }
         }
+    }
+    Card {
         FormRow {
             text: qsTr("Keep awake")
             Toggle {

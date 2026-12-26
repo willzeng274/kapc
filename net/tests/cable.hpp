@@ -17,6 +17,7 @@ struct NetworkOptions {
   // Wi-Fi often stops for a moment, to save power or to look at other channels.
   std::chrono::microseconds freezeEvery{0};
   std::chrono::microseconds freezeFor{0};
+  bool likeWifi{}; // As it was measured, see wifi.hpp.
 };
 
 // One direction between two computers.
@@ -31,4 +32,5 @@ public:
 
 private:
   net::Time freeAt_{};
+  net::Time lastArrival_{}; // Real Wi-Fi keeps the order.
 };

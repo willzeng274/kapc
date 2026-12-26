@@ -70,6 +70,35 @@ TEST_CASE("a port that another program uses for IPv4 cannot be used") {
   net::closeDescriptor(other);
 }
 
+#ifdef __APPLE__
+TEST_CASE("Tailscale may have the port for what this computer sends to itself, but not later") {
+  const auto bindLocal = [](const std::uint16_t port) {
+    const auto descriptor = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in address{};
+    socklen_t size = sizeof(address);
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const bool works = ::bind(descriptor, reinterpret_cast<const sockaddr*>(&address), size) == 0;
+    ::getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &size);
+    return std::pair{works ? descriptor : net::kNoDescriptor, ntohs(address.sin_port)};
+  };
+  const auto [before, port] = bindLocal(0);
+  REQUIRE(before != net::kNoDescriptor);
+  CHECK(net::Socket::open(port));
+  net::closeDescriptor(before);
+
+  auto socket = net::Socket::open(port);
+  REQUIRE(socket);
+  CHECK(bindLocal(port).first == net::kNoDescriptor);
+  // And what this computer sends to itself still arrives.
+  auto other = net::Socket::open(0);
+  other->send(net::lookUp("127.0.0.1", port).at(0), net::Bytes(5));
+  socket->wait(net::Clock::now() + std::chrono::seconds{1});
+  CHECK(socket->receive());
+}
+#endif
+
 TEST_CASE("one computer calls another") {
   const auto callerKey = net::makeKeyPair();
   const auto answererKey = net::makeKeyPair();

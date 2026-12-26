@@ -1,5 +1,7 @@
 #include "cable.hpp"
 
+#include "wifi.hpp"
+
 #include <algorithm>
 
 using namespace std::chrono_literals;
@@ -33,7 +35,13 @@ Cable::Sent Cable::send(const std::size_t size, const net::Time now, const Netwo
   for (int copy = 0; copy < copies; ++copy) {
     const auto extra = std::chrono::microseconds{static_cast<std::int64_t>(
         random() % static_cast<std::uint64_t>(options.jitter.count() + 1))};
-    sent.arrivals.push_back(freeAt_ + options.delay + extra);
+    auto arrival = freeAt_ + options.delay + extra;
+    if (options.likeWifi) {
+      const auto place = static_cast<std::size_t>(freeAt_.time_since_epoch() / kWifiEvery);
+      arrival = std::max(arrival + 100us * kWifi[place % kWifi.size()], lastArrival_);
+      lastArrival_ = arrival;
+    }
+    sent.arrivals.push_back(arrival);
   }
   return sent;
 }

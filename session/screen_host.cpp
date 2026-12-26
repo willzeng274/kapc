@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <desktop/power.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,9 +38,12 @@ constexpr auto kAtOnce = 1s;
 // How often to look whether the network has room again while it is busy.
 constexpr auto kLookAgainAfter = 1ms;
 
-// Frames that may be waiting to be shown, on top of those on their way. One is
-// being decoded, and the next is ready.
-constexpr std::size_t kMostWaiting = 2;
+// Frames that may be waiting to be shown at the viewer. One is being decoded, and the
+// next is ready.
+constexpr int kMostWaiting = 2;
+// Without any word from the viewer for this long, it may be stuck. The network alone can
+// pause for some tenths of a second.
+constexpr auto kMostSilence = 500ms;
 
 } // namespace
 
@@ -55,13 +60,16 @@ struct ScreenHost::Watched {
   const Rather prefer;
   video::Sender sender;
   std::atomic<bool> ended{true}; // It did not start yet.
+  std::atomic<int> failed{};     // So often in a row.
+  bool toldDark{};
   net::Time startAt{};
   // When the pictures of the frames that are not done yet were taken.
   std::deque<std::optional<net::Time>> notDone;
+  int waiting{}; // Of those, at the viewer.
   std::chrono::microseconds delay{};
   // When everything so far would have been sent at the limit of the viewer.
   net::Time paidUntil{};
-  std::shared_ptr<void> pictures; // Last, because it uses the others.
+  std::shared_ptr<Pictures> pictures; // Last, because it uses the others.
 
   void hurry(const bool isControlled) {
     sender.hurry(prefer == Rather::fast || (prefer == Rather::either && isControlled));
@@ -77,10 +85,16 @@ ScreenHost::ScreenHost(std::function<void()> wake, Take take)
     : wake_{std::move(wake)}, take_{std::move(take)} {}
 ScreenHost::~ScreenHost() = default;
 
-std::shared_ptr<void> ScreenHost::takeFromScreen(const Wanted& wanted,
-                                                 video::Capture::OnPicture onPicture) {
-  return std::make_shared<video::Capture>(wanted.screen, wanted.withPointer, wanted.perSecond,
-                                          std::move(onPicture));
+std::shared_ptr<ScreenHost::Pictures>
+ScreenHost::takeFromScreen(const Wanted& wanted, video::Capture::OnPicture onPicture) {
+  desktop::turnScreenOn(); // There are no pictures while it is off.
+  struct FromScreen final : Pictures {
+    video::Capture capture;
+    explicit FromScreen(video::Capture taking) : capture{std::move(taking)} {}
+    bool showPointer(const bool shows) override { return capture.showPointer(shows); }
+  };
+  return std::make_shared<FromScreen>(
+      video::Capture{wanted.screen, wanted.withPointer, wanted.perSecond, std::move(onPicture)});
 }
 
 void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Link& link) {
@@ -115,7 +129,8 @@ void ScreenHost::pause(const bool on) {
 }
 
 void ScreenHost::showPointer(const bool shows) {
-  if (std::exchange(withPointer_, shows) != shows && watched_) {
+  if (std::exchange(withPointer_, shows) != shows && watched_ &&
+      !(watched_->pictures && watched_->pictures->showPointer(shows))) {
     watched_->startAgain();
   }
 }
@@ -144,7 +159,10 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
     }
     return true;
   }
-  if (kapb::decode<Done>(message)) {
+  if (const auto done = kapb::decode<Done>(message)) {
+    if (watched_) {
+      watched_->waiting = done->left;
+    }
     if (watched_ && !watched_->notDone.empty()) {
       if (const auto taken = watched_->notDone.front()) {
         // The way back takes about half of the round trip, but sometimes less.
@@ -175,12 +193,22 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     watched.pictures = take_({watched.screen, withPointer_, watched.quality.perSecond},
                              [&watched, wake = wake_](auto picture) {
                                if (picture) {
+                                 watched.failed = 0;
                                  watched.sender.show(std::move(*picture));
                                } else {
+                                 ++watched.failed;
                                  watched.ended = true;
                                  wake();
                                }
                              });
+  }
+  // Once is normal, for example when the screen gets another size.
+  if (const bool isDark = watched.failed > 1; isDark != watched.toldDark) {
+    watched.toldDark = isDark;
+    if (isDark) {
+      send(StaysDark{.why = video::maySeeScreens() ? WhyDark::failed : WhyDark::not_allowed},
+           net::Stream::control, link);
+    }
   }
   while (const auto made = watched.sender.take()) {
     const auto& frame = made->frame;
@@ -198,9 +226,9 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   }
   const auto unsent = link.unsent(net::Stream::video);
   const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
-  const auto onTheWay =
-      static_cast<std::size_t>((roundTrip + waiting) * watched.quality.perSecond / 1s) + 1;
-  const bool keepsUp = watched.notDone.size() < onTheWay + kMostWaiting;
+  const auto most = (roundTrip + waiting + kMostSilence) * watched.quality.perSecond / 1s;
+  const bool keepsUp =
+      watched.waiting < kMostWaiting && watched.notDone.size() < static_cast<std::size_t>(most);
   // The encoder does not promise to stay below the limit.
   const auto mayGoOn = watched.paidUntil - kAtOnce;
   watched.sender.setRoom(

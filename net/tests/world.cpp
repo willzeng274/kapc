@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 
 using namespace std::chrono_literals;
 
@@ -14,6 +15,20 @@ net::Address toAddress(const std::uint16_t place) {
   address.ip[14] = static_cast<std::byte>(place >> 8);
   address.ip[15] = static_cast<std::byte>(place);
   return address;
+}
+
+net::Address toTailnetAddress(const World::Host host) {
+  net::Address address{.ip = {}, .scope = 0, .port = World::kPort};
+  constexpr std::array kRange{0xFD, 0x7A, 0x11, 0x5C, 0xA1, 0xE0};
+  std::ranges::transform(kRange, address.ip.begin(),
+                         [](const int part) { return static_cast<std::byte>(part); });
+  address.ip.back() = static_cast<std::byte>(host + 1);
+  return address;
+}
+
+std::string hostOf(const net::Address& address) {
+  const auto written = net::toString(address);
+  return written.substr(1, written.rfind(']') - 1);
 }
 
 } // namespace
@@ -92,12 +107,31 @@ net::Address World::address(const Host host) const {
 std::vector<net::Address> World::lookUp(const std::string& name) const {
   for (Host host = 0; host < computers_.size(); ++host) {
     // By a name, or by an address without its port.
-    const auto written = net::toString(address(host));
-    if (name == std::to_string(host) || written.substr(1, written.rfind(']') - 1) == name) {
+    if (name == std::to_string(host) || name == hostOf(address(host))) {
       return {address(host)};
+    }
+    if (name == hostOf(tailnetAddress(host))) {
+      return {tailnetAddress(host)};
     }
   }
   return {};
+}
+
+net::Address World::tailnetAddress(const Host host) const {
+  return toTailnetAddress(host);
+}
+
+void World::leaveLocalNetwork(const Host host, const bool isAway) {
+  computers_[host].isAway = isAway;
+}
+
+World::Host World::hostAt(const net::Address& address) const {
+  Host host = 0;
+  while (host < computers_.size() && toAddress(computers_[host].place) != address &&
+         toTailnetAddress(host) != address) {
+    ++host;
+  }
+  return host;
 }
 
 void World::move(const Host host) {
@@ -109,15 +143,19 @@ void World::cut(const Host host, const bool isCut) {
 }
 
 void World::send(const Host from, const net::Address& to, const net::ByteView packet) {
-  const auto target = std::ranges::find_if(
-      computers_, [&](const auto& computer) { return toAddress(computer.place) == to; });
-  if (target == computers_.end() || target->isCut || computers_[from].isCut) {
+  const auto host = hostAt(to);
+  if (host == computers_.size() || computers_[host].isCut || computers_[from].isCut) {
     return;
   }
-  const auto host = static_cast<Host>(target - computers_.begin());
+  const bool inTailnet = to == tailnetAddress(host);
+  if (!inTailnet && (computers_[host].isAway || computers_[from].isAway)) {
+    return;
+  }
   const auto sent = cables_[{from, host}].send(packet.size(), now_, options, random_);
   for (const auto arrival : sent.arrivals) {
-    onTheWay_.emplace(arrival, Packet{address(from), to, {packet.begin(), packet.end()}});
+    onTheWay_.emplace(arrival, Packet{inTailnet ? tailnetAddress(from) : address(from),
+                                      to,
+                                      {packet.begin(), packet.end()}});
   }
 }
 
@@ -145,12 +183,10 @@ void World::step(const net::Time end) {
   while (!onTheWay_.empty() && onTheWay_.begin()->first <= now_) {
     auto packet = std::move(onTheWay_.begin()->second);
     onTheWay_.erase(onTheWay_.begin());
-    for (auto& computer : computers_) {
-      if (toAddress(computer.place) == packet.to && computer.plug != nullptr && computer.run &&
-          !computer.isCut) {
-        computer.plug->inbox.push_back({packet.from, std::move(packet.bytes)});
-        break;
-      }
+    const auto host = hostAt(packet.to);
+    if (host < computers_.size() && computers_[host].plug != nullptr && computers_[host].run &&
+        !computers_[host].isCut) {
+      computers_[host].plug->inbox.push_back({packet.from, std::move(packet.bytes)});
     }
   }
 }

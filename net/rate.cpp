@@ -1,6 +1,7 @@
 #include "rate.hpp"
 
 #include <algorithm>
+#include <vector>
 
 namespace net {
 namespace {
@@ -27,6 +28,13 @@ constexpr auto kArrivingWindow = 50ms;
 // not worth waiting for. In between is what Wi-Fi does by itself.
 constexpr auto kStandingFor = 120ms;
 constexpr auto kStanding = 10ms;
+// Busy Wi-Fi pauses again and again. A queue that no packet escaped for this long, over
+// several pauses, is not only one of them.
+constexpr auto kLongStandingFor = 400ms;
+// Or some packets escape it, but most wait for this long. Without a queue they took 7 ms
+// more than the fastest, see tests/wifi.hpp. Much less than this takes the Wi-Fi itself for
+// a queue, and more than twice as much carries little more while the mouse gets slow.
+constexpr auto kMostlyStanding = 16ms;
 constexpr auto kSuddenFor = 30ms;
 constexpr auto kSudden = 40ms;
 // When nothing arrived for this long the network paused, as Wi-Fi does. What was
@@ -36,6 +44,9 @@ constexpr auto kPause = 40ms;
 // Google Congestion Control uses the same 0.85.
 constexpr double kAfterQueue = 0.85;
 constexpr double kAfterSomeLost = 0.9;
+// Little arrives during a pause of the network, and that is not how fast it is. If it
+// really got that slow, the next steps down follow soon.
+constexpr double kMostAtOnce = 0.5;
 // Wi-Fi loses packets without being full. So only losses count that are this much
 // more than twice the usual ones. With many, only what arrived was not too much.
 constexpr double kSomeLost = 0.02;
@@ -57,8 +68,9 @@ constexpr double kStepNear = 1.01;
 constexpr double kStepAbove = 1.04;
 constexpr double kNearFrom = 0.9;
 constexpr double kNearTo = 1.1;
-// Only grow while most of the rate is used. Otherwise nothing was tested.
-constexpr double kUsed = 0.7;
+// Only grow while enough of the rate is used. Otherwise nothing was tested. A video
+// encoder that may use all of it often makes half of that.
+constexpr double kUsed = 0.4;
 
 // Routes change, so the shortest trip is forgotten after one or two of these.
 constexpr auto kPeriod = 10s;
@@ -77,7 +89,7 @@ constexpr auto kExtraOnTheWay = 40ms;
 } // namespace
 
 Rate::Rate(const Time now)
-    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, periodStart_{now} {}
+    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, slowedAt_{now}, periodStart_{now} {}
 
 void Rate::sent(const std::size_t size, const Time now) {
   sent_.push_back({now, size});
@@ -104,7 +116,7 @@ void Rate::notLost() {
 }
 
 void Rate::forgetOld(const Time now) {
-  while (!arrivals_.empty() && now - arrivals_.front().seen > kWindow) {
+  while (!arrivals_.empty() && now - arrivals_.front().seen > kLongStandingFor) {
     arrivals_.pop_front();
   }
   while (!sent_.empty() && now - sent_.front().at > kWindow) {
@@ -116,6 +128,18 @@ void Rate::forgetOld(const Time now) {
     shortest_ = microseconds::max();
     shortestRoundTrip_ = microseconds::max();
   }
+}
+
+microseconds Rate::usualTrip() const {
+  std::vector<microseconds> trips;
+  trips.reserve(arrivals_.size());
+  for (const auto& arrival : arrivals_) {
+    trips.push_back(std::chrono::duration_cast<microseconds>(arrival.arrived -
+                                                             arrival.sent.time_since_epoch()));
+  }
+  const auto middle = trips.begin() + static_cast<std::ptrdiff_t>(trips.size() / 2);
+  std::ranges::nth_element(trips, middle);
+  return *middle;
 }
 
 microseconds Rate::shortestTrip(const Time since) const {
@@ -155,6 +179,7 @@ bool Rate::isUsed(const Time now) const {
 void Rate::slowTo(const double rate, const Time now) {
   rate_ = std::clamp(rate, kLeast, kMost);
   changedAt_ = now;
+  slowedAt_ = now;
   // What is measured from now on belongs to the new rate.
   arrivals_.clear();
 }
@@ -173,9 +198,13 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   const auto since = now - std::max(changedAt_, resumedAt_);
   const bool measured = since >= std::max<microseconds>(roundTrip, kStandingFor);
   const bool isSudden = waiting_ >= kSudden && since >= roundTrip + kSuddenFor;
+  const bool isLongStanding =
+      now - slowedAt_ >= std::max<microseconds>(roundTrip, kLongStandingFor) &&
+      (shortestTrip(now - kLongStandingFor) - base >= kStanding ||
+       usualTrip() - base >= kMostlyStanding);
   // When little is sent, the queue is someone else's, or the network froze.
-  if (isUsed(now) && ((measured && standing >= kStanding) || isSudden)) {
-    limit_ = arrivingPerSecond();
+  if (isUsed(now) && ((measured && standing >= kStanding) || isSudden || isLongStanding)) {
+    limit_ = std::max(arrivingPerSecond(), rate_ * kMostAtOnce);
     slowTo(std::min(rate_, limit_) * kAfterQueue, now);
     return;
   }
@@ -190,7 +219,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     usualLoss_ = std::min(usualLoss_ + (share - usualLoss_) * kNewShare, kMostUsual);
     burst_ = unusual >= kSomeLost ? kLeastBurst : std::min(burst_ * kBurstStep, kMostBurst);
     if (unusual >= kManyLost) {
-      limit_ = std::min(rate_, arrivingPerSecond());
+      limit_ = std::clamp(arrivingPerSecond(), rate_ * kMostAtOnce, rate_);
       slowTo(limit_ * kAfterQueue, now);
       return;
     }

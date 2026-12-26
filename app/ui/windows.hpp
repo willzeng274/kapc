@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QKeySequence>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -44,10 +45,12 @@ class FloatingWindow : public QQuickWindow {
   QML_ELEMENT
   Q_PROPERTY(Place place MEMBER place_ NOTIFY placeChanged)
   Q_PROPERTY(int row MEMBER row_ NOTIFY placeChanged) // From the edge, if there are several.
+  Q_PROPERTY(QRect beside MEMBER beside_ NOTIFY placeChanged) // On the desktop.
   Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY floatingChanged)
 
 public:
-  enum Place { Top, Bottom };
+  // Beside is for a hint. The mouse goes through that.
+  enum Place { Top, Bottom, Beside };
   Q_ENUM(Place)
 
   explicit FloatingWindow(QWindow* parent = nullptr);
@@ -55,6 +58,8 @@ public:
 
   [[nodiscard]] bool isFloating() const { return isFloating_; }
   void setFloating(bool on);
+  // Where something in this window is on the desktop.
+  Q_INVOKABLE [[nodiscard]] QRect placeOf(const QQuickItem* item) const;
 
 public slots:
   // While a mouse button is down. Follows the mouse until that is let go.
@@ -67,12 +72,14 @@ signals:
 private:
   // Where it belongs, until someone moves it.
   [[nodiscard]] QPoint origin() const;
+  [[nodiscard]] QPoint corner() const; // Where it is now.
   void applyPlace();
 
   struct Native;
   std::unique_ptr<Native> native_;
   Place place_{};
   int row_{};
+  QRect beside_;
   bool isFloating_{};
   bool wasMoved_{};
 };
