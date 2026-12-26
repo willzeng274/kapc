@@ -1,0 +1,50 @@
+#pragma once
+
+#include <net/link.hpp>
+#include <sound/devices.hpp>
+#include <sound/stream.hpp>
+
+#include <functional>
+#include <memory>
+
+namespace session {
+
+// Sends what this computer plays and hears, and plays what comes from the other.
+class SoundShare {
+public:
+  // Each of them works until what it returns is gone.
+  struct Devices {
+    std::function<std::shared_ptr<void>(sound::OnSamples)> system;
+    std::function<std::shared_ptr<void>(sound::OnSamples)> microphone;
+    std::function<std::shared_ptr<void>(sound::Fill)> speaker;
+  };
+  [[nodiscard]] static Devices realDevices();
+
+  // wake is called on another thread when it is time for update.
+  explicit SoundShare(std::function<void()> wake, Devices devices = realDevices());
+  ~SoundShare();
+
+  // What the other computer plays.
+  void listen(bool on, net::Link& link);
+  // Sends the microphone of this one.
+  void speak(bool on);
+
+  // False if the message is about something else.
+  bool on(net::ByteView message);
+  void onDatagram(net::ByteView data);
+  void update(net::Link& link);
+
+private:
+  struct Outgoing;
+  struct Incoming;
+
+  std::function<void()> wake_;
+  Devices devices_;
+  bool listens_{};
+  std::unique_ptr<Outgoing> system_;
+  std::unique_ptr<Outgoing> microphone_;
+  std::unique_ptr<Incoming> fromSystem_;
+  std::unique_ptr<Incoming> fromMicrophone_;
+};
+
+} // namespace session

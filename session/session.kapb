@@ -161,3 +161,23 @@ message StopFile = 44 {
   id: u32
   sending: bool            # Whether the one that says this has the file.
 }
+
+# ---- sound ----
+
+# Asks for what the other computer plays.
+message WantSound = 50 {
+  on: bool
+}
+
+enum Source : u8 {
+  system = 1
+  microphone = 2
+}
+
+# Not in a stream. One that is late is of no use.
+message Sound = 51 {
+  source: Source
+  number: u32
+  sound: bytes<550>        # 10 ms in Opus.
+  before: bytes<550>       # The packet before it once more.
+}
