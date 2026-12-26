@@ -35,6 +35,7 @@ struct ViewerStatistics {
   bool inHardware{};
   // How long a recent picture took from the other screen to here.
   std::chrono::microseconds delay{};
+  bool operator==(const ViewerStatistics&) const = default;
 };
 
 // Watches a screen of another computer.

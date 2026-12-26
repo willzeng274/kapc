@@ -47,9 +47,8 @@ struct Use {
 struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
   std::string name{};
-  std::vector<std::string> addresses{};
+  std::string address{}; // Where it is now.
   bool known{};
-  bool withoutAsking{};
   bool nearby{};
   Stage stage{};
   std::string code{};
@@ -74,6 +73,7 @@ struct Computer {
   std::chrono::microseconds roundTrip{};
   session::ViewerStatistics video{};
   double megabits{}; // That the network carries, per second.
+  bool operator==(const Computer&) const = default;
 };
 
 // Something that the user should know, and cannot see anywhere else.
@@ -86,6 +86,7 @@ struct Notice {
     ended,     // We did, until someone ended it there.
     said,      // The other computer wrote something.
     offered,   // It wants to send a file.
+    notSent,   // There is no such file, or no connection.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.
@@ -172,8 +173,7 @@ public:
   void say(const net::Key& key, std::string text);
   void clearTalk(const net::Key& key);
 
-  // False if there is no such file, or no connection.
-  bool offerFile(const net::Key& key, const std::filesystem::path& path);
+  void offerFile(const net::Key& key, const std::filesystem::path& path);
   void acceptFile(const net::Key& key, std::uint32_t id, const std::filesystem::path& path);
   // Declines or cancels it.
   void stopFile(const net::Key& key, std::uint32_t id, bool sending);

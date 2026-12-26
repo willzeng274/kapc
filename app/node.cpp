@@ -55,6 +55,12 @@ session::Wish toWish(const std::uint32_t screen, const Stream& stream,
           .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0};
 }
 
+// Without the port, and without [] around IPv6.
+std::string hostOf(const std::string& address) {
+  const auto host = address.substr(0, address.rfind(':'));
+  return host.starts_with('[') ? host.substr(1, host.size() - 2) : host;
+}
+
 } // namespace
 
 // A connection, from the first message on.
@@ -268,10 +274,13 @@ void Node::clearTalk(const net::Key& key) {
   changed_ = true;
 }
 
-bool Node::offerFile(const net::Key& key, const std::filesystem::path& path) {
+void Node::offerFile(const net::Key& key, const std::filesystem::path& path) {
   auto* const link = linkTo(key);
+  if (link == nullptr || !files_[key].offer(path, *link)) {
+    const auto* const known = settings_.find(key);
+    parts_.onNotice({Notice::What::notSent, key, known == nullptr ? "" : known->name});
+  }
   changed_ = true;
-  return link != nullptr && files_[key].offer(path, *link);
 }
 
 void Node::acceptFile(const net::Key& key, const std::uint32_t id,
@@ -643,11 +652,7 @@ void Node::startSession(Peer& peer) {
     settings_.known.push_back({.key = peer.key, .name = peer.meeting.name(), .addresses = {}});
     known = &settings_.known.back();
   }
-  // Without the port, and without [] around IPv6.
-  auto host = peer.address.substr(0, peer.address.rfind(':'));
-  if (host.starts_with('[')) {
-    host = host.substr(1, host.size() - 2);
-  }
+  const auto host = hostOf(peer.address);
   // One that only works on one network interface has to be found again each time.
   if (!host.starts_with("fe80:")) {
     std::erase(known->addresses, host);
@@ -750,15 +755,15 @@ std::vector<Computer> Node::describe() {
   for (const auto& known : settings_.known) {
     auto& computer = add(known.key, known.name);
     computer.known = true;
-    computer.withoutAsking = known.withoutAsking;
-    computer.addresses = known.addresses;
     if (const auto use = uses_.find(known.key); use != uses_.end()) {
       computer.use = use->second;
     }
   }
   for (const auto& [key, found] : found_) {
     if (now - found.at < kNearbyFor) {
-      add(key, found.name).nearby = true;
+      auto& computer = add(key, found.name);
+      computer.nearby = true;
+      computer.address = hostOf(net::toString(found.address));
     }
   }
   for (const auto& call : calls_) {
@@ -772,6 +777,7 @@ std::vector<Computer> Node::describe() {
       continue;
     }
     auto& computer = add(peer->key, peer->meeting.name());
+    computer.address = hostOf(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();
       computer.stage = stage == Meet::typeCode        ? Stage::typeCode

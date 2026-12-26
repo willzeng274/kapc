@@ -1,0 +1,306 @@
+#include "device.hpp"
+
+#include <algorithm>
+#include <chrono>
+
+namespace view {
+namespace {
+
+using session::Access;
+
+double milliseconds(const std::chrono::microseconds time) {
+  return std::chrono::duration<double, std::milli>{time}.count();
+}
+
+std::filesystem::path toPath(const QUrl& url) {
+  return url.toLocalFile().toStdU16String();
+}
+
+Device::File toState(const session::FileState state) {
+  switch (state) {
+  case session::FileState::offered:
+    return Device::File::offered;
+  case session::FileState::moving:
+    return Device::File::moving;
+  case session::FileState::done:
+    return Device::File::done;
+  case session::FileState::declined:
+    return Device::File::declined;
+  case session::FileState::cancelled:
+    return Device::File::cancelled;
+  case session::FileState::failed:
+    return Device::File::failed;
+  }
+  return Device::File::failed;
+}
+
+template <typename Value> std::optional<Value> orNothing(const int value) {
+  return value == 0 ? std::nullopt : std::optional{static_cast<Value>(value)};
+}
+
+} // namespace
+
+Device::Device(Tell tell, const net::Key& key, QObject* const parent)
+    : QObject{parent}, tell_{std::move(tell)}, key_{key},
+      talk_{{{"text", [](const auto& said) { return QString::fromStdString(said.text); }},
+             {"byUs", [](const auto& said) { return said.byUs; }},
+             {"arrived", [](const auto& said) { return said.arrived; }}},
+            [](const auto& one, const auto& other) {
+              return one.id == other.id && one.byUs == other.byUs;
+            }},
+      files_{{{"file", [](const auto& file) { return static_cast<int>(file.id); }},
+              {"name", [](const auto& file) { return QString::fromStdString(file.name); }},
+              {"sending", [](const auto& file) { return file.sending; }},
+              {"status", [](const auto& file) { return QVariant::fromValue(toState(file.state)); }},
+              {"part",
+               [](const auto& file) {
+                 return file.size == 0
+                            ? 1.0
+                            : static_cast<double>(file.moved) / static_cast<double>(file.size);
+               }}},
+             [](const auto& one, const auto& other) {
+               return one.id == other.id && one.sending == other.sending;
+             }} {}
+
+void Device::set(const app::Computer& computer, const app::Settings& settings) {
+  const auto* const known = settings.find(key_);
+  const auto nextKnown = known == nullptr ? app::Known{} : *known;
+  const auto nextStream = settings.streamOf(key_);
+  if (computer == computer_ && nextKnown == known_ && nextStream == stream_) {
+    return;
+  }
+  computer_ = computer;
+  known_ = nextKnown;
+  stream_ = nextStream;
+  talk_.set(computer_.said);
+  files_.set(computer_.files);
+  emit changed();
+}
+
+QString Device::id() const {
+  return QString::fromLatin1(
+      QByteArray{reinterpret_cast<const char*>(key_.data()), static_cast<qsizetype>(key_.size())}
+          .toHex());
+}
+
+int Device::latency() const {
+  return static_cast<int>(milliseconds(computer_.roundTrip) + 0.5);
+}
+
+QStringList Device::addresses() const {
+  QStringList result;
+  for (const auto& address : known_.addresses) {
+    result.append(QString::fromStdString(address));
+  }
+  return result;
+}
+
+Device::Pairing Device::pairing() const {
+  switch (computer_.stage) {
+  case app::Stage::calling:
+    return Pairing::calling;
+  case app::Stage::typeCode:
+    return Pairing::typeCode;
+  case app::Stage::showCode:
+    return Pairing::showCode;
+  case app::Stage::waiting:
+    return Pairing::waiting;
+  case app::Stage::away:
+  case app::Stage::connected:
+    return Pairing::none;
+  }
+  return Pairing::none;
+}
+
+Device::State Device::state() const {
+  if (!computer_.use) {
+    return State::unused;
+  }
+  if (!isOnline()) {
+    return State::connecting;
+  }
+  if (computer_.ours != Access::allowed) {
+    return State::asking;
+  }
+  if (computer_.use->paused) {
+    return State::paused;
+  }
+  if (computer_.paused.byThem) {
+    return State::heldBack;
+  }
+  if (!computer_.use->show) {
+    return State::stopped;
+  }
+  return computer_.video.size == video::Size{} ? State::starting : State::shown;
+}
+
+QStringList Device::screens() const {
+  QStringList result;
+  for (const auto& screen : computer_.screens) {
+    result.append(QString::fromStdString(screen.name));
+  }
+  return result;
+}
+
+int Device::screen() const {
+  const auto found = std::ranges::find(computer_.screens, computer_.watched, &video::Screen::id);
+  return found == computer_.screens.end() ? -1
+                                          : static_cast<int>(found - computer_.screens.begin());
+}
+
+QVariantMap Device::statistics() const {
+  const auto& video = computer_.video;
+  return {{QStringLiteral("width"), video.size.width},
+          {QStringLiteral("height"), video.size.height},
+          {QStringLiteral("pictures"), video.pictures},
+          {QStringLiteral("megabits"), static_cast<double>(video.bytes) * 8 / 1e6},
+          {QStringLiteral("roundTrip"), milliseconds(computer_.roundTrip)},
+          {QStringLiteral("delay"), milliseconds(video.delay)},
+          {QStringLiteral("decoding"), milliseconds(video.decoding)},
+          {QStringLiteral("inHardware"), video.inHardware}};
+}
+
+// ---- asking the node ----
+
+void Device::change(std::function<void(app::Use&)> change) {
+  tell_([key = key_, change = std::move(change)](app::Node& node) { node.changeUse(key, change); });
+}
+
+void Device::changeKnown(std::function<void(app::Known&)> change) {
+  tell_([key = key_, change = std::move(change)](app::Node& node) {
+    node.changeSettings([&](app::Settings& settings) {
+      if (auto* const known = settings.find(key)) {
+        change(*known);
+      }
+    });
+  });
+}
+
+void Device::setName(const QString& name) {
+  if (const auto text = name.trimmed().toStdString(); !text.empty()) {
+    changeKnown([text](app::Known& known) { known.name = text; });
+  }
+}
+void Device::setPaused(const bool on) {
+  change([on](app::Use& use) { use.paused = on; });
+}
+void Device::setControls(const bool on) {
+  change([on](app::Use& use) { use.control = on; });
+}
+void Device::setClipboard(const bool on) {
+  change([on](app::Use& use) { use.clipboard = on; });
+}
+void Device::setListens(const bool on) {
+  change([on](app::Use& use) { use.listen = on; });
+}
+void Device::setSpeaks(const bool on) {
+  change([on](app::Use& use) { use.speak = on; });
+}
+void Device::setScreen(const int index) {
+  if (index >= 0 && static_cast<std::size_t>(index) < computer_.screens.size()) {
+    change([id = computer_.screens[static_cast<std::size_t>(index)].id](app::Use& use) {
+      use.screen = id;
+    });
+  }
+}
+void Device::nextScreen() {
+  if (!computer_.screens.empty()) {
+    setScreen((screen() + 1) % static_cast<int>(computer_.screens.size()));
+  }
+}
+void Device::setHeldBack(const bool on) {
+  tell_([key = key_, on](app::Node& node) { node.pauseForThem(key, on); });
+}
+void Device::setWithoutAsking(const bool on) {
+  changeKnown([on](app::Known& known) { known.withoutAsking = on; });
+}
+void Device::setStaysAwake(const bool on) {
+  tell_([key = key_, on](app::Node& node) { node.keepAwake(key, on); });
+}
+void Device::setQuality(const int quality) {
+  changeKnown([quality](app::Known& known) { known.quality = orNothing<app::Quality>(quality); });
+}
+void Device::setPerSecond(const int perSecond) {
+  changeKnown([perSecond](app::Known& known) { known.perSecond = orNothing<int>(perSecond); });
+}
+void Device::setLeastPerSecond(const int least) {
+  changeKnown([least](app::Known& known) { known.leastPerSecond = orNothing<int>(least); });
+}
+
+void Device::use() {
+  tell_([key = key_](app::Node& node) { node.use(key); });
+}
+void Device::start() {
+  change([](app::Use& use) { use.show = true; });
+}
+void Device::stop() {
+  change([](app::Use& use) { use.show = false; });
+}
+void Device::end() {
+  tell_([key = key_, isUsed = computer_.use.has_value()](app::Node& node) {
+    isUsed ? node.stopUsing(key) : node.answer(key, false);
+  });
+}
+void Device::allow(const bool allowed) {
+  tell_([key = key_, allowed](app::Node& node) { node.answer(key, allowed); });
+}
+void Device::stopShowing() {
+  tell_([key = key_](app::Node& node) { node.stopShowing(key); });
+}
+void Device::takeBack() {
+  tell_([key = key_](app::Node& node) { node.takeBack(key); });
+}
+
+void Device::enter(const QString& code) {
+  tell_([key = key_, code = code.toStdString()](app::Node& node) { node.enter(key, code); });
+}
+void Device::approve() {
+  tell_([key = key_](app::Node& node) { node.approve(key); });
+}
+void Device::cancelPairing() {
+  tell_([key = key_](app::Node& node) { node.cancel(key); });
+}
+
+void Device::refresh() {
+  tell_([key = key_](app::Node& node) { node.refresh(key); });
+}
+void Device::forget() {
+  tell_([key = key_](app::Node& node) { node.forget(key); });
+}
+void Device::addAddress(const QString& address) {
+  if (const auto text = address.trimmed().toStdString(); !text.empty()) {
+    changeKnown([text](app::Known& known) {
+      std::erase(known.addresses, text);
+      known.addresses.insert(known.addresses.begin(), text);
+    });
+    refresh();
+  }
+}
+void Device::removeAddress(const QString& address) {
+  changeKnown(
+      [text = address.toStdString()](app::Known& known) { std::erase(known.addresses, text); });
+}
+
+void Device::say(const QString& text) {
+  if (const auto trimmed = text.trimmed().toStdString(); !trimmed.empty()) {
+    tell_([key = key_, trimmed](app::Node& node) { node.say(key, trimmed); });
+  }
+}
+void Device::clearTalk() {
+  tell_([key = key_](app::Node& node) { node.clearTalk(key); });
+}
+void Device::send(const QUrl& file) {
+  tell_([key = key_, path = toPath(file)](app::Node& node) { node.offerFile(key, path); });
+}
+void Device::save(const int id, const QUrl& to) {
+  tell_([key = key_, id = static_cast<std::uint32_t>(id), path = toPath(to)](app::Node& node) {
+    node.acceptFile(key, id, path);
+  });
+}
+void Device::stopFile(const int id, const bool sending) {
+  tell_([key = key_, id = static_cast<std::uint32_t>(id), sending](app::Node& node) {
+    node.stopFile(key, id, sending);
+  });
+}
+
+} // namespace view

@@ -32,6 +32,7 @@ struct File {
   std::uint64_t moved{};
   FileState state{};
   std::filesystem::path path{}; // Where it is, or goes.
+  bool operator==(const File&) const = default;
 };
 
 // Sends files to the other computer when it wants them, and receives them. Goes on

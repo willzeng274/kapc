@@ -4,6 +4,7 @@
 
 #include <world.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,6 +37,8 @@ public:
   app::Node::Talks talks;
   app::View view;
   std::vector<app::Notice> notices;
+  std::function<void()> onView = [] {};
+  std::function<void(const app::Notice&)> onNotice = [](const auto&) {};
   std::optional<clipboard::Content> copied;
 
   // What others do here now.

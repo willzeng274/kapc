@@ -1,0 +1,194 @@
+#pragma once
+
+#include "../node.hpp"
+#include "rows.hpp"
+
+#include <QObject>
+#include <QStringList>
+#include <QUrl>
+#include <QVariantMap>
+#include <QtQmlIntegration/qqmlintegration.h>
+
+#include <functional>
+
+namespace view {
+
+// Calls something on the node, soon.
+using Tell = std::function<void(std::function<void(app::Node&)>)>;
+
+// Another computer, for QML. All of it is what the node said last. Setting a property
+// only asks the node, and the property changes when the node did.
+class Device final : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("They come from the program.")
+
+  Q_PROPERTY(QString id READ id CONSTANT)
+  Q_PROPERTY(QString name READ name WRITE setName NOTIFY changed)
+  Q_PROPERTY(bool known READ isKnown NOTIFY changed)
+  Q_PROPERTY(bool online READ isOnline NOTIFY changed)
+  Q_PROPERTY(int latency READ latency NOTIFY changed)
+  Q_PROPERTY(QStringList addresses READ addresses NOTIFY changed)
+  Q_PROPERTY(QString address READ address NOTIFY changed)
+  Q_PROPERTY(Pairing pairing READ pairing NOTIFY changed)
+  Q_PROPERTY(QString code READ code NOTIFY changed)
+
+  // While we use it.
+  Q_PROPERTY(State state READ state NOTIFY changed)
+  Q_PROPERTY(bool paused READ isPaused WRITE setPaused NOTIFY changed)
+  Q_PROPERTY(bool controls READ controls WRITE setControls NOTIFY changed)
+  Q_PROPERTY(bool mayControl READ mayControl NOTIFY changed)
+  Q_PROPERTY(bool clipboard READ clipboard WRITE setClipboard NOTIFY changed)
+  Q_PROPERTY(bool listens READ listens WRITE setListens NOTIFY changed)
+  Q_PROPERTY(bool speaks READ speaks WRITE setSpeaks NOTIFY changed)
+  Q_PROPERTY(QStringList screens READ screens NOTIFY changed)
+  Q_PROPERTY(int screen READ screen WRITE setScreen NOTIFY changed)
+  Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
+
+  // While it uses us.
+  Q_PROPERTY(bool asks READ asks NOTIFY changed)
+  Q_PROPERTY(bool usesUs READ usesUs NOTIFY changed)
+  Q_PROPERTY(bool watchesUs READ watchesUs NOTIFY changed)
+  Q_PROPERTY(bool controlsUs READ controlsUs NOTIFY changed)
+  Q_PROPERTY(bool heldBack READ isHeldBack WRITE setHeldBack NOTIFY changed)
+  Q_PROPERTY(bool pausedItself READ pausedItself NOTIFY changed)
+
+  // What is set for it.
+  Q_PROPERTY(bool withoutAsking READ withoutAsking WRITE setWithoutAsking NOTIFY changed)
+  Q_PROPERTY(bool staysAwake READ staysAwake WRITE setStaysAwake NOTIFY changed)
+  // These are 0 for what is in the settings.
+  Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY changed)
+  Q_PROPERTY(int perSecond READ perSecond WRITE setPerSecond NOTIFY changed)
+  Q_PROPERTY(int leastPerSecond READ leastPerSecond WRITE setLeastPerSecond NOTIFY changed)
+  // With what is in the settings filled in.
+  Q_PROPERTY(int shownQuality READ shownQuality NOTIFY changed)
+  Q_PROPERTY(int shownPerSecond READ shownPerSecond NOTIFY changed)
+  Q_PROPERTY(int shownLeastPerSecond READ shownLeastPerSecond NOTIFY changed)
+
+  Q_PROPERTY(QAbstractItemModel* talk READ talk CONSTANT)
+  Q_PROPERTY(QAbstractItemModel* files READ files CONSTANT)
+
+public:
+  // Where we are with using it. Always exactly one of these.
+  enum class State {
+    unused,
+    connecting, // For the first time, or again after a lost connection.
+    asking,     // Someone has to allow it there.
+    starting,   // Allowed, but there is nothing to see yet.
+    shown,
+    paused,   // By us.
+    heldBack, // Paused by someone there.
+    stopped,
+  };
+  Q_ENUM(State)
+
+  enum class Pairing { none, calling, typeCode, showCode, waiting };
+  Q_ENUM(Pairing)
+
+  enum class File { offered, moving, done, declined, cancelled, failed };
+  Q_ENUM(File)
+
+  Device(Tell tell, const net::Key& key, QObject* parent = nullptr);
+
+  void set(const app::Computer& computer, const app::Settings& settings);
+  [[nodiscard]] const app::Computer& computer() const { return computer_; }
+  [[nodiscard]] const net::Key& key() const { return key_; }
+
+  [[nodiscard]] QString id() const;
+  [[nodiscard]] QString name() const { return QString::fromStdString(computer_.name); }
+  [[nodiscard]] bool isKnown() const { return computer_.known; }
+  [[nodiscard]] bool isOnline() const { return computer_.stage == app::Stage::connected; }
+  [[nodiscard]] int latency() const; // In milliseconds.
+  [[nodiscard]] QStringList addresses() const;
+  [[nodiscard]] QString address() const { return QString::fromStdString(computer_.address); }
+  [[nodiscard]] Pairing pairing() const;
+  [[nodiscard]] QString code() const { return QString::fromStdString(computer_.code); }
+
+  [[nodiscard]] State state() const;
+  [[nodiscard]] bool isPaused() const { return computer_.use && computer_.use->paused; }
+  [[nodiscard]] bool controls() const { return computer_.use && computer_.use->control; }
+  [[nodiscard]] bool mayControl() const { return computer_.mayControl.value_or(true); }
+  [[nodiscard]] bool clipboard() const { return computer_.use && computer_.use->clipboard; }
+  [[nodiscard]] bool listens() const { return computer_.use && computer_.use->listen; }
+  [[nodiscard]] bool speaks() const { return computer_.use && computer_.use->speak; }
+  [[nodiscard]] QStringList screens() const;
+  [[nodiscard]] int screen() const;
+  [[nodiscard]] QVariantMap statistics() const;
+
+  [[nodiscard]] bool asks() const { return computer_.theirs == session::Access::asked; }
+  [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
+  [[nodiscard]] bool watchesUs() const { return computer_.watchesUs; }
+  [[nodiscard]] bool controlsUs() const { return computer_.controlsUs; }
+  [[nodiscard]] bool isHeldBack() const { return computer_.pausedForThem.byUs; }
+  [[nodiscard]] bool pausedItself() const { return computer_.pausedForThem.byThem; }
+
+  [[nodiscard]] bool withoutAsking() const { return known_.withoutAsking; }
+  [[nodiscard]] bool staysAwake() const { return computer_.staysAwake.value_or(false); }
+  [[nodiscard]] int quality() const {
+    return known_.quality ? static_cast<int>(*known_.quality) : 0;
+  }
+  [[nodiscard]] int perSecond() const { return known_.perSecond.value_or(0); }
+  [[nodiscard]] int leastPerSecond() const { return known_.leastPerSecond.value_or(0); }
+  [[nodiscard]] int shownQuality() const { return static_cast<int>(stream_.quality); }
+  [[nodiscard]] int shownPerSecond() const { return stream_.perSecond; }
+  [[nodiscard]] int shownLeastPerSecond() const { return stream_.leastPerSecond; }
+
+  [[nodiscard]] QAbstractItemModel* talk() { return &talk_; }
+  [[nodiscard]] QAbstractItemModel* files() { return &files_; }
+
+  void setName(const QString& name);
+  void setPaused(bool on);
+  void setControls(bool on);
+  void setClipboard(bool on);
+  void setListens(bool on);
+  void setSpeaks(bool on);
+  void setScreen(int index);
+  void setHeldBack(bool on);
+  void setWithoutAsking(bool on);
+  void setStaysAwake(bool on);
+  void setQuality(int quality);
+  void setPerSecond(int perSecond);
+  void setLeastPerSecond(int leastPerSecond);
+
+public slots:
+  void use();
+  void start(); // Again, after it was stopped.
+  void stop();
+  void end(); // Whichever of the two uses the other.
+  void nextScreen();
+  void allow(bool allowed);
+  void stopShowing();
+  void takeBack();
+
+  void enter(const QString& code);
+  void approve();
+  void cancelPairing();
+
+  void refresh();
+  void forget();
+  void addAddress(const QString& address);
+  void removeAddress(const QString& address);
+
+  void say(const QString& text);
+  void clearTalk();
+  void send(const QUrl& file);
+  void save(int id, const QUrl& to);
+  void stopFile(int id, bool sending);
+
+signals:
+  void changed();
+
+private:
+  void change(std::function<void(app::Use&)> change);
+  void changeKnown(std::function<void(app::Known&)> change);
+
+  const Tell tell_;
+  const net::Key key_;
+  app::Computer computer_;
+  app::Known known_;
+  app::Stream stream_;
+  Rows<session::Said> talk_;
+  Rows<session::File> files_;
+};
+
+} // namespace view

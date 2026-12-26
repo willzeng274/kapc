@@ -198,8 +198,9 @@ TEST_CASE("a file goes to another computer, or fails when that is lost") {
   const auto atDesk = [&] { return two.desk.sees(two.laptop).files; };
   const auto atLaptop = [&] { return two.laptop.sees(two.desk).files; };
 
-  CHECK(!two.laptop.node().offerFile(two.desk.key(), folder / "missing"));
-  CHECK(two.laptop.node().offerFile(two.desk.key(), folder / "report"));
+  two.laptop.node().offerFile(two.desk.key(), folder / "missing");
+  CHECK(two.laptop.wasTold(Notice::What::notSent));
+  two.laptop.node().offerFile(two.desk.key(), folder / "report");
   REQUIRE(two.eventually([&] { return atDesk().size() == 1; }));
   CHECK(two.desk.wasTold(Notice::What::offered));
   two.desk.node().acceptFile(two.laptop.key(), atDesk()[0].id, folder / "received");
@@ -219,7 +220,9 @@ TEST_CASE("a file goes to another computer, or fails when that is lost") {
     }));
     CHECK(!std::filesystem::exists(folder / "received"));
     CHECK(!std::filesystem::exists(folder / "received.part"));
-    CHECK(!two.laptop.node().offerFile(two.desk.key(), folder / "report"));
+    two.laptop.notices.clear();
+    two.laptop.node().offerFile(two.desk.key(), folder / "report");
+    CHECK(two.laptop.wasTold(Notice::What::notSent));
   }
   std::filesystem::remove_all(folder);
 }
