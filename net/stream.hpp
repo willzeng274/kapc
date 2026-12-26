@@ -1,0 +1,63 @@
+#pragma once
+
+#include "ranges.hpp"
+
+#include <net/crypto.hpp>
+
+#include <cstdint>
+#include <map>
+#include <optional>
+
+namespace net {
+
+// Messages that arrive complete and in order, as one long run of bytes. Each
+// message has its length in front.
+
+// Enough for a large clipboard text. Files are sent in parts.
+inline constexpr std::size_t kLargestMessage = std::size_t{1} << 20;
+
+class SendStream {
+public:
+  struct Piece {
+    std::uint64_t offset{};
+    ByteView bytes;
+  };
+
+  void send(ByteView message);
+
+  [[nodiscard]] bool hasPiece() const { return !lost_.empty() || next_ < end(); }
+  // The next piece to put in a packet, lost ones first. Only valid until the
+  // stream is used again.
+  [[nodiscard]] Piece takePiece(std::size_t most);
+
+  void arrived(std::uint64_t offset, std::size_t size);
+  void lost(std::uint64_t offset, std::size_t size);
+
+  // Not known to have arrived yet.
+  [[nodiscard]] std::size_t waiting() const { return bytes_.size() - done_; }
+
+private:
+  [[nodiscard]] std::uint64_t end() const { return start_ + bytes_.size(); }
+
+  Bytes bytes_;
+  std::size_t done_{};    // At the front of bytes_, no longer needed.
+  std::uint64_t start_{}; // The offset of the first of bytes_.
+  std::uint64_t next_{};  // The first offset that was never sent.
+  Ranges arrived_;
+  Ranges lost_;
+};
+
+class ReceiveStream {
+public:
+  // False when the other side breaks the rules.
+  [[nodiscard]] bool receive(std::uint64_t offset, ByteView bytes);
+  [[nodiscard]] std::optional<Bytes> takeMessage();
+
+private:
+  Bytes ready_;
+  std::uint64_t next_{};
+  std::map<std::uint64_t, Bytes> early_;
+  std::size_t earlySize_{};
+};
+
+} // namespace net

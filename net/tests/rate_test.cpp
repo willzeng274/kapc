@@ -1,0 +1,191 @@
+#include "network.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <variant>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr double perSecond(const double megabits) {
+  return megabits * 1e6 / 8;
+}
+
+// Sends video at the rate the link asks for: 60 frames a second, with a much
+// larger one now and then.
+class Video {
+public:
+  explicit Video(Network& network) : network_{network}, next_{network.now()} {
+    network.onStep = [this] {
+      while (network_.now() >= next_) {
+        next_ += 16'667us;
+        ++frame_;
+        const double size = network_.a().link.statistics().bytesPerSecond / 60 *
+                            (frame_ % 60 == 0 ? 4 : 0.9) * busy;
+        for (double left = size; left > 0; left -= 1100) {
+          network_.a().link.sendDatagram(
+              0, net::Bytes(static_cast<std::size_t>(std::clamp(left, 1.0, 1100.0))));
+        }
+      }
+    };
+  }
+
+  double busy{1}; // 0 is a still picture.
+
+private:
+  Network& network_;
+  net::Time next_;
+  int frame_{};
+};
+
+struct Result {
+  double arrived{}; // Share of what the network could carry.
+  std::chrono::microseconds usualWait{};
+  std::chrono::microseconds longWait{}; // 95 of 100 are shorter.
+};
+
+Result measure(Network& network, const std::chrono::milliseconds time) {
+  auto& side = network.a();
+  side.waits.clear();
+  network.b().events.clear();
+  network.run(time);
+  std::size_t bytes = 0;
+  for (const auto& event : network.b().events) {
+    if (const auto* datagram = std::get_if<net::DatagramReceived>(&event)) {
+      bytes += datagram->data.size();
+    }
+  }
+  std::ranges::sort(side.waits);
+  Result result{
+      .arrived = static_cast<double>(bytes) /
+                 (network.options().bytesPerSecond * std::chrono::duration<double>{time}.count())};
+  if (!side.waits.empty()) {
+    result.usualWait = side.waits[side.waits.size() / 2];
+    result.longWait = side.waits[side.waits.size() * 95 / 100];
+  }
+  if (std::getenv("KAPC_SHOW") != nullptr) {
+    std::printf("  used %3.0f%%  wait %5.1f ms  95%% %5.1f ms  rate %6.1f Mbps  lost %llu\n",
+                result.arrived * 100, static_cast<double>(result.usualWait.count()) / 1000,
+                static_cast<double>(result.longWait.count()) / 1000,
+                side.link.statistics().bytesPerSecond * 8 / 1e6,
+                static_cast<unsigned long long>(side.link.statistics().packetsLost));
+  }
+  return result;
+}
+
+} // namespace
+
+TEST_CASE("video uses most of a steady network without filling its queue") {
+  for (const double megabits : {2.0, 10.0, 50.0, 200.0}) {
+    CAPTURE(megabits);
+    Network network{{.delay = 5ms, .bytesPerSecond = perSecond(megabits)}};
+    Video video{network};
+    // The faster it is, the longer this takes to simulate, and the sooner it is steady.
+    const auto time = megabits > 100 ? 3s : 15s;
+    measure(network, 3s);
+    const auto result = measure(network, time);
+    CHECK(result.arrived > 0.7);
+    CHECK(result.usualWait < 20ms);
+    // The large frame alone takes this long.
+    CHECK(result.longWait < 4 * 17ms);
+  }
+}
+
+TEST_CASE("Wi-Fi that delays and loses packets by itself is not mistaken for a full network") {
+  Network network{{.delay = 3ms, .jitter = 12ms, .loss = 0.02, .bytesPerSecond = perSecond(80)}};
+  Video video{network};
+  measure(network, 5s);
+  CHECK(measure(network, 20s).arrived > 0.6);
+}
+
+TEST_CASE("Wi-Fi that freezes is not mistaken for a full network") {
+  // The first is how two laptops with a weak signal were measured.
+  for (const auto& options : {NetworkOptions{.delay = 3ms,
+                                             .jitter = 5ms,
+                                             .bytesPerSecond = perSecond(18),
+                                             .longestQueue = 1s,
+                                             .freezeEvery = 170ms,
+                                             .freezeFor = 60ms},
+                              NetworkOptions{.delay = 3ms,
+                                             .jitter = 5ms,
+                                             .bytesPerSecond = perSecond(100),
+                                             .longestQueue = 1s,
+                                             .freezeEvery = 600ms,
+                                             .freezeFor = 150ms}}) {
+    Network network{options};
+    Video video{network};
+    measure(network, 5s);
+    const auto result = measure(network, 20s);
+    // Of what is left between the freezes.
+    const auto open = 1 - static_cast<double>(options.freezeFor.count()) /
+                              static_cast<double>(options.freezeEvery.count());
+    CHECK(result.arrived / open > 0.5);
+    CHECK(result.usualWait < 50ms);
+  }
+}
+
+TEST_CASE("a sudden drop is followed within a second") {
+  Network network{{.delay = 10ms, .bytesPerSecond = perSecond(50), .longestQueue = 1s}};
+  Video video{network};
+  measure(network, 5s);
+  network.options().bytesPerSecond = perSecond(6);
+  measure(network, 1s);
+  const auto result = measure(network, 5s);
+  CHECK(result.arrived > 0.5);
+  CHECK(result.usualWait < 25ms);
+}
+
+TEST_CASE("new room is found again") {
+  Network network{{.delay = 10ms, .bytesPerSecond = perSecond(5)}};
+  Video video{network};
+  measure(network, 5s);
+  network.options().bytesPerSecond = perSecond(60);
+  measure(network, 5s);
+  CHECK(measure(network, 5s).arrived > 0.6);
+}
+
+TEST_CASE("a still picture does not change the rate") {
+  Network network{{.delay = 5ms,
+                   .jitter = 3ms,
+                   .bytesPerSecond = perSecond(100),
+                   .freezeEvery = 700ms,
+                   .freezeFor = 60ms}};
+  Video video{network};
+  measure(network, 5s);
+  const auto before = network.a().link.statistics().bytesPerSecond;
+  video.busy = 0.001;
+  measure(network, 60s);
+  CHECK(network.a().link.statistics().bytesPerSecond > before * 0.95);
+  // So the first frames after it are as good as before.
+  video.busy = 1;
+  CHECK(measure(network, 1s).arrived > 0.5);
+}
+
+TEST_CASE("the mouse stays quick while video fills the network") {
+  Network network{{.delay = 5ms, .bytesPerSecond = perSecond(20)}};
+  Video video{network};
+  network.run(5s);
+  std::vector<std::chrono::microseconds> times;
+  for (int move = 0; move < 100; ++move) {
+    network.b().events.clear();
+    const auto start = network.now();
+    network.a().link.send(net::Stream::input, net::Bytes(30));
+    REQUIRE(network.runUntil(
+        [&] {
+          return std::ranges::any_of(network.b().events, [](const auto& event) {
+            return std::holds_alternative<net::MessageReceived>(event);
+          });
+        },
+        1s));
+    times.push_back(std::chrono::duration_cast<std::chrono::microseconds>(network.now() - start));
+    network.run(17ms);
+  }
+  std::ranges::sort(times);
+  CHECK(times[50] < 20ms);
+  CHECK(times[95] < 60ms);
+}

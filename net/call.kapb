@@ -1,0 +1,29 @@
+# How two computers find each other's connection before they have keys. The
+# handshakes inside are described in handshake.hpp.
+schema call = 2
+
+message Call = 1 {
+  caller: u32              # A number for the connection, picked at random.
+  handshake: bytes<256>
+}
+
+message Answer = 2 {
+  caller: u32
+  answerer: u32
+  handshake: bytes<256>
+}
+
+message Confirm = 3 {
+  answerer: u32
+  handshake: bytes<256>
+}
+
+# Sent to every computer on the local network. Those that want to be found
+# answer.
+message Look = 4 {
+}
+
+message Here = 5 {
+  key: u8[32]              # Not proof of anything yet. The handshake is.
+  name: string<64>
+}

@@ -50,7 +50,7 @@ public:
 
   template <typename T> bool operator()(const T& value) {
     const bool valid = storeValue(fixed_, value);
-    fixed_ += kSizeOf<T>;
+    fixed_ += sizeof(T);
     return valid;
   }
   template <typename T, typename... Limit>
@@ -99,7 +99,7 @@ public:
       : fixed_{fixed}, tail_{tail} {}
 
   template <typename T> bool operator()(T& value) {
-    const std::byte* from = take(kSizeOf<T>);
+    const std::byte* from = take(sizeof(T));
     return from != nullptr && loadValue(from, value);
   }
   // An older version of the message ends just before a field that was added.
@@ -184,8 +184,8 @@ struct Identity {
 }
 
 // Replaces what is in out. Returns false, and leaves out empty, when a field is
-// over its limit or not set, a string is not UTF-8 or an enum has no such value. Reusing
-// the same vector avoids allocating.
+// over its limit or not set, a string is not UTF-8 or an enum has no such value.
+// Reusing the same vector avoids allocating.
 template <typename Message>
 [[nodiscard]] bool encode(const Message& message, std::vector<std::byte>& out) {
   out.clear();

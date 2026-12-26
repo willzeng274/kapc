@@ -1,0 +1,34 @@
+# What is inside an encrypted packet. A packet holds one or more of these, each
+# with its size in front.
+schema wire = 1
+
+struct Arrival {
+  ago: u16
+}
+
+# Which packets arrived and when. The other side needs it to repeat what was
+# lost and to notice when the network fills up.
+message Report = 1 {
+  time: u64                # Microseconds, on the clock of whoever writes this.
+  first: u64               # The packet number that arrivals starts at.
+  arrivals: list<Arrival, 512>
+}
+
+# Part of a stream of messages that arrive in order.
+message Piece = 2 {
+  stream: u8
+  offset: u64
+  data: bytes<1200>
+}
+
+# Arrives at most once, or not at all.
+message Datagram = 3 {
+  data: bytes<1200>
+}
+
+# Asks for a report.
+message Ping = 4 {
+}
+
+message Goodbye = 5 {
+}

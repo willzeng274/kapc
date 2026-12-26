@@ -3,14 +3,20 @@ cmake_minimum_required(VERSION 3.25)
 # Reuse object files between builds and branches when ccache is installed.
 find_program(CCACHE ccache)
 if(CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+  set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE}")
   set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE}")
 endif()
 
-project(kapc LANGUAGES CXX)
+project(kapc LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT MSVC)
+  # Some optimisation, because the tests simulate minutes of network traffic.
+  set(CMAKE_C_FLAGS_DEBUG "-g -O1")
+  set(CMAKE_CXX_FLAGS_DEBUG "-g -O1")
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -21,6 +27,9 @@ if(BUILD_TESTING)
   include(Doctest)
 endif()
 
+option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare with")
+
 add_subdirectory(kapb)
+add_subdirectory(net)
 
 include(Format)

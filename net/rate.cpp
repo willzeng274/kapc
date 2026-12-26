@@ -1,0 +1,181 @@
+#include "rate.hpp"
+
+#include <algorithm>
+
+namespace net {
+namespace {
+
+using namespace std::chrono_literals;
+using std::chrono::microseconds;
+
+constexpr double perSecond(const double megabits) {
+  return megabits * 1e6 / 8;
+}
+
+// 4K at 60 fps looks good at a tenth of the most. The least still carries input
+// and a slow picture.
+constexpr double kFirst = perSecond(20);
+constexpr double kLeast = perSecond(0.5);
+constexpr double kMost = perSecond(500);
+
+// What is sent and what arrives is measured over this long. Video comes in
+// frames, so it takes a few of them.
+constexpr auto kWindow = 150ms;
+constexpr auto kArrivingWindow = 50ms;
+
+// A queue that is still there after a while is ours. One that builds up fast is
+// not worth waiting for. In between is what Wi-Fi does by itself.
+constexpr auto kStandingFor = 120ms;
+constexpr auto kStanding = 10ms;
+constexpr auto kSuddenFor = 30ms;
+constexpr auto kSudden = 40ms;
+
+// Google Congestion Control uses the same 0.85, and ignores losses up to 2% to
+// 10%, because Wi-Fi loses packets without being full.
+constexpr double kAfterQueue = 0.85;
+constexpr double kManyLost = 0.1;
+// With fewer, a few unlucky losses in a row look like many.
+constexpr std::size_t kEnoughToCountLosses = 250;
+
+// Steps up, at most once per kStep. Fast until the limit is known, careful near
+// it, and faster again once it turns out to have moved.
+constexpr auto kStep = 50ms;
+constexpr double kStepUnknown = 1.25;
+constexpr double kStepBelow = 1.1;
+constexpr double kStepNear = 1.01;
+constexpr double kNearFrom = 0.9;
+constexpr double kNearTo = 1.1;
+// Only grow while most of the rate is used. Otherwise nothing was tested.
+constexpr double kUsed = 0.7;
+
+// Routes change, so the shortest trip is forgotten after one or two of these.
+constexpr auto kPeriod = 10s;
+
+// Room for a frame on top of what fits in the cable.
+constexpr auto kExtraOnTheWay = 40ms;
+
+} // namespace
+
+Rate::Rate(const Time now) : rate_{kFirst}, changedAt_{now}, periodStart_{now} {}
+
+void Rate::sent(const std::size_t size, const Time now) {
+  sent_.push_back({now, size});
+}
+
+void Rate::arrived(const std::size_t size, const Time sent, const TheirTime arrived,
+                   const Time now) {
+  arrivals_.push_back({now, sent, arrived, size});
+  ++arrivedCount_;
+  const auto trip = std::chrono::duration_cast<microseconds>(arrived - sent.time_since_epoch());
+  shortest_ = std::min(shortest_, trip);
+}
+
+void Rate::lost() {
+  ++lostCount_;
+}
+
+void Rate::forgetOld(const Time now) {
+  while (!arrivals_.empty() && now - arrivals_.front().seen > kWindow) {
+    arrivals_.pop_front();
+  }
+  while (!sent_.empty() && now - sent_.front().at > kWindow) {
+    sent_.pop_front();
+  }
+  if (now - periodStart_ >= kPeriod) {
+    periodStart_ = now;
+    shortestBefore_ = shortest_;
+    shortest_ = microseconds::max();
+    shortestRoundTrip_ = microseconds::max();
+  }
+}
+
+microseconds Rate::shortestTrip(const Time since) const {
+  auto shortest = microseconds::max();
+  for (auto at = arrivals_.rbegin(); at != arrivals_.rend() && at->seen >= since; ++at) {
+    shortest = std::min(shortest, std::chrono::duration_cast<microseconds>(
+                                      at->arrived - at->sent.time_since_epoch()));
+  }
+  return shortest;
+}
+
+double Rate::arrivingPerSecond() const {
+  const auto last = std::ranges::max(arrivals_, {}, &Arrival::arrived).arrived;
+  const auto during = [&](const microseconds window) {
+    std::size_t size = 0;
+    for (const auto& arrival : arrivals_) {
+      size += last - arrival.arrived < window ? arrival.size : 0;
+    }
+    return static_cast<double>(size) / std::chrono::duration<double>{window}.count();
+  };
+  // Packets come in bunches, and a window can end up between two of them.
+  return std::max(during(kArrivingWindow), during(kWindow));
+}
+
+double Rate::sendingPerSecond() const {
+  std::size_t size = 0;
+  for (const auto& sent : sent_) {
+    size += sent.size;
+  }
+  return static_cast<double>(size) / std::chrono::duration<double>{kWindow}.count();
+}
+
+bool Rate::isUsed(const Time now) const {
+  return now - heldBackAt_ <= kWindow || sendingPerSecond() >= kUsed * rate_;
+}
+
+void Rate::slowTo(const double rate, const Time now) {
+  rate_ = std::clamp(rate, kLeast, kMost);
+  changedAt_ = now;
+  // What is measured from now on belongs to the new rate.
+  arrivals_.clear();
+}
+
+void Rate::update(const microseconds roundTrip, const Time now) {
+  forgetOld(now);
+  shortestRoundTrip_ = std::min(shortestRoundTrip_, roundTrip);
+  if (arrivals_.empty()) {
+    return;
+  }
+  const auto base = std::min(shortest_, shortestBefore_);
+  const auto standing = shortestTrip(now - kStandingFor) - base;
+  const auto sudden = shortestTrip(now - kSuddenFor);
+  waiting_ = sudden == microseconds::max() ? standing : sudden - base;
+
+  const bool measured = now - changedAt_ >= std::max<microseconds>(roundTrip, kStandingFor);
+  const bool isSudden = waiting_ >= kSudden && now - changedAt_ >= roundTrip + kSuddenFor;
+  // When little is sent, the queue is someone else's, or the network froze.
+  if (isUsed(now) && ((measured && standing >= kStanding) || isSudden)) {
+    limit_ = arrivingPerSecond();
+    slowTo(std::min(rate_, limit_) * kAfterQueue, now);
+    return;
+  }
+
+  if (const auto total = arrivedCount_ + lostCount_; total >= kEnoughToCountLosses) {
+    const auto share = static_cast<double>(lostCount_) / static_cast<double>(total);
+    arrivedCount_ = 0;
+    lostCount_ = 0;
+    if (share >= kManyLost) {
+      limit_ = rate_ * (1 - share);
+      slowTo(rate_ * (1 - share / 2), now);
+      return;
+    }
+  }
+
+  if (now - changedAt_ < kStep || waiting_ >= kStanding || !isUsed(now)) {
+    return;
+  }
+  const double place = limit_ == 0 ? 0 : rate_ / limit_;
+  const double step = limit_ == 0         ? kStepUnknown
+                      : place < kNearFrom ? kStepBelow
+                      : place < kNearTo   ? kStepNear
+                                          : kStepUnknown;
+  rate_ = std::min(rate_ * step, kMost);
+  changedAt_ = now;
+}
+
+double Rate::mostOnTheWay() const {
+  const auto roundTrip = shortestRoundTrip_ == microseconds::max() ? 0us : shortestRoundTrip_;
+  return rate_ * std::chrono::duration<double>{roundTrip + kExtraOnTheWay}.count();
+}
+
+} // namespace net
