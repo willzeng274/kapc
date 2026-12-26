@@ -193,7 +193,7 @@ private:
 } // namespace
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
-  if (!CGPreflightPostEventAccess()) {
+  if (!AXIsProcessTrusted()) {
     return nullptr;
   }
   const auto service =
