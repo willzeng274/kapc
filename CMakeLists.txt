@@ -45,6 +45,7 @@ option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare w
 add_subdirectory(kapb)
 add_subdirectory(net)
 add_subdirectory(video)
+add_subdirectory(input)
 add_subdirectory(session)
 
 include(Format)

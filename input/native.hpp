@@ -1,0 +1,19 @@
+#pragma once
+
+#include <input/injector.hpp>
+
+namespace input {
+
+// Only gets what makes a difference. Nothing goes up that is not down.
+struct Injector::Native {
+  virtual ~Native() = default;
+  virtual void move(double x, double y, const std::set<Button>& held) = 0;
+  virtual void button(Button button, bool down, int clicks) = 0;
+  virtual void scroll(int right, int down, bool smooth) = 0;
+  virtual void key(int code, Key key, bool down, bool repeats) = 0;
+  virtual void pinch(Phase, double) {}
+
+  static std::unique_ptr<Native> make();
+};
+
+} // namespace input
