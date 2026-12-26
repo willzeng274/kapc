@@ -51,5 +51,6 @@ add_subdirectory(clipboard)
 add_subdirectory(sound)
 add_subdirectory(desktop)
 add_subdirectory(session)
+add_subdirectory(app)
 
 include(Format)
