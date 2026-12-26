@@ -3,16 +3,11 @@ schema session = 3
 
 # ---- start ----
 
-# The first message, from both.
-message Hello = 60 {
-  name: string<255>        # Of the computer.
-}
-
 # Before anything else of the one that is asked may be seen or used.
-message AskToUse = 61 {
+message AskToUse = 60 {
 }
 
-message MayUse = 62 {
+message MayUse = 61 {
   allowed: bool
 }
 

@@ -1,0 +1,99 @@
+#include <session/meeting.hpp>
+
+#include <meeting.hpp>
+
+#include <cstring>
+
+namespace session {
+namespace {
+
+void send(const auto& message, net::Link& link) {
+  net::Bytes bytes;
+  if (kapb::encode(message, bytes)) {
+    link.send(net::Stream::control, bytes);
+  }
+}
+
+template <typename To> To copy(const auto& from) {
+  To to{};
+  static_assert(sizeof(to) == sizeof(from));
+  std::memcpy(to.data(), from.data(), sizeof(to));
+  return to;
+}
+
+using WireNonce = decltype(meeting::CallerNonce::nonce);
+
+} // namespace
+
+void Meeting::start(const std::string& ourName, net::Link& link) {
+  send(meeting::Meet{.name = ourName, .known = known_}, link);
+}
+
+void Meeting::on(const net::ByteView message, net::Link& link) {
+  if (const auto meet = kapb::decode<meeting::Meet>(message); meet && name_.empty()) {
+    name_ = meet->name.empty() ? "Computer" : meet->name;
+    if (known_ && meet->known) {
+      stage_ = Stage::done;
+    } else if (weCalled_) {
+      send(meeting::Promise{.promise =
+                                copy<decltype(meeting::Promise::promise)>(net::promiseOf(ours_))},
+           link);
+    }
+    return;
+  }
+  if (const auto promise = kapb::decode<meeting::Promise>(message);
+      promise && !weCalled_ && promise_ == net::Hash{}) {
+    promise_ = copy<net::Hash>(promise->promise);
+    send(meeting::AnswererNonce{.nonce = copy<WireNonce>(ours_)}, link);
+    return;
+  }
+  if (const auto theirs = kapb::decode<meeting::AnswererNonce>(message);
+      theirs && weCalled_ && code_.empty()) {
+    code_ = net::pairingCode(transcript_, ours_, copy<net::Nonce>(theirs->nonce));
+    send(meeting::CallerNonce{.nonce = copy<WireNonce>(ours_)}, link);
+    stage_ = Stage::typeCode;
+    return;
+  }
+  if (const auto theirs = kapb::decode<meeting::CallerNonce>(message);
+      theirs && !weCalled_ && code_.empty()) {
+    const auto nonce = copy<net::Nonce>(theirs->nonce);
+    if (net::promiseOf(nonce) != promise_) {
+      stage_ = Stage::failed;
+      return;
+    }
+    code_ = net::pairingCode(transcript_, nonce, ours_);
+    stage_ = Stage::showCode;
+    return;
+  }
+  if (kapb::decode<meeting::Same>(message) && !code_.empty() && stage_ != Stage::failed) {
+    theyAgree_ = true;
+    if (weAgree_) {
+      stage_ = Stage::done;
+    }
+  }
+}
+
+void Meeting::enter(const std::string& code, net::Link& link) {
+  if (stage_ != Stage::typeCode) {
+    return;
+  }
+  if (code != code_) {
+    stage_ = Stage::failed;
+    return;
+  }
+  agree(link);
+}
+
+void Meeting::approve(net::Link& link) {
+  if (stage_ == Stage::showCode) {
+    agree(link);
+  }
+}
+
+void Meeting::agree(net::Link& link) {
+  weAgree_ = true;
+  send(meeting::Same{}, link);
+  stage_ = theyAgree_ ? Stage::done : Stage::waiting;
+}
+
+} // namespace session

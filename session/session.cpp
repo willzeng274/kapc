@@ -11,10 +11,6 @@ Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices} {}
 
-void Session::start(const std::string& ourName, net::Link& link) {
-  send(Hello{.name = ourName}, net::Stream::control, link);
-}
-
 void Session::askToUse(net::Link& link) {
   ours_ = Access::asked;
   send(AskToUse{}, net::Stream::control, link);
@@ -51,10 +47,6 @@ void Session::say(const std::string& text, net::Link& link) {
 }
 
 bool Session::onGeneral(const net::ByteView message) {
-  if (const auto hello = kapb::decode<Hello>(message)) {
-    name_ = hello->name;
-    return true;
-  }
   if (kapb::decode<AskToUse>(message)) {
     theirs_ = Access::asked;
     return true;

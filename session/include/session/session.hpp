@@ -36,11 +36,6 @@ public:
   };
   explicit Session(const Parts& parts);
 
-  // First, once connected.
-  void start(const std::string& ourName, net::Link& link);
-  // Empty until the other computer said it.
-  [[nodiscard]] const std::string& name() const { return name_; }
-
   // ---- using the other computer ----
 
   void askToUse(net::Link& link);
@@ -74,7 +69,6 @@ private:
   bool onGeneral(net::ByteView message);
   void tellScreens(net::Link& link);
 
-  std::string name_;
   Access ours_{};
   Access theirs_{};
   std::vector<video::Screen> screens_;

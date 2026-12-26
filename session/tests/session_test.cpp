@@ -51,8 +51,6 @@ struct Pair {
     connect(both.b, b);
     a.setScreens({{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}}},
                  both.a.link());
-    a.start("Desk", both.a.link());
-    b.start("Laptop", both.b.link());
   }
   static void connect(Connected::Side& side, Session& session) {
     side.onMessage = [&](const net::MessageReceived& received) {
@@ -69,7 +67,6 @@ struct Pair {
 
 TEST_CASE("one computer uses another after it was allowed to") {
   Pair test;
-  CHECK(test.both.runUntil([&] { return test.b.name() == "Desk" && test.a.name() == "Laptop"; }));
   test.b.askToUse(test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.a.theirs() == Access::asked; }));
   test.a.answer(true, test.both.a.link());
