@@ -21,6 +21,11 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "KAPC_BENCHMARKS": "ON" }
     },
     {
+      "name": "release",
+      "inherits": "debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
+    },
+    {
       "name": "windows-cross",
       "inherits": "debug",
       "toolchainFile": "${sourceDir}/cmake/WindowsCross.cmake"
@@ -30,6 +35,7 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "sanitize", "configurePreset": "sanitize" },
     { "name": "benchmark", "configurePreset": "benchmark" },
+    { "name": "release", "configurePreset": "release" },
     { "name": "windows-cross", "configurePreset": "windows-cross" }
   ],
   "testPresets": [

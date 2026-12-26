@@ -1,0 +1,18 @@
+# What kapc remembers, in one file.
+schema stored = 5
+
+message Settings = 1 {
+  secret: u8[32]           # Proves that this is this computer. Never sent.
+  name: string<255>
+  clipboard: bool
+  sound: bool
+  virtual_screen: bool     # When there is no monitor.
+  most_mbps: u32           # 0 for as fast as the network allows.
+}
+
+message Known = 2 {
+  key: u8[32]
+  name: string<255>
+  without_asking: bool     # It may use this computer at any time.
+  addresses: string<4096>  # One on each line, the newest first.
+}

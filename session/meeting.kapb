@@ -1,0 +1,26 @@
+# What two computers say before they trust each other.
+schema meeting = 4
+
+# The first message, from both. They only pair if one of them does not know the
+# other.
+message Meet = 1 {
+  name: string<255>        # Of the computer.
+  known: bool
+}
+
+# How they agree on a code is in net/pairing.hpp. The caller starts.
+message Promise = 2 {
+  promise: u8[64]
+}
+
+message AnswererNonce = 3 {
+  nonce: u8[16]
+}
+
+message CallerNonce = 4 {
+  nonce: u8[16]
+}
+
+# Someone made sure that the code is the same.
+message Same = 5 {
+}

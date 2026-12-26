@@ -85,7 +85,8 @@ struct Capture::State {
 
 namespace video {
 
-Capture::Capture(const std::uint32_t screen, const int mostPerSecond, OnPicture onPicture)
+Capture::Capture(const std::uint32_t screen, const bool withPointer, const int mostPerSecond,
+                 OnPicture onPicture)
     : state_{std::make_shared<State>()} {
   state_->onPicture = std::move(onPicture);
   const auto state = state_;
@@ -105,6 +106,7 @@ Capture::Capture(const std::uint32_t screen, const int mostPerSecond, OnPicture 
     configuration.height = CGDisplayModeGetPixelHeight(mode);
     CGDisplayModeRelease(mode);
     configuration.minimumFrameInterval = CMTimeMake(1, mostPerSecond);
+    configuration.showsCursor = withPointer;
     configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
     configuration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
     configuration.colorSpaceName = kCGColorSpaceSRGB;

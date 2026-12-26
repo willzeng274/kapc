@@ -58,6 +58,24 @@ Descriptor bound(const std::uint16_t port, const in6_addr& where) {
   return descriptor;
 }
 
+// macOS lets us have a port that another program uses for IPv4, and that program
+// then gets our packets. Returns one that is free, which is the given one unless
+// that is 0. Returns 0 if it is not.
+std::uint16_t freeForIpv4(const std::uint16_t port) {
+  const auto descriptor = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+  if (descriptor == kNoDescriptor) {
+    return port; // No IPv4, so nobody uses it.
+  }
+  sockaddr_in raw{};
+  socklen_t size = sizeof(raw);
+  raw.sin_family = AF_INET;
+  raw.sin_port = htons(port);
+  const bool isFree = ::bind(descriptor, reinterpret_cast<const sockaddr*>(&raw), size) == 0 &&
+                      ::getsockname(descriptor, reinterpret_cast<sockaddr*>(&raw), &size) == 0;
+  closeDescriptor(descriptor);
+  return isFree ? ntohs(raw.sin_port) : std::uint16_t{0};
+}
+
 sockaddr_in6 ownAddress(const Descriptor descriptor) {
   sockaddr_in6 raw{};
   socklen_t size = sizeof(raw);
@@ -98,7 +116,13 @@ Socket& Socket::operator=(Socket&&) noexcept = default;
 std::optional<Socket> Socket::open(const std::uint16_t port) {
   startNetworking();
   auto state = std::make_unique<State>();
-  state->network = bound(port, in6addr_any);
+  // One that is free for IPv4 may not be for IPv6. Then any other will do.
+  constexpr int kTries = 10;
+  for (int attempt = 0; attempt < (port == 0 ? kTries : 1); ++attempt) {
+    if (const auto wanted = freeForIpv4(port); wanted != 0 && state->network == kNoDescriptor) {
+      state->network = bound(wanted, in6addr_any);
+    }
+  }
   state->waker = bound(0, in6addr_loopback);
   if (state->network == kNoDescriptor || state->waker == kNoDescriptor) {
     return std::nullopt;

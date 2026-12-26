@@ -26,6 +26,8 @@ public:
 
   // What the other computer plays.
   void listen(bool on, net::Link& link);
+  // Stops sending what this one plays.
+  void stopSystem();
   // Sends the microphone of this one.
   void speak(bool on);
 

@@ -19,6 +19,7 @@ struct Screen {
   int left{};
   int top{};
   Size place;
+  bool operator==(const Screen&) const = default;
 };
 
 // The main one is first.
@@ -31,7 +32,7 @@ public:
   // example because the screen is gone or this program may not look at it.
   using OnPicture = std::function<void(std::optional<Picture>)>;
 
-  Capture(std::uint32_t screen, int mostPerSecond, OnPicture onPicture);
+  Capture(std::uint32_t screen, bool withPointer, int mostPerSecond, OnPicture onPicture);
   // Waits for onPicture, which is not called afterwards.
   ~Capture();
   Capture(Capture&&) noexcept;

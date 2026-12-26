@@ -83,6 +83,10 @@ void SoundShare::listen(const bool on, net::Link& link) {
   send(WantSound{.on = on}, net::Stream::control, link);
 }
 
+void SoundShare::stopSystem() {
+  system_.reset();
+}
+
 void SoundShare::speak(const bool on) {
   microphone_ = on ? std::make_unique<Outgoing>(devices_.microphone, wake_) : nullptr;
 }

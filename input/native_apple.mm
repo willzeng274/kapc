@@ -1,9 +1,9 @@
+#include "apple.hpp"
 #include "native.hpp"
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
 #include <IOKit/hidsystem/IOHIDShared.h>
-#include <IOKit/hidsystem/ev_keymap.h>
 
 // macOS only accepts input from other programs at the login window when they have
 // this section.
@@ -13,32 +13,12 @@ __attribute__((used, section("__CGPreLoginApp,__cgpreloginapp"))) static const c
 namespace input {
 namespace {
 
-// Fields and types that Apple uses itself but does not document. Other programs
-// that make gestures and media keys use the same.
-constexpr auto kSystemDefined = static_cast<CGEventType>(NX_SYSDEFINED);
-constexpr auto kSystemSubtype = static_cast<CGEventField>(83);
-constexpr auto kSystemData1 = static_cast<CGEventField>(149);
-constexpr auto kSystemData2 = static_cast<CGEventField>(150);
+// Gestures are not documented either. Other programs that make them use the same.
 constexpr auto kGesture = static_cast<CGEventType>(29);
 constexpr auto kGestureKind = static_cast<CGEventField>(110);
 constexpr auto kGestureLarger = static_cast<CGEventField>(113);
 constexpr auto kGesturePhase = static_cast<CGEventField>(132);
 constexpr std::int64_t kZoom = 8;
-
-struct Flags {
-  Key key;
-  IOOptionBits bits;
-};
-constexpr Flags kModifierFlags[]{
-    {0x700E0, NX_CONTROLMASK | NX_DEVICELCTLKEYMASK},
-    {0x700E1, NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK},
-    {0x700E2, NX_ALTERNATEMASK | NX_DEVICELALTKEYMASK},
-    {0x700E3, NX_COMMANDMASK | NX_DEVICELCMDKEYMASK},
-    {0x700E4, NX_CONTROLMASK | NX_DEVICERCTLKEYMASK},
-    {0x700E5, NX_SHIFTMASK | NX_DEVICERSHIFTKEYMASK},
-    {0x700E6, NX_ALTERNATEMASK | NX_DEVICERALTKEYMASK},
-    {0x700E7, NX_COMMANDMASK | NX_DEVICERCMDKEYMASK},
-};
 
 CGMouseButton number(const Button button) {
   switch (button) {
@@ -142,8 +122,8 @@ public:
 private:
   [[nodiscard]] IOOptionBits flags() const {
     IOOptionBits result = capsLock_ ? NX_ALPHASHIFTMASK : 0;
-    for (const auto& [modifier, bits] : kModifierFlags) {
-      result |= modifiers_.contains(modifier) ? bits : 0;
+    for (const auto& modifier : kModifierFlags) {
+      result |= modifiers_.contains(modifier.key) ? modifier.bits | modifier.side : 0;
     }
     return result;
   }

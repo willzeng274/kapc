@@ -2,6 +2,7 @@
 
 #include "send.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -34,21 +35,27 @@ struct ScreenHost::Watched {
   const std::uint32_t number;
   const std::uint32_t screen;
   video::Sender sender;
-  std::atomic<bool> ended{};
+  std::atomic<bool> ended{true}; // It did not start yet.
   net::Time startAt{};
   // When the pictures of the frames that are not done yet were taken.
   std::deque<std::optional<net::Time>> notDone;
   std::chrono::microseconds delay{};
   std::shared_ptr<void> pictures; // Last, because it uses the others.
+
+  void startAgain() {
+    ended = true;
+    startAt = {};
+  }
 };
 
 ScreenHost::ScreenHost(std::function<void()> wake, Take take)
     : wake_{std::move(wake)}, take_{std::move(take)} {}
 ScreenHost::~ScreenHost() = default;
 
-std::shared_ptr<void> ScreenHost::takeFromScreen(const std::uint32_t screen,
+std::shared_ptr<void> ScreenHost::takeFromScreen(const std::uint32_t screen, const bool withPointer,
                                                  video::Capture::OnPicture onPicture) {
-  return std::make_shared<video::Capture>(screen, kMostPerSecond, std::move(onPicture));
+  return std::make_shared<video::Capture>(screen, withPointer, kMostPerSecond,
+                                          std::move(onPicture));
 }
 
 void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Link& link) {
@@ -67,7 +74,17 @@ void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Lin
   send(Screens{.places = places, .names = names}, net::Stream::control, link);
   // It may have another size now.
   if (watched_) {
-    watched_->ended = true;
+    watched_->startAgain();
+  }
+}
+
+void ScreenHost::stop() {
+  watched_.reset();
+}
+
+void ScreenHost::showPointer(const bool shows) {
+  if (std::exchange(withPointer_, shows) != shows && watched_) {
+    watched_->startAgain();
   }
 }
 
@@ -75,8 +92,6 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
   if (const auto watch = kapb::decode<Watch>(message)) {
     watched_.reset();
     watched_ = std::make_unique<Watched>(*watch, wake_);
-    watched_->ended = true; // It did not start yet.
-    watched_->startAt = now;
     return true;
   }
   if (kapb::decode<StopWatching>(message)) {
@@ -92,8 +107,10 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
   if (kapb::decode<Done>(message)) {
     if (watched_ && !watched_->notDone.empty()) {
       if (const auto taken = watched_->notDone.front()) {
-        watched_->delay = std::chrono::duration_cast<std::chrono::microseconds>(
-            now - *taken - link.statistics().roundTrip / 2);
+        // The way back takes about half of the round trip, but sometimes less.
+        watched_->delay = std::max(std::chrono::duration_cast<std::chrono::microseconds>(
+                                       now - *taken - link.statistics().roundTrip / 2),
+                                   std::chrono::microseconds{0});
       }
       watched_->notDone.pop_front();
     }
@@ -111,7 +128,7 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     watched.pictures.reset();
     watched.ended = false;
     watched.startAt = now + kTryAgainAfter;
-    watched.pictures = take_(watched.screen, [&watched, wake = wake_](auto picture) {
+    watched.pictures = take_(watched.screen, withPointer_, [&watched, wake = wake_](auto picture) {
       if (picture) {
         watched.sender.show(std::move(*picture));
       } else {
