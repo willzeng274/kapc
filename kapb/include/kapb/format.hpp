@@ -16,6 +16,9 @@ namespace kapb {
 //
 // A string, bytes or list has a u32 in the fixed part, which says how many
 // bytes or elements it has in the tail. So every field has a known position.
+//
+// Newer versions of a message may only add fields at the end. A computer that
+// does not know them skips the rest of the fixed part and of the tail.
 
 inline constexpr std::size_t kSchemaOffset = 0;
 inline constexpr std::size_t kMessageOffset = kSchemaOffset + sizeof(std::uint16_t);

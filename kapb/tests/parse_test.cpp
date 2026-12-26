@@ -72,6 +72,8 @@ TEST_CASE("mistakes are reported on the line they are on") {
       {"fixed part too large", "message A = 1 {\n x: u8[65535]\n y: u8\n}", 4},
       {"array too large", "message A = 1 {\n x: u64[536870912]\n}", 3},
       {"array of booleans", "message A = 1 {\n x: bool[2]\n}", 3},
+      {"required field after an added one", "message A = 1 {\n added x: u8\n y: u8\n}", 4},
+      {"field added to a struct", "struct A {\n added x: u8\n}", 3},
       {"file ends early", "message A = 1 {\n x: u8", 3},
   };
   for (const auto& mistake : mistakes) {

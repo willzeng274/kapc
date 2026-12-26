@@ -33,7 +33,7 @@ const Integer* findInteger(const std::string_view name) {
 }
 
 bool isLetter(const char c) {
-  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 bool isDigit(const char c) {
   return c >= '0' && c <= '9';
@@ -202,6 +202,9 @@ private:
       throw SchemaError(line_, "struct " + result.name + " has no fields");
     }
     for (const auto& field : result.fields) {
+      if (field.added) {
+        throw SchemaError(field.line, "a struct cannot get new fields");
+      }
       if (field.type.isVariable()) {
         throw SchemaError(field.line, "a struct always has the same size, so it cannot hold '" +
                                           field.name + "'");
@@ -223,7 +226,12 @@ private:
     expect("{");
     while (!accept("}")) {
       const int line = line_;
-      Field field{.name = identifier("a field name"), .type = {}, .line = line};
+      const bool added = accept("added");
+      Field field{.name = identifier("a field name"), .type = {}, .added = added, .line = line};
+      if (!added && !result.empty() && result.back().added) {
+        throw SchemaError(line, "'" + field.name + "' has to be added too, because it is after '" +
+                                    result.back().name + "'");
+      }
       expect(":");
       field.type = type(schema);
       if (std::ranges::find(result, field.name, &Field::name) != result.end()) {

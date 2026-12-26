@@ -51,7 +51,9 @@ void writeEnum(std::ostream& out, const Enum& item) {
 
 void writeFields(std::ostream& out, const std::vector<Field>& fields) {
   for (const auto& field : fields) {
-    out << "  " << cppType(field.type) << " " << field.name << "{};\n";
+    const auto type = cppType(field.type);
+    out << "  " << (field.added ? "std::optional<" + type + ">" : type) << " " << field.name
+        << "{};\n";
   }
   out << "\n";
 }
@@ -70,7 +72,7 @@ void writeVisit(std::ostream& out, const std::vector<Field>& fields) {
   for (const auto& field : fields) {
     out << separator << "visitor(self." << field.name;
     if (field.type.isVariable()) {
-      out << ", " << field.type.count;
+      out << ", " << field.type.count << "U";
     }
     out << ")";
     separator = " &&\n           ";

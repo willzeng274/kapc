@@ -29,6 +29,8 @@ struct Type {
 struct Field {
   std::string name;
   Type type;
+  // Older versions of the message end before this field.
+  bool added{};
   int line{};
 };
 

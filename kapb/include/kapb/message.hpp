@@ -32,6 +32,10 @@ public:
     tail += bytes.size();
     return bytes.size() <= most;
   }
+  template <typename T, typename... Limit>
+  bool operator()(const std::optional<T>& added, const Limit... most) {
+    return added && (*this)(*added, most...);
+  }
   template <typename T> bool operator()(const List<T>& list, const std::uint32_t most) {
     tail += list.size() * T::kSize;
     return list.size() <= most;
@@ -48,6 +52,10 @@ public:
     const bool valid = storeValue(fixed_, value);
     fixed_ += kSizeOf<T>;
     return valid;
+  }
+  template <typename T, typename... Limit>
+  bool operator()(const std::optional<T>& added, const Limit... most) {
+    return (*this)(*added, most...);
   }
   bool operator()(const std::string_view text, std::uint32_t) {
     return copy(text.data(), text.size());
@@ -92,7 +100,12 @@ public:
 
   template <typename T> bool operator()(T& value) {
     const std::byte* from = take(kSizeOf<T>);
-    return from == nullptr ? sentByOlderVersion() : loadValue(from, value);
+    return from != nullptr && loadValue(from, value);
+  }
+  // An older version of the message ends just before a field that was added.
+  template <typename T, typename... Limit>
+  bool operator()(std::optional<T>& added, const Limit... most) {
+    return fixed_.empty() || (*this)(added.emplace(), most...);
   }
   bool operator()(std::string_view& text, const std::uint32_t most) {
     std::span<const std::byte> bytes;
@@ -105,7 +118,7 @@ public:
   bool operator()(std::span<const std::byte>& bytes, const std::uint32_t most) {
     const std::byte* from = take(kLengthSize);
     if (from == nullptr) {
-      return sentByOlderVersion();
+      return false;
     }
     const auto size = load<std::uint32_t>(from);
     if (size > most || size > tail_.size()) {
@@ -118,7 +131,7 @@ public:
   template <typename T> bool operator()(List<T>& list, const std::uint32_t most) {
     const std::byte* from = take(kLengthSize);
     if (from == nullptr) {
-      return sentByOlderVersion();
+      return false;
     }
     const auto size = load<std::uint32_t>(from);
     if (size > most || size > tail_.size() / T::kSize) {
@@ -148,8 +161,6 @@ private:
     fixed_ = fixed_.subspan(size);
     return from;
   }
-  // An older version ends between two fields. Ending inside one is damage.
-  [[nodiscard]] bool sentByOlderVersion() const { return fixed_.empty(); }
 
   std::span<const std::byte> fixed_;
   std::span<const std::byte> tail_;
@@ -173,7 +184,7 @@ struct Identity {
 }
 
 // Replaces what is in out. Returns false, and leaves out empty, when a field is
-// over its limit, a string is not UTF-8 or an enum has no such value. Reusing
+// over its limit or not set, a string is not UTF-8 or an enum has no such value. Reusing
 // the same vector avoids allocating.
 template <typename Message>
 [[nodiscard]] bool encode(const Message& message, std::vector<std::byte>& out) {
