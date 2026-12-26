@@ -1,3 +1,5 @@
+#include "solid.hpp"
+
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
@@ -157,15 +159,8 @@ std::optional<Pointer> currentPointer() {
     [cursor.image drawInRect:NSMakeRect(0, 0, pointer.width, pointer.height)];
     NSGraphicsContext.currentContext = nil;
     CGContextRelease(context);
-    // Drawing multiplies the colours by how solid they are.
     for (auto& pixel : pointer.pixels) {
-      const auto alpha = pixel >> 24;
-      std::uint32_t colours = 0;
-      for (const unsigned shift : {0U, 8U, 16U}) {
-        const auto colour = pixel >> shift & 0xFF;
-        colours |= (alpha == 0 ? 0 : std::min(colour * 255 / alpha, 255U)) << shift;
-      }
-      pixel = alpha << 24 | colours;
+      pixel = withColours(pixel, pixel >> 24);
     }
     return pointer;
   }

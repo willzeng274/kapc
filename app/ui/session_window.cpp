@@ -14,6 +14,7 @@ using session::Access;
 // Most of a laptop screen, and it can be made larger.
 constexpr int kWidth = 1280;
 constexpr int kHeight = 800;
+constexpr Uint64 kWatchUnseen = 3000; // Milliseconds
 
 std::optional<input::Button> toButton(const Uint8 button) {
   switch (button) {
@@ -73,6 +74,18 @@ void SessionWindow::show(video::Picture picture) {
 
 void SessionWindow::update(const Computer& computer) {
   computer_ = computer;
+  // Covered windows are not worth any energy. Not at once, or switching between
+  // windows would flicker.
+  const auto flags = SDL_GetWindowFlags(window_.native());
+  const bool isSeen =
+      (flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) == 0;
+  if (isSeen) {
+    seenAt_ = SDL_GetTicks();
+  }
+  if (const bool watch = isSeen || SDL_GetTicks() - seenAt_ < kWatchUnseen; watch != use_.watch) {
+    use_.watch = watch;
+    applyUse();
+  }
   updateGrab();
   showPointer();
 }
@@ -184,6 +197,11 @@ void SessionWindow::handle(const SDL_Event& event) {
   default:
     return;
   }
+}
+
+bool SessionWindow::needsDrawing() {
+  const std::lock_guard lock{mutex_};
+  return next_ || window_.isRestless();
 }
 
 void SessionWindow::draw() {

@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <limits>
 #include <string>
 
 namespace session {
@@ -19,6 +20,8 @@ constexpr int kMostPerSecond = 60;
 
 // Capture ends when the screen sleeps or changes, and often works again soon.
 constexpr auto kTryAgainAfter = 1s;
+// With a limit, this much of it may be used at once, for example for a whole frame.
+constexpr auto kAtOnce = 1s;
 // How often to look whether the network has room again while it is busy.
 constexpr auto kLookAgainAfter = 1ms;
 
@@ -30,16 +33,21 @@ constexpr std::size_t kMostWaiting = 2;
 
 struct ScreenHost::Watched {
   Watched(const Watch& watch, const std::function<void()>& wake)
-      : number{watch.number}, screen{watch.screen}, sender{kMostPerSecond, wake} {}
+      : number{watch.number}, screen{watch.screen},
+        most{watch.most == 0 ? std::numeric_limits<double>::infinity() : watch.most},
+        sender{kMostPerSecond, wake} {}
 
   const std::uint32_t number;
   const std::uint32_t screen;
+  const double most;
   video::Sender sender;
   std::atomic<bool> ended{true}; // It did not start yet.
   net::Time startAt{};
   // When the pictures of the frames that are not done yet were taken.
   std::deque<std::optional<net::Time>> notDone;
   std::chrono::microseconds delay{};
+  // When everything so far would have been sent at the limit of the viewer.
+  net::Time paidUntil{};
   std::shared_ptr<void> pictures; // Last, because it uses the others.
 
   void startAgain() {
@@ -146,13 +154,20 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
                .data = frame.bytes},
          net::Stream::video, link);
     watched.notDone.push_back(made->shown);
+    const std::chrono::duration<double> takes{static_cast<double>(frame.bytes.size()) /
+                                              watched.most};
+    watched.paidUntil =
+        std::max(watched.paidUntil, now) + std::chrono::duration_cast<net::Clock::duration>(takes);
   }
   const auto unsent = link.unsent(net::Stream::video);
   const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
   const auto onTheWay = static_cast<std::size_t>((roundTrip + waiting) * kMostPerSecond / 1s) + 1;
   const bool keepsUp = watched.notDone.size() < onTheWay + kMostWaiting;
-  watched.sender.setRoom(keepsUp ? bytesPerSecond * kVideoShare : 0, unsent);
-  auto again = unsent > 0 ? now + kLookAgainAfter : net::Time::max();
+  // The encoder does not promise to stay below the limit.
+  const auto mayGoOn = watched.paidUntil - kAtOnce;
+  watched.sender.setRoom(
+      keepsUp && now >= mayGoOn ? std::min(bytesPerSecond * kVideoShare, watched.most) : 0, unsent);
+  auto again = unsent > 0 ? now + kLookAgainAfter : now < mayGoOn ? mayGoOn : net::Time::max();
   return watched.ended ? std::min(again, watched.startAt) : again;
 }
 

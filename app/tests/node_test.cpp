@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
+#include <random>
 
 using namespace std::chrono_literals;
 using app::Computer;
@@ -17,8 +17,9 @@ using session::Access;
 
 namespace {
 
-constexpr std::uint16_t kDesk = 48661;
-constexpr std::uint16_t kLaptop = 48662;
+// Different each time, so that two of these can run at once.
+const auto kDesk = static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000);
+const auto kLaptop = static_cast<std::uint16_t>(kDesk + 1);
 
 class Nothing final : public input::Injector::Native {
 public:
@@ -165,6 +166,21 @@ TEST_CASE("one uses the other after it was allowed, also after a lost connection
     const int before = two.laptop.pictures;
     two.desk.node->act(two.laptop.key(), [](auto&, net::Link& link) { link.close(); });
     CHECK(eventually([&] { return two.laptop.pictures > before; }));
+  }
+  SUBCASE("what was said stays") {
+    two.laptop.node->act(two.desk.key(),
+                         [](auto& session, auto& link) { session.say("hello", link); });
+    REQUIRE(eventually([&] { return two.desk.sees(two.laptop).said.size() == 1; }));
+    const int before = two.laptop.pictures;
+    two.laptop.node->act(two.desk.key(), [](auto&, net::Link& link) { link.close(); });
+    CHECK(eventually([&] { return two.laptop.pictures > before; }));
+    const auto isThere = [](const Computer& computer) {
+      return computer.stage == Stage::connected && computer.said.size() == 1;
+    };
+    const auto isBack = [&] {
+      return isThere(two.laptop.sees(two.desk)) && isThere(two.desk.sees(two.laptop));
+    };
+    CHECK(eventually(isBack));
   }
   SUBCASE("until it does not want to any more") {
     two.laptop.node->stopUsing(two.desk.key());

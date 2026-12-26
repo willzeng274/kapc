@@ -62,7 +62,6 @@ struct Node::Peer {
   std::unique_ptr<session::Session> session;
   std::optional<Use> applied;
   std::shared_ptr<const desktop::Pointer> pointer;
-  net::Time updateAt{};
 };
 
 // All addresses of one computer at once. The first that answers wins.
@@ -135,11 +134,11 @@ void Node::call(const net::Key& key) {
     const auto* const known = settings_.find(key);
     const auto found = found_.find(key);
     const auto name = known != nullptr        ? known->name
-                      : found != found_.end() ? found->second.first
+                      : found != found_.end() ? found->second.name
                                               : std::string{};
     callHosts(name, key, known == nullptr ? std::vector<std::string>{} : known->addresses);
     if (found != found_.end()) {
-      callAddresses(*calls_.back(), {found->second.second});
+      callAddresses(*calls_.back(), {found->second.address});
     }
   });
 }
@@ -168,7 +167,7 @@ void Node::enter(const net::Key& key, const std::string& code) {
   post([this, key, code] {
     if (auto* const peer = find(key); peer != nullptr && endpoint_.link(peer->id) != nullptr) {
       peer->meeting.enter(code, *endpoint_.link(peer->id));
-      progress(*peer, Clock::now());
+      progress(*peer);
     }
   });
 }
@@ -177,7 +176,7 @@ void Node::approve(const net::Key& key) {
   post([this, key] {
     if (auto* const peer = find(key); peer != nullptr && endpoint_.link(peer->id) != nullptr) {
       peer->meeting.approve(*endpoint_.link(peer->id));
-      progress(*peer, Clock::now());
+      progress(*peer);
     }
   });
 }
@@ -223,7 +222,6 @@ void Node::act(const net::Key& key, Act act) {
     auto* const link = peer == nullptr ? nullptr : endpoint_.link(peer->id);
     if (link != nullptr && peer->session) {
       act(*peer->session, *link);
-      peer->updateAt = {};
       changed_ = true;
     }
   });
@@ -281,8 +279,7 @@ void Node::run() {
     for (const auto& [id, peer] : peers_) {
       auto* const link = endpoint_.link(id);
       if (link != nullptr && peer->session) {
-        peer->updateAt = peer->session->update(*link, now);
-        until = std::min(until, peer->updateAt);
+        until = std::min(until, peer->session->update(*link, now));
       }
     }
     publish(now);
@@ -318,7 +315,7 @@ void Node::drop(const net::LinkId id) {
 
 void Node::handle(net::EndpointEvent& event, const Time now) {
   if (const auto* const connected = std::get_if<net::Connected>(&event)) {
-    onConnected(*connected, now);
+    onConnected(*connected);
   } else if (const auto* const closed = std::get_if<net::Closed>(&event)) {
     onClosed(closed->id, now);
   } else if (const auto* const found = std::get_if<net::Found>(&event)) {
@@ -332,7 +329,7 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
     if (!peer->second->session) {
       if (const auto* const message = std::get_if<net::MessageReceived>(&received->event)) {
         peer->second->meeting.on(message->message, *link);
-        progress(*peer->second, now);
+        progress(*peer->second);
       }
       return;
     }
@@ -359,7 +356,7 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
   }
 }
 
-void Node::onConnected(const net::Connected& connected, const Time) {
+void Node::onConnected(const net::Connected& connected) {
   if (connected.weCalled) {
     const auto call = std::ranges::find_if(
         calls_, [&](const auto& candidate) { return candidate->links.contains(connected.id); });
@@ -390,21 +387,28 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     call->links.erase(id);
   }
   if (const auto peer = peers_.find(id); peer != peers_.end()) {
-    const auto key = peer->second->key;
-    if (peer->second->session && peer->second->session->theirs() == session::Access::allowed) {
-      allowedUntil_[key] = now + kAllowedFor;
-    }
-    if (uses_.contains(key)) {
-      callAgainAt_[key] = now;
+    remember(*peer->second);
+    if (uses_.contains(peer->second->key)) {
+      callAgainAt_[peer->second->key] = now;
     }
     peers_.erase(peer);
   }
   changed_ = true;
 }
 
+// What goes on when the same computer is back.
+void Node::remember(const Peer& peer) {
+  if (!peer.session) {
+    return;
+  }
+  said_[peer.key] = peer.session->said();
+  if (peer.session->theirs() == session::Access::allowed) {
+    allowedUntil_[peer.key] = Clock::now() + kAllowedFor;
+  }
+}
+
 void Node::onFound(const net::Found& found, const Time now) {
-  seen_[found.key] = now;
-  found_[found.key] = {found.name, found.address};
+  found_[found.key] = {.name = found.name, .address = found.address, .at = now};
   changed_ = true;
 }
 
@@ -438,26 +442,24 @@ void Node::callAddresses(Call& call, const std::vector<net::Address>& addresses)
   changed_ = true;
 }
 
-void Node::progress(Peer& peer, const Time now) {
+void Node::progress(Peer& peer) {
   changed_ = true;
   if (peer.meeting.stage() == session::Meeting::Stage::failed) {
     parts_.onFailed(peer.meeting.name());
     return drop(peer.id);
   }
   if (peer.meeting.stage() == session::Meeting::Stage::done && !peer.session) {
-    startSession(peer, now);
+    startSession(peer);
   }
 }
 
-void Node::startSession(Peer& peer, const Time) {
+void Node::startSession(Peer& peer) {
   // An older connection to the same computer is of no use any more.
   std::vector<net::LinkId> older;
   for (const auto& [id, other] : peers_) {
     if (other.get() != &peer && other->key == peer.key) {
       older.push_back(id);
-      if (other->session && other->session->theirs() == session::Access::allowed) {
-        allowedUntil_[peer.key] = Clock::now() + kAllowedFor;
-      }
+      remember(*other);
     }
   }
   std::ranges::for_each(older, [&](const auto id) { drop(id); });
@@ -481,6 +483,7 @@ void Node::startSession(Peer& peer, const Time) {
   parts_.onSettings(settings_);
 
   auto parts = parts_.session();
+  parts.said = std::exchange(said_[peer.key], {});
   parts.wake = [this] { endpoint_.wake(); };
   parts.onPicture = [this, key = peer.key](video::Picture picture) {
     parts_.onPicture(key, std::move(picture));
@@ -512,8 +515,12 @@ void Node::applyUse(Peer& peer) {
     return std::ranges::find(screens, id, &video::Screen::id) != screens.end();
   };
   const auto screen = wanted.screen && exists(*wanted.screen) ? *wanted.screen : screens.front().id;
-  if (!before || before->screen != screen) {
-    session.viewer().watch(screen, *link);
+  const double most = settings_.mostMbps * 1e6 / 8;
+  const bool changes = !before || before->screen != screen || before->watch != wanted.watch;
+  if (changes && wanted.watch) {
+    session.viewer().watch(screen, most, *link);
+  } else if (changes) {
+    session.viewer().stop(*link);
   }
   if (!before || before->control != wanted.control) {
     wanted.control ? session.controller().take(*link) : session.controller().stop(*link);
@@ -561,9 +568,10 @@ std::vector<Computer> Node::describe() {
     computer.addresses = known.addresses;
     computer.isUsed = uses_.contains(known.key);
   }
-  std::erase_if(seen_, [&](const auto& entry) { return now - entry.second > kNearbyFor; });
-  for (const auto& [key, at] : seen_) {
-    add(key, found_[key].first).nearby = true;
+  for (const auto& [key, found] : found_) {
+    if (now - found.at < kNearbyFor) {
+      add(key, found.name).nearby = true;
+    }
   }
   for (const auto& call : calls_) {
     add(call->key.value_or(net::Key{}), call->name).stage = Stage::calling;

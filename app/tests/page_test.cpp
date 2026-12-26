@@ -14,8 +14,6 @@ using session::FileState;
 
 namespace {
 
-constexpr std::uint16_t kPort = 48663;
-
 net::Key keyOf(const char letter) {
   net::Key key{};
   key.fill(static_cast<std::byte>(letter));
@@ -45,7 +43,7 @@ TEST_CASE("every page can be drawn") {
                     .onCopied = [](const auto&) {},
                     .onSettings = [](const auto&) {},
                     .onFailed = [](const auto&) {},
-                    .port = kPort}};
+                    .port = 0}};
     app::Window window{"kapc", 860, 600, SDL_WINDOW_HIDDEN};
     app::MainPage page{node, window.native()};
     Model model{.computers = {}, .settings = node.settings(), .problem = {}};

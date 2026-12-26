@@ -60,6 +60,7 @@ struct Computer {
 // How we want to use another computer. Goes on after the connection was lost.
 struct Use {
   std::optional<std::uint32_t> screen{}; // The main one if empty.
+  bool watch{true};                      // Not while nobody can see the window.
   bool control{true};
   bool listen{true};
   bool speak{};
@@ -117,18 +118,24 @@ private:
   struct Peer;
   struct Call;
   struct Inbox;
+  struct Nearby {
+    std::string name;
+    net::Address address;
+    net::Time at;
+  };
 
   void run();
   void post(std::function<void()> task);
   void handle(net::EndpointEvent& event, net::Time now);
-  void onConnected(const net::Connected& connected, net::Time now);
+  void onConnected(const net::Connected& connected);
   void onClosed(net::LinkId id, net::Time now);
   void onFound(const net::Found& found, net::Time now);
   void callHosts(const std::string& name, const std::optional<net::Key>& key,
                  const std::vector<std::string>& hosts);
   void callAddresses(Call& call, const std::vector<net::Address>& addresses);
-  void progress(Peer& peer, net::Time now);
-  void startSession(Peer& peer, net::Time now);
+  void progress(Peer& peer);
+  void startSession(Peer& peer);
+  void remember(const Peer& peer);
   void applyUse(Peer& peer);
   void callAgain(net::Time now);
   void drop(net::LinkId id);
@@ -146,8 +153,8 @@ private:
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
-  std::map<net::Key, net::Time> seen_; // Nearby.
-  std::map<net::Key, std::pair<std::string, net::Address>> found_;
+  std::map<net::Key, Nearby> found_;
+  std::map<net::Key, std::vector<session::Said>> said_; // While there is no session.
   std::map<net::Key, net::Time> allowedUntil_;
   std::map<net::Key, net::Time> callAgainAt_;
   bool changed_{true};

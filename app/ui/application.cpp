@@ -26,6 +26,8 @@ constexpr Uint64 kLookAfterDesktop = 1000;
 constexpr int kLookAfterClipboard = 200;
 constexpr int kNothingToDo = 1000;
 constexpr int kRestless = 8;
+// Long enough to read it.
+constexpr Uint64 kProblem = 10'000;
 
 std::string nameOfThisComputer() {
   std::array<char, 256> name{};
@@ -87,16 +89,21 @@ Application::~Application() {
   SDL_DestroyTray(tray_);
 }
 
+void Application::wake() const {
+  SDL_Event event{};
+  event.type = wakeEvent_;
+  SDL_PushEvent(&event);
+}
+
 // All of these only leave something here, because they come from other threads.
 Node::Parts Application::parts(const std::uint16_t port) {
-  const auto wake = [this] {
-    SDL_Event event{};
-    event.type = wakeEvent_;
-    SDL_PushEvent(&event);
-  };
-  return {.onChange = wake,
+  return {.onChange =
+              [this] {
+                changed_ = true;
+                wake();
+              },
           .onPicture =
-              [this, wake](const net::Key& key, video::Picture picture) {
+              [this](const net::Key& key, video::Picture picture) {
                 {
                   const std::lock_guard lock{mutex_};
                   pictures_.insert_or_assign(key, std::move(picture));
@@ -104,7 +111,7 @@ Node::Parts Application::parts(const std::uint16_t port) {
                 wake();
               },
           .onCopied =
-              [this, wake](clipboard::Content content) {
+              [this](clipboard::Content content) {
                 {
                   const std::lock_guard lock{mutex_};
                   copied_ = std::move(content);
@@ -114,10 +121,11 @@ Node::Parts Application::parts(const std::uint16_t port) {
           .onSettings = [file = settingsFile_](
                             const Settings& settings) { static_cast<void>(save(settings, file)); },
           .onFailed =
-              [this, wake](const std::string& name) {
+              [this](const std::string& name) {
                 {
                   const std::lock_guard lock{mutex_};
                   problem_ = "It did not work with " + name + ".";
+                  problemUntil_ = SDL_GetTicks() + kProblem;
                 }
                 wake();
               },
@@ -156,24 +164,23 @@ void Application::run() {
     const bool isConnected = std::ranges::any_of(
         model_.computers, [](const auto& each) { return each.stage == Stage::connected; });
     SDL_Event event;
-    bool drawsMain = false;
     if (SDL_WaitEventTimeout(&event, isRestless    ? kRestless
                                      : isConnected ? kLookAfterClipboard
                                                    : kNothingToDo)) {
       do {
         handle(event);
       } while (SDL_PollEvent(&event));
-      drawsMain = true;
     }
+    const bool changed = changed_.exchange(false);
     refresh();
     isRestless = false;
-    if (main_.isVisible() && (drawsMain || main_.isRestless())) {
+    if (main_.isVisible() && (changed || main_.isRestless())) {
       main_.draw([] {}, [this] { page_.draw(model_); });
       main_.present();
       isRestless = main_.isRestless();
     }
     for (const auto& [key, session] : sessions_) {
-      if (session->window().isVisible()) {
+      if (session->window().isVisible() && (changed || session->needsDrawing())) {
         session->draw();
         session->window().present();
         isRestless |= session->window().isRestless();
@@ -226,7 +233,7 @@ void Application::refresh() {
   std::optional<clipboard::Content> copied;
   {
     const std::lock_guard lock{mutex_};
-    model_.problem = problem_;
+    model_.problem = SDL_GetTicks() < problemUntil_ ? problem_ : std::string{};
     pictures = std::exchange(pictures_, {});
     released = std::exchange(released_, {});
     copied = std::exchange(copied_, std::nullopt);
@@ -267,9 +274,7 @@ void Application::updateSessions() {
                                                     const std::lock_guard lock{mutex_};
                                                     released_[key] = true;
                                                   }
-                                                  SDL_Event event{};
-                                                  event.type = wakeEvent_;
-                                                  SDL_PushEvent(&event);
+                                                  wake();
                                                 });
     }
     session->update(computer);

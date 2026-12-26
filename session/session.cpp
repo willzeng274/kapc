@@ -8,7 +8,7 @@
 namespace session {
 
 Session::Session(const Parts& parts)
-    : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
+    : said_{parts.said}, host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices} {}
 
 void Session::askToUse(net::Link& link) {

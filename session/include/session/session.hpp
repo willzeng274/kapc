@@ -33,6 +33,7 @@ public:
     ControlHost::Make makeInjector = input::Injector::make;
     ControlHost::Look look = desktop::currentPointer;
     SoundShare::Devices devices = SoundShare::realDevices();
+    std::vector<Said> said{}; // In a connection before this one.
   };
   explicit Session(const Parts& parts);
 

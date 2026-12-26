@@ -1,3 +1,5 @@
+#include "solid.hpp"
+
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
@@ -88,12 +90,7 @@ std::optional<Pointer> currentPointer() {
     // Where it is solid both are the same.
     const auto alpha = static_cast<std::uint32_t>(
         std::clamp(255 - (green(onWhite[at]) - green(onBlack[at])), 0, 255));
-    std::uint32_t colours = 0;
-    for (const unsigned shift : {0U, 8U, 16U}) {
-      const auto colour = onBlack[at] >> shift & 0xFF;
-      colours |= (alpha == 0 ? 0 : std::min(colour * 255 / alpha, std::uint32_t{255})) << shift;
-    }
-    pointer.pixels.push_back(alpha << 24 | colours);
+    pointer.pixels.push_back(withColours(onBlack[at], alpha));
   }
   return pointer;
 }

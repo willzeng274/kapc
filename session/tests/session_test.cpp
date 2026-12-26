@@ -74,7 +74,7 @@ TEST_CASE("one computer uses another after it was allowed to") {
   REQUIRE(test.both.runUntil([&] { return !test.b.viewer().screens().empty(); }));
   CHECK(test.b.ours() == Access::allowed);
 
-  test.b.viewer().watch(7, test.both.b.link());
+  test.b.viewer().watch(7, 0, test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.pictures > 0; }));
   CHECK(test.pointer);
   test.b.controller().take(test.both.b.link());
@@ -90,7 +90,7 @@ TEST_CASE("one computer uses another after it was allowed to") {
 TEST_CASE("nothing can be seen or used without being allowed to") {
   Pair test;
   test.b.askToUse(test.both.b.link());
-  test.b.viewer().watch(7, test.both.b.link());
+  test.b.viewer().watch(7, 0, test.both.b.link());
   test.b.controller().take(test.both.b.link());
   test.b.sound().listen(true, test.both.b.link());
   test.b.say("hello", test.both.b.link());

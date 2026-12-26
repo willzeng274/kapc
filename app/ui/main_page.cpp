@@ -18,6 +18,10 @@ using session::FileState;
 constexpr float kListWidth = 240;
 constexpr float kRowHeight = 46;
 constexpr float kDot = 4;
+constexpr float kFieldWidth = 260;
+constexpr float kNumberWidth = 80;
+constexpr float kCodeWidth = 200;
+constexpr float kProgressWidth = 160;
 
 void pushId(const net::Key& key) {
   const auto* const start = reinterpret_cast<const char*>(key.data());
@@ -61,11 +65,11 @@ bool checkbox(const char* const text, bool* const on) {
   return changed;
 }
 
-bool mainButton(const char* const text, const ImVec2 size = {}) {
+bool mainButton(const char* const text) {
   ImGui::PushStyleColor(ImGuiCol_Button, Theme::kAccent);
   ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Theme::kAccent);
   ImGui::PushStyleColor(ImGuiCol_ButtonActive, Theme::kAccent);
-  const bool pressed = ImGui::Button(text, size);
+  const bool pressed = ImGui::Button(text);
   ImGui::PopStyleColor(3);
   return pressed;
 }
@@ -195,7 +199,7 @@ void MainPage::drawAddress() {
   if (ImGui::IsWindowAppearing()) {
     ImGui::SetKeyboardFocusHere();
   }
-  ImGui::SetNextItemWidth(260);
+  ImGui::SetNextItemWidth(kFieldWidth);
   const bool entered =
       field("##address", "desk.local", address_, ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::SameLine();
@@ -219,7 +223,9 @@ void MainPage::drawRequests(const Model& model) {
     ImGui::BeginChild("request", {0, 0},
                       ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::AlignTextToFramePadding();
-    plain(computer.name + (asks ? " wants to use this computer" : " uses this computer"));
+    plain(computer.name + (asks                  ? " wants to use this computer"
+                           : computer.controlsUs ? " uses this computer"
+                                                 : " sees this computer"));
     if (asks) {
       if (mainButton("Allow")) {
         node_.answer(computer.key, true);
@@ -295,7 +301,7 @@ void MainPage::drawPairing(const Computer& computer) {
   } else if (computer.stage == Stage::typeCode) {
     quiet("Type the code that the other computer shows.");
     ImGui::PushFont(nullptr, Theme::kCode);
-    ImGui::SetNextItemWidth(200);
+    ImGui::SetNextItemWidth(kCodeWidth);
     if (ImGui::IsWindowAppearing() || code_.empty()) {
       ImGui::SetKeyboardFocusHere();
     }
@@ -360,7 +366,7 @@ void MainPage::drawFiles(const Computer& computer) {
       const auto part = file.size == 0 ? 1.0F
                                        : static_cast<float>(static_cast<double>(file.moved) /
                                                             static_cast<double>(file.size));
-      ImGui::ProgressBar(part, {160, 0}, amount(file.moved).c_str());
+      ImGui::ProgressBar(part, {kProgressWidth, 0}, amount(file.moved).c_str());
     } else {
       ImGui::TextDisabled("%s, %s", amount(file.size).c_str(),
                           file.state == FileState::done      ? (file.sending ? "sent" : "received")
@@ -437,7 +443,7 @@ void MainPage::drawMessages(const Computer& computer) {
 void MainPage::drawSettings(const Model& model) {
   title("Settings");
   quiet("Name of this computer");
-  ImGui::SetNextItemWidth(260);
+  ImGui::SetNextItemWidth(kFieldWidth);
   if (field("##name", "Name", name_)) {
     node_.changeSettings([name = name_](Settings& settings) { settings.name = name; });
   }
@@ -452,6 +458,11 @@ void MainPage::drawSettings(const Model& model) {
 #ifdef __APPLE__
   toggle("Make a virtual screen when there is no monitor", &Settings::virtualScreen);
 #endif
+  int most = model.settings.mostMbps;
+  ImGui::SetNextItemWidth(kNumberWidth);
+  if (ImGui::InputInt("Mbps at most for a picture, 0 for no limit", &most, 0)) {
+    node_.changeSettings([most](Settings& settings) { settings.mostMbps = std::max(most, 0); });
+  }
   bool startsAtLogin = desktop::startsAtLogin();
   if (checkbox("Start at login", &startsAtLogin)) {
     desktop::setStartsAtLogin(startsAtLogin);

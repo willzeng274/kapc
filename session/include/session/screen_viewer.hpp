@@ -24,7 +24,8 @@ public:
   // How long a recent picture took from the other screen to here.
   [[nodiscard]] std::chrono::microseconds delay() const { return delay_; }
 
-  void watch(std::uint32_t screen, net::Link& link);
+  // No faster than this many bytes in a second. 0 is as fast as the network allows.
+  void watch(std::uint32_t screen, double most, net::Link& link);
   void stop(net::Link& link);
   // False if the message is about something else.
   bool on(net::Stream stream, net::ByteView message);
