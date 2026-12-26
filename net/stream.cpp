@@ -9,7 +9,7 @@ namespace {
 
 using Length = std::uint32_t;
 
-// What may wait for a missing piece: a second at 250 Mbps, the most we send.
+// What may wait for a missing piece: half a second at 500 Mbps, the most we send.
 constexpr std::size_t kMostEarly = 32U << 20;
 
 } // namespace

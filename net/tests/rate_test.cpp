@@ -17,27 +17,28 @@ constexpr double perSecond(const double megabits) {
 }
 
 // Sends video at the rate the link asks for: 60 frames a second, with a much
-// larger one now and then.
+// larger one now and then. Leaves frames out while the last one is not gone.
 class Video {
 public:
   explicit Video(Network& network) : network_{network}, next_{network.now()} {
     network.onStep = [this] {
-      while (network_.now() >= next_) {
-        next_ += 16'667us;
-        ++frame_;
-        const double size = network_.a().link.statistics().bytesPerSecond / 60 *
-                            (frame_ % 60 == 0 ? 4 : 0.9) * busy;
-        for (double left = size; left > 0; left -= 1100) {
-          network_.a().link.sendDatagram(
-              0, net::Bytes(static_cast<std::size_t>(std::clamp(left, 1.0, 1100.0))));
-        }
+      auto& link = network_.a().link;
+      if (network_.now() < next_ || link.unsent(net::Stream::video) > 0) {
+        return;
       }
+      next_ = std::max(next_ + kFrameTime, network_.now());
+      const double size = link.statistics().bytesPerSecond *
+                          std::chrono::duration<double>{kFrameTime}.count() *
+                          (++frame_ % 60 == 0 ? 4 : 0.9) * busy;
+      link.send(net::Stream::video, net::Bytes(static_cast<std::size_t>(size)));
     };
   }
 
   double busy{1}; // 0 is a still picture.
 
 private:
+  static constexpr auto kFrameTime = 16'667us;
+
   Network& network_;
   net::Time next_;
   int frame_{};
@@ -56,8 +57,8 @@ Result measure(Network& network, const std::chrono::milliseconds time) {
   network.run(time);
   std::size_t bytes = 0;
   for (const auto& event : network.b().events) {
-    if (const auto* datagram = std::get_if<net::DatagramReceived>(&event)) {
-      bytes += datagram->data.size();
+    if (const auto* message = std::get_if<net::MessageReceived>(&event)) {
+      bytes += message->message.size();
     }
   }
   std::ranges::sort(side.waits);

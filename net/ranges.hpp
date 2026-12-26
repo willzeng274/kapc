@@ -18,6 +18,8 @@ public:
   void remove(Range range);
 
   [[nodiscard]] bool empty() const { return ranges_.empty(); }
+  // How many offsets are in it.
+  [[nodiscard]] std::uint64_t total() const;
   [[nodiscard]] Range first() const { return {ranges_.begin()->first, ranges_.begin()->second}; }
 
 private:

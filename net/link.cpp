@@ -72,7 +72,6 @@ struct SentPacket {
   std::size_t size{};
   bool needsReport{};
   std::vector<SentPiece> pieces;
-  std::optional<std::uint64_t> datagram;
   std::optional<std::uint64_t> reportEnd;
 };
 
@@ -152,12 +151,7 @@ struct Link::State {
 
     Bytes text;
     text.reserve(kLargestPacket);
-    SentPacket packet{.sent = now,
-                      .size = 0,
-                      .needsReport = false,
-                      .pieces = {},
-                      .datagram = {},
-                      .reportEnd = {}};
+    SentPacket packet{.sent = now, .size = 0, .needsReport = false, .pieces = {}, .reportEnd = {}};
     if (closing) {
       add(text, wire::Goodbye{});
       closed = true;
@@ -166,14 +160,16 @@ struct Link::State {
     if (dataDue) {
       addPieces(text, packet, Stream::input);
       addPieces(text, packet, Stream::control);
-      if (!datagrams.empty() && add(text, wire::Datagram{.data = datagrams.front().data})) {
-        packet.datagram = datagrams.front().id;
+      while (!datagrams.empty() && add(text, wire::Datagram{.data = datagrams.front()})) {
         datagrams.pop_front();
       }
       if (datagrams.empty()) {
+        addPieces(text, packet, Stream::video);
         addPieces(text, packet, Stream::bulk);
       }
     }
+    const bool hasVideo = std::ranges::any_of(
+        packet.pieces, [](const auto& piece) { return piece.stream == Stream::video; });
     packet.needsReport = !text.empty();
     if (reportAt && text.size() + kOverhead<wire::Report> + wire::Arrival::kSize <= kRoom) {
       addReport(text, packet, now);
@@ -195,7 +191,7 @@ struct Link::State {
       maySend = std::max(maySend, now - kBurst) +
                 std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{
                     static_cast<double>(sealed.size()) /
-                    (rate.bytesPerSecond() * (packet.datagram ? kVideoFaster : 1))});
+                    (rate.bytesPerSecond() * (hasVideo ? kVideoFaster : 1))});
       onTheWay += sealed.size();
       rate.sent(sealed.size(), now);
       lastAsked = now;
@@ -257,10 +253,6 @@ struct Link::State {
     for (const auto& piece : packet.pieces) {
       arrived ? stream(piece.stream).arrived(piece.offset, piece.size)
               : stream(piece.stream).lost(piece.offset, piece.size);
-    }
-    if (packet.datagram) {
-      arrived ? events.emplace_back(DatagramArrived{*packet.datagram})
-              : events.emplace_back(DatagramLost{*packet.datagram});
     }
     if (arrived && packet.reportEnd) {
       arrivals.confirmed(*packet.reportEnd);
@@ -412,15 +404,10 @@ struct Link::State {
     return ping || closing ? Time::min() : at;
   }
 
-  struct QueuedDatagram {
-    std::uint64_t id{};
-    Bytes data;
-  };
-
   Handshake::Ciphers ciphers;
   std::array<SendStream, kStreams> streamsOut;
   std::array<ReceiveStream, kStreams> streamsIn;
-  std::deque<QueuedDatagram> datagrams;
+  std::deque<Bytes> datagrams;
   std::deque<Event> events;
 
   Number nextNumber{};
@@ -457,8 +444,11 @@ Link& Link::operator=(Link&&) noexcept = default;
 void Link::send(const Stream stream, const ByteView message) {
   state_->stream(stream).send(message);
 }
-void Link::sendDatagram(const std::uint64_t id, Bytes data) {
-  state_->datagrams.push_back({id, std::move(data)});
+std::size_t Link::unsent(const Stream stream) const {
+  return state_->stream(stream).unsent();
+}
+void Link::sendDatagram(Bytes data) {
+  state_->datagrams.push_back(std::move(data));
 }
 std::size_t Link::largestDatagram() {
   return kRoom - kOverhead<wire::Datagram>;
@@ -491,9 +481,6 @@ Link::Statistics Link::statistics() const {
   result.roundTrip = state_->roundTrip.value_or(0us);
   result.bytesPerSecond = state_->rate.bytesPerSecond();
   result.waiting = state_->rate.waiting();
-  for (const auto& stream : state_->streamsOut) {
-    result.bytesWaiting += stream.waiting();
-  }
   return result;
 }
 
