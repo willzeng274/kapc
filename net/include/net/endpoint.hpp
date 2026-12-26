@@ -60,7 +60,8 @@ public:
   // False if no network can do this.
   bool look(std::uint16_t port);
 
-  // Sends and receives until something happens, but no longer than this.
+  // Sends and receives until something happens, but no longer than this, and only
+  // until another thread calls wake.
   [[nodiscard]] std::optional<EndpointEvent> run(Time until);
   void wake() { socket_.wake(); }
   [[nodiscard]] std::uint16_t port() const { return socket_.port(); }

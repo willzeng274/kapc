@@ -13,8 +13,9 @@ namespace net {
 // Messages that arrive complete and in order, as one long run of bytes. Each
 // message has its length in front.
 
-// Enough for a large clipboard text. Files are sent in parts.
-inline constexpr std::size_t kLargestMessage = std::size_t{1} << 20;
+// Enough for a whole 8K picture at the best quality, and for a large clipboard
+// text. Files are sent in parts.
+inline constexpr std::size_t kLargestMessage = std::size_t{8} << 20;
 
 class SendStream {
 public:
@@ -33,8 +34,10 @@ public:
   void arrived(std::uint64_t offset, std::size_t size);
   void lost(std::uint64_t offset, std::size_t size);
 
-  // Not known to have arrived yet.
-  [[nodiscard]] std::size_t waiting() const { return bytes_.size() - done_; }
+  // What takePiece still has to give.
+  [[nodiscard]] std::size_t unsent() const {
+    return static_cast<std::size_t>(end() - next_ + lost_.total());
+  }
 
 private:
   [[nodiscard]] std::uint64_t end() const { return start_ + bytes_.size(); }

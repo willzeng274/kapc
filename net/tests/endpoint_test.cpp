@@ -163,14 +163,13 @@ TEST_CASE("strangers' packets do nothing") {
 }
 
 TEST_CASE("another thread can end the wait") {
-  auto socket = net::Socket::open(0);
-  REQUIRE(socket);
+  auto endpoint = makeEndpoint();
   const auto start = Clock::now();
   std::thread waker{[&] {
     std::this_thread::sleep_for(20ms);
-    socket->wake();
+    endpoint.wake();
   }};
-  socket->wait(start + 10s);
+  CHECK(!endpoint.run(start + 10s));
   CHECK(Clock::now() - start < 5s);
   waker.join();
 }

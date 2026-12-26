@@ -1,0 +1,152 @@
+#include <session/screen_host.hpp>
+
+#include <session.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <string>
+
+namespace session {
+namespace {
+
+using namespace std::chrono_literals;
+
+// The rest is for sound, the clipboard and repeating what gets lost.
+constexpr double kVideoShare = 0.9;
+constexpr int kMostPerSecond = 60;
+
+// Capture ends when the screen sleeps or changes, and often works again soon.
+constexpr auto kTryAgainAfter = 1s;
+// How often to look whether the network has room again while it is busy.
+constexpr auto kLookAgainAfter = 1ms;
+
+// Frames that may be waiting to be shown, on top of those on their way. One is
+// being decoded, and the next is ready.
+constexpr std::size_t kMostWaiting = 2;
+
+void send(const video::Frame& frame, const std::uint32_t watch,
+          const std::chrono::microseconds delay, net::Link& link) {
+  static thread_local net::Bytes message;
+  const Video video{.watch = watch,
+                    .codec = frame.codec == video::Codec::h264 ? Codec::h264 : Codec::hevc,
+                    .whole = frame.whole,
+                    .delay = static_cast<std::uint32_t>(delay.count()),
+                    .data = frame.bytes};
+  if (kapb::encode(video, message)) {
+    link.send(net::Stream::video, message);
+  }
+}
+
+} // namespace
+
+struct ScreenHost::Watched {
+  Watched(const Watch& watch, const std::function<void()>& wake)
+      : number{watch.number}, screen{watch.screen}, sender{kMostPerSecond, wake} {}
+
+  const std::uint32_t number;
+  const std::uint32_t screen;
+  video::Sender sender;
+  std::atomic<bool> ended{};
+  net::Time startAt{};
+  // When the pictures of the frames that are not done yet were taken.
+  std::deque<std::optional<net::Time>> notDone;
+  std::chrono::microseconds delay{};
+  std::shared_ptr<void> pictures; // Last, because it uses the others.
+};
+
+ScreenHost::ScreenHost(std::function<void()> wake, Take take)
+    : wake_{std::move(wake)}, take_{std::move(take)} {}
+ScreenHost::~ScreenHost() = default;
+
+std::shared_ptr<void> ScreenHost::takeFromScreen(const std::uint32_t screen,
+                                                 video::Capture::OnPicture onPicture) {
+  return std::make_shared<video::Capture>(screen, kMostPerSecond, std::move(onPicture));
+}
+
+void ScreenHost::tellScreens(const std::vector<video::Screen>& screens, net::Link& link) {
+  std::vector<Place> places;
+  std::string names;
+  for (const auto& screen : screens) {
+    places.push_back({.id = screen.id,
+                      .left = screen.left,
+                      .top = screen.top,
+                      .width = static_cast<std::uint32_t>(screen.place.width),
+                      .height = static_cast<std::uint32_t>(screen.place.height),
+                      .pixels_wide = static_cast<std::uint32_t>(screen.pixels.width),
+                      .pixels_high = static_cast<std::uint32_t>(screen.pixels.height)});
+    names += screen.name + "\n";
+  }
+  net::Bytes message;
+  if (kapb::encode(Screens{.places = places, .names = names}, message)) {
+    link.send(net::Stream::control, message);
+  }
+  // It may have another size now.
+  if (watched_) {
+    watched_->ended = true;
+  }
+}
+
+bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Time now) {
+  if (const auto watch = kapb::decode<Watch>(message)) {
+    watched_.reset();
+    watched_ = std::make_unique<Watched>(*watch, wake_);
+    watched_->ended = true; // It did not start yet.
+    watched_->startAt = now;
+    return true;
+  }
+  if (kapb::decode<StopWatching>(message)) {
+    watched_.reset();
+    return true;
+  }
+  if (kapb::decode<WantWhole>(message)) {
+    if (watched_) {
+      watched_->sender.sendWhole();
+    }
+    return true;
+  }
+  if (kapb::decode<Done>(message)) {
+    if (watched_ && !watched_->notDone.empty()) {
+      if (const auto taken = watched_->notDone.front()) {
+        watched_->delay = std::chrono::duration_cast<std::chrono::microseconds>(
+            now - *taken - link.statistics().roundTrip / 2);
+      }
+      watched_->notDone.pop_front();
+    }
+    return true;
+  }
+  return false;
+}
+
+net::Time ScreenHost::update(net::Link& link, const net::Time now) {
+  if (!watched_) {
+    return net::Time::max();
+  }
+  auto& watched = *watched_;
+  if (watched.ended && now >= watched.startAt) {
+    watched.pictures.reset();
+    watched.ended = false;
+    watched.startAt = now + kTryAgainAfter;
+    watched.pictures = take_(watched.screen, [&watched, wake = wake_](auto picture) {
+      if (picture) {
+        watched.sender.show(std::move(*picture));
+      } else {
+        watched.ended = true;
+        wake();
+      }
+    });
+  }
+  while (const auto made = watched.sender.take()) {
+    send(made->frame, watched.number, watched.delay, link);
+    watched.notDone.push_back(made->shown);
+  }
+  const auto unsent = link.unsent(net::Stream::video);
+  const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
+  const auto onTheWay = static_cast<std::size_t>((roundTrip + waiting) * kMostPerSecond / 1s) + 1;
+  const bool keepsUp = watched.notDone.size() < onTheWay + kMostWaiting;
+  watched.sender.setRoom(keepsUp ? bytesPerSecond * kVideoShare : 0, unsent);
+  auto again = unsent > 0 ? now + kLookAgainAfter : net::Time::max();
+  return watched.ended ? std::min(again, watched.startAt) : again;
+}
+
+} // namespace session

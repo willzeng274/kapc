@@ -168,7 +168,7 @@ std::optional<Socket::Received> Socket::receive() {
   }
 }
 
-void Socket::wait(const Time until) {
+bool Socket::wait(const Time until) {
   using namespace std::chrono_literals;
   // Never early, or the caller would spin until the time has come.
   const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
@@ -177,11 +177,13 @@ void Socket::wait(const Time until) {
   std::array<pollfd, 2> descriptors{pollfd{state_->network, POLLIN, 0},
                                     pollfd{state_->waker, POLLIN, 0}};
   waitFor(descriptors.data(), static_cast<unsigned>(descriptors.size()), milliseconds);
-  if (descriptors[1].revents != 0) {
-    std::array<char, 16> ignored;
-    while (::recv(state_->waker, ignored.data(), static_cast<BufferSize>(ignored.size()), 0) > 0) {
-    }
+  if (descriptors[1].revents == 0) {
+    return false;
   }
+  std::array<char, 16> ignored;
+  while (::recv(state_->waker, ignored.data(), static_cast<BufferSize>(ignored.size()), 0) > 0) {
+  }
+  return true;
 }
 
 void Socket::wake() {

@@ -42,6 +42,7 @@ TEST_CASE("ranges behave like a set of numbers") {
       }
     }
     REQUIRE(actual == expected);
+    REQUIRE(ranges.total() == expected.size());
   }
 }
 
@@ -91,17 +92,20 @@ TEST_CASE("messages arrive once and in order, whatever happens to the pieces") {
   CHECK(received == sent);
 }
 
-TEST_CASE("nothing is waiting once everything arrived") {
+TEST_CASE("what is left to send counts what was lost") {
   net::SendStream sending;
   sending.send(message(100, 1));
-  const auto piece = sending.takePiece(1000);
-  const auto size = piece.bytes.size();
-  CHECK(!sending.hasPiece());
-  CHECK(sending.waiting() == size);
-  sending.arrived(0, size);
-  CHECK(sending.waiting() == 0);
-  // The packet was declared lost too early. There is nothing left to repeat.
-  sending.lost(0, size);
+  const auto all = sending.unsent();
+  static_cast<void>(sending.takePiece(30));
+  CHECK(sending.unsent() == all - 30);
+  static_cast<void>(sending.takePiece(1000));
+  CHECK(sending.unsent() == 0);
+  sending.lost(0, 30);
+  CHECK(sending.unsent() == 30);
+  // It did arrive after all, so there is nothing to repeat.
+  sending.arrived(0, all);
+  CHECK(sending.unsent() == 0);
+  sending.lost(0, 30);
   CHECK(!sending.hasPiece());
 }
 

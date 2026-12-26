@@ -5,9 +5,17 @@ find_program(CCACHE ccache)
 if(CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
   set(CMAKE_C_COMPILER_LAUNCHER "${CCACHE}")
   set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE}")
+  set(CMAKE_OBJCXX_COMPILER_LAUNCHER "${CCACHE}")
+endif()
+
+if(CMAKE_HOST_APPLE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "The oldest macOS this runs on")
 endif()
 
 project(kapc LANGUAGES C CXX)
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,8 +24,13 @@ if(NOT MSVC)
   # Some optimisation, because the tests simulate minutes of network traffic.
   set(CMAKE_C_FLAGS_DEBUG "-g -O1")
   set(CMAKE_CXX_FLAGS_DEBUG "-g -O1")
+  set(CMAKE_OBJCXX_FLAGS_DEBUG "-g -O1")
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(WIN32)
+  # Next to the DLLs they need.
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CTest)
@@ -31,5 +44,7 @@ option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare w
 
 add_subdirectory(kapb)
 add_subdirectory(net)
+add_subdirectory(video)
+add_subdirectory(session)
 
 include(Format)

@@ -46,4 +46,12 @@ void Ranges::remove(const Range range) {
   }
 }
 
+std::uint64_t Ranges::total() const {
+  std::uint64_t total = 0;
+  for (const auto& [start, end] : ranges_) {
+    total += end - start;
+  }
+  return total;
+}
+
 } // namespace net

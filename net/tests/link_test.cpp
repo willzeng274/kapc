@@ -76,26 +76,22 @@ TEST_CASE("input does not wait for a large transfer") {
     network.a().link.send(Stream::bulk, message(500'000, 1));
   }
   network.run(3s);
-  REQUIRE(network.a().link.statistics().bytesWaiting > 1'000'000);
+  REQUIRE(network.a().link.unsent(Stream::bulk) > 1'000'000);
   network.a().link.send(Stream::input, message(20, 2));
   CHECK(network.runUntil([&] { return !messages(network.b(), Stream::input).empty(); }, 25ms));
 }
 
-TEST_CASE("the sender learns what happened to every datagram") {
-  Network network{{.jitter = 5ms, .loss = 0.1}};
+TEST_CASE("datagrams arrive once or not at all, and before video") {
+  Network network{{.delay = 5ms, .jitter = 5ms, .loss = 0.1, .copies = 0.1, .bytesPerSecond = 5e6}};
+  network.a().link.send(Stream::video, message(1'000'000, 1));
   constexpr std::size_t kDatagrams = 1000;
-  for (std::size_t id = 0; id < kDatagrams; ++id) {
-    network.a().link.sendDatagram(id, message(net::Link::largestDatagram(), id));
+  for (std::size_t at = 0; at < kDatagrams; ++at) {
+    network.a().link.sendDatagram(message(200, at));
   }
-  network.run(5s);
-  const auto arrived = count<net::DatagramArrived>(network.a());
-  const auto lost = count<net::DatagramLost>(network.a());
+  REQUIRE(network.runUntil([&] { return !messages(network.b(), Stream::video).empty(); }, 10s));
   const auto received = count<net::DatagramReceived>(network.b());
-  CHECK(arrived + lost == kDatagrams);
   CHECK(received < kDatagrams);
-  // One that is called lost may still arrive late, but never the other way around.
-  CHECK(arrived <= received);
-  CHECK(received - arrived < kDatagrams / 20);
+  CHECK(received > kDatagrams * 8 / 10);
 }
 
 TEST_CASE("a single lost message is repeated soon") {
@@ -155,7 +151,7 @@ TEST_CASE("packets from someone else and old copies are ignored") {
 TEST_CASE("packets never go over the size every network carries") {
   Network network{{.loss = 0.05}};
   for (std::size_t id = 0; id < 200; ++id) {
-    network.a().link.sendDatagram(id, message(net::Link::largestDatagram(), id));
+    network.a().link.sendDatagram(message(net::Link::largestDatagram(), id));
     network.a().link.send(Stream::input, message(id, id));
     network.b().link.send(Stream::bulk, message(3000, id));
   }

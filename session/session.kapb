@@ -1,0 +1,53 @@
+# What two connected computers say to each other.
+schema session = 3
+
+# ---- screens ----
+#
+# The one that has the screens tells which there are, as soon as it is connected
+# and whenever they change. The other one asks to watch one.
+
+struct Place {
+  id: u32
+  left: i32                # On the desktop, in the units that the mouse uses.
+  top: i32
+  width: u32
+  height: u32
+  pixels_wide: u32
+  pixels_high: u32
+}
+
+message Screens = 1 {
+  places: list<Place, 16>  # The main one is first.
+  names: string<2048>      # In the same order, one on each line.
+}
+
+message Watch = 2 {
+  number: u32              # One more each time. Video that was asked for says it back.
+  screen: u32
+}
+
+message StopWatching = 3 {
+}
+
+# A frame could not be decoded. The next one must not need it.
+message WantWhole = 4 {
+}
+
+# For every frame, once it is shown or given up. Not many more are sent than are
+# done, so a slow computer does not fall behind.
+message Done = 6 {
+}
+
+enum Codec : u8 {
+  h264 = 1
+  hevc = 2
+}
+
+# In its own stream, so that nothing else waits for it.
+message Video = 5 {
+  watch: u32
+  codec: Codec
+  whole: bool
+  delay: u32               # Microseconds that a recent picture took to be shown.
+  data: bytes<8000000>
+}

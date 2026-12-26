@@ -40,7 +40,7 @@ public:
   Side& b() { return *b_; }
   [[nodiscard]] net::Time now() const { return now_; }
   NetworkOptions& options() { return options_; }
-  // Runs before every step, to send things as time passes.
+  // Runs at least every millisecond, to send things as time passes.
   std::function<void()> onStep;
 
   void run(std::chrono::microseconds time);

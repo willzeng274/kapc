@@ -1,0 +1,45 @@
+#pragma once
+
+#include <video/picture.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace video {
+
+struct Screen {
+  std::uint32_t id{};
+  std::string name;
+  Size pixels;
+  // Where it is on the desktop, in the units that the mouse uses.
+  int left{};
+  int top{};
+  Size place;
+};
+
+// The main one is first.
+[[nodiscard]] std::vector<Screen> screens();
+
+// Takes a picture of a screen whenever something on it changes.
+class Capture {
+public:
+  // Gets every new picture, on another thread. Nothing means that it ended, for
+  // example because the screen is gone or this program may not look at it.
+  using OnPicture = std::function<void(std::optional<Picture>)>;
+
+  Capture(std::uint32_t screen, int mostPerSecond, OnPicture onPicture);
+  // Waits for onPicture, which is not called afterwards.
+  ~Capture();
+  Capture(Capture&&) noexcept;
+  Capture& operator=(Capture&&) noexcept;
+
+private:
+  struct State;
+  std::shared_ptr<State> state_;
+};
+
+} // namespace video

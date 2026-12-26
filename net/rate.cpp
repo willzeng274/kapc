@@ -29,6 +29,9 @@ constexpr auto kStandingFor = 120ms;
 constexpr auto kStanding = 10ms;
 constexpr auto kSuddenFor = 30ms;
 constexpr auto kSudden = 40ms;
+// When nothing arrived for this long the network paused, as Wi-Fi does. What was
+// held back then says nothing about how fast it is.
+constexpr auto kPause = 40ms;
 
 // Google Congestion Control uses the same 0.85, and ignores losses up to 2% to
 // 10%, because Wi-Fi loses packets without being full.
@@ -64,6 +67,10 @@ void Rate::sent(const std::size_t size, const Time now) {
 
 void Rate::arrived(const std::size_t size, const Time sent, const TheirTime arrived,
                    const Time now) {
+  if (now - lastArrivalAt_ > kPause) {
+    resumedAt_ = now;
+  }
+  lastArrivalAt_ = now;
   arrivals_.push_back({now, sent, arrived, size});
   ++arrivedCount_;
   const auto trip = std::chrono::duration_cast<microseconds>(arrived - sent.time_since_epoch());
@@ -141,8 +148,9 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   const auto sudden = shortestTrip(now - kSuddenFor);
   waiting_ = sudden == microseconds::max() ? standing : sudden - base;
 
-  const bool measured = now - changedAt_ >= std::max<microseconds>(roundTrip, kStandingFor);
-  const bool isSudden = waiting_ >= kSudden && now - changedAt_ >= roundTrip + kSuddenFor;
+  const auto since = now - std::max(changedAt_, resumedAt_);
+  const bool measured = since >= std::max<microseconds>(roundTrip, kStandingFor);
+  const bool isSudden = waiting_ >= kSudden && since >= roundTrip + kSuddenFor;
   // When little is sent, the queue is someone else's, or the network froze.
   if (isUsed(now) && ((measured && standing >= kStanding) || isSudden)) {
     limit_ = arrivingPerSecond();

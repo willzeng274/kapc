@@ -70,15 +70,17 @@ void answer() {
     if (link == nullptr) {
       continue;
     }
-    if (const auto* datagram = std::get_if<net::DatagramReceived>(&inside->event)) {
-      received += datagram->data.size();
-    } else if (const auto* message = std::get_if<net::MessageReceived>(&inside->event)) {
-      if (message->stream == Stream::input) {
-        link->send(Stream::input, message->message);
-      } else {
-        link->send(Stream::control, std::as_bytes(std::span{&received, 1}));
-        received = 0;
-      }
+    const auto* message = std::get_if<net::MessageReceived>(&inside->event);
+    if (message == nullptr) {
+      continue;
+    }
+    if (message->stream == Stream::video) {
+      received += message->message.size();
+    } else if (message->stream == Stream::input) {
+      link->send(Stream::input, message->message);
+    } else {
+      link->send(Stream::control, std::as_bytes(std::span{&received, 1}));
+      received = 0;
     }
   }
 }
@@ -91,7 +93,6 @@ struct Result {
 
 // Video at the rate the link asks for, or none, with a mouse movement every kMoveTime.
 Result measure(net::Endpoint& endpoint, const net::LinkId id, const bool withVideo) {
-  const net::Bytes full(net::Link::largestDatagram());
   Result result;
   const auto start = Clock::now();
   const auto processor = processorSeconds();
@@ -106,14 +107,13 @@ Result measure(net::Endpoint& endpoint, const net::LinkId id, const bool withVid
       break;
     }
     if (now < start + kTestTime) {
-      while (now >= nextFrame) {
-        nextFrame += kFrameTime;
-        if (withVideo) {
+      if (now >= nextFrame) {
+        nextFrame = std::max(nextFrame + kFrameTime, now);
+        // Frames are left out while the last one is not gone.
+        if (withVideo && link->unsent(Stream::video) == 0) {
           const auto size = link->statistics().bytesPerSecond *
                             std::chrono::duration<double>{kFrameTime}.count() * kVideoShare;
-          for (double left = size; left > 0; left -= static_cast<double>(full.size())) {
-            link->sendDatagram(0, full);
-          }
+          link->send(Stream::video, net::Bytes(static_cast<std::size_t>(size)));
         }
       }
       while (now >= nextMove) {
@@ -123,7 +123,7 @@ Result measure(net::Endpoint& endpoint, const net::LinkId id, const bool withVid
       }
     } else if (!asked) {
       asked = true;
-      link->send(Stream::control, full);
+      link->send(Stream::control, {});
     }
     const auto event = endpoint.run(std::min(nextFrame, nextMove));
     const auto* inside = event ? std::get_if<net::Received>(&*event) : nullptr;

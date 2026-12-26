@@ -23,8 +23,8 @@ inline constexpr std::size_t kAddressing = 1 + sizeof(std::uint32_t);
 
 // Messages in one stream arrive in order. Streams do not wait for each other,
 // and the first ones are sent first.
-enum class Stream : std::uint8_t { input, control, bulk };
-inline constexpr std::size_t kStreams = 3;
+enum class Stream : std::uint8_t { input, control, video, bulk };
+inline constexpr std::size_t kStreams = 4;
 
 struct MessageReceived {
   Stream stream{};
@@ -33,14 +33,7 @@ struct MessageReceived {
 struct DatagramReceived {
   Bytes data;
 };
-// What happened to a datagram that was sent.
-struct DatagramArrived {
-  std::uint64_t id{};
-};
-struct DatagramLost {
-  std::uint64_t id{};
-};
-using Event = std::variant<MessageReceived, DatagramReceived, DatagramArrived, DatagramLost>;
+using Event = std::variant<MessageReceived, DatagramReceived>;
 
 // An encrypted connection between two computers, once they have agreed on keys.
 // It does not touch the network or the clock, so tests decide what happens.
@@ -52,9 +45,12 @@ public:
   Link& operator=(Link&&) noexcept;
 
   void send(Stream stream, ByteView message);
-  // Datagrams go after input and control, and before bulk. An event says what
-  // became of it, using the id.
-  void sendDatagram(std::uint64_t id, Bytes data);
+  // What still has to leave this computer. Something that can wait, or be left
+  // out, should do so while this is large.
+  [[nodiscard]] std::size_t unsent(Stream stream) const;
+  // Sent once, and gone if it is lost. For sound, which is useless when it is
+  // late. Goes before video.
+  void sendDatagram(Bytes data);
   [[nodiscard]] static std::size_t largestDatagram();
   void close();
 
@@ -78,8 +74,6 @@ public:
     std::chrono::microseconds waiting{};
     std::uint64_t packetsSent{};
     std::uint64_t packetsLost{};
-    // Waiting to be sent or to arrive, in streams.
-    std::size_t bytesWaiting{};
   };
   [[nodiscard]] Statistics statistics() const;
 

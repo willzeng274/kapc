@@ -128,7 +128,9 @@ std::optional<EndpointEvent> Endpoint::run(const Time until) {
     if (now >= until) {
       return std::nullopt;
     }
-    socket_.wait(std::min(next, until));
+    if (socket_.wait(std::min(next, until))) {
+      return std::nullopt;
+    }
   }
 }
 
