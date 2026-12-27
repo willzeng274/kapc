@@ -732,3 +732,92 @@ TEST_CASE("two computers behind routers leave the relay as soon as they can") {
     CHECK(pathIs(Path::relay));
   }
 }
+
+TEST_CASE("another computer runs commands here, once and only if it may") {
+  using session::Order;
+  using shell::Ended;
+  Two two; // The laptop runs them on the desk.
+  two.pair();
+  const session::CommandId id{1, 2, 3};
+  const auto run = [&] { two.laptop.node().run(two.desk.key(), id, {.command = "make test"}); };
+  const auto allow = [&](const bool on) {
+    two.desk.node().changeSettings(
+        [&](Settings& settings) { settings.find(two.laptop.key())->may.shell = on; });
+  };
+  const auto order = [&] { return two.laptop.orders[id]; };
+  const auto write = [&](const std::string& text) {
+    two.desk.commands.front()->output += text;
+    two.desk.node();
+  };
+
+  SUBCASE("someone is asked first, and reads what it is") {
+    run();
+    REQUIRE(two.eventually([&] { return !two.desk.sees(two.laptop).wantsShell.empty(); }));
+    CHECK(two.desk.sees(two.laptop).wantsShell == "make test");
+    CHECK(two.eventually([&] { return order().waits; }));
+    CHECK(two.desk.commands.empty());
+    SUBCASE("a no") {
+      two.desk.node().refuseShell(two.laptop.key());
+      CHECK(two.eventually([&] { return order().state == Order::State::notStarted; }));
+      allow(true);
+      two.world.run(5s);
+      CHECK(two.desk.commands.empty());
+    }
+    SUBCASE("a yes") {
+      allow(true);
+      REQUIRE(two.eventually([&] { return two.desk.commands.size() == 1; }));
+      CHECK(two.eventually([&] { return two.desk.wasTold(Notice::What::runs); }));
+      write("fine\n");
+      two.desk.commands.front()->ended = {.how = Ended::How::exited, .code = 2};
+      CHECK(two.eventually([&] { return order().state == Order::State::exited; }));
+      CHECK(order().output == "fine\n");
+      CHECK(order().code == 2);
+    }
+    return;
+  }
+
+  allow(true);
+  run();
+  REQUIRE(two.eventually([&] { return two.desk.commands.size() == 1; }));
+  SUBCASE("it goes on without a connection, and nothing is missing or there twice") {
+    std::string all;
+    for (int line = 0; line < 200; ++line) {
+      const auto text = "line " + std::to_string(line) + "\n";
+      all += text;
+      write(text);
+      two.world.cut(two.laptop.host(), line % 40 > 20);
+      two.world.run(500ms);
+    }
+    two.world.cut(two.laptop.host(), false);
+    two.desk.commands.front()->ended = {.how = Ended::How::exited};
+    CHECK(two.eventually([&] { return order().state == Order::State::exited; }));
+    CHECK(order().output == all);
+    CHECK(two.desk.commands.size() == 1);
+  }
+  SUBCASE("it does not start again after a crash") {
+    two.desk.crash();
+    two.desk.start();
+    CHECK(two.eventually([&] { return order().state == Order::State::unknown; }));
+    CHECK(two.desk.commands.size() == 1);
+  }
+  SUBCASE("whoever sent it can stop it") {
+    two.laptop.node().stopCommand(two.desk.key(), id);
+    CHECK(two.eventually([&] { return order().state == Order::State::stopped; }));
+  }
+  SUBCASE("someone there can stop it") {
+    SUBCASE("with the keys") {
+      two.desk.node().close(true);
+    }
+    SUBCASE("in the settings") {
+      allow(false);
+    }
+    CHECK(two.eventually([&] { return order().state == Order::State::stopped; }));
+    two.laptop.node().run(two.desk.key(), {9}, {.command = "again"});
+    two.world.run(5s);
+    CHECK(two.desk.commands.size() == 1);
+  }
+  SUBCASE("or by removing the other computer") {
+    two.desk.node().forget(two.laptop.key());
+    CHECK(two.desk.commands.front()->isGone);
+  }
+}

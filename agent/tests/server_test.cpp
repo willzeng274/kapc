@@ -164,7 +164,7 @@ TEST_CASE("an agent finds out what it can do") {
   CHECK(start["capabilities"].contains("tools"));
   CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
   const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
-  CHECK(tools.size() == 12);
+  CHECK(tools.size() == 14);
   CHECK(pair.ask("nothing", json::object())["error"]["code"] == -32601);
   CHECK(json::parse(*pair.server.handle("not json"))["error"]["code"] == -32700);
   CHECK(pair.call("devices")["content"][0]["text"] ==
@@ -306,3 +306,42 @@ TEST_CASE("an agent lets another one use a device") {
   CHECK(!shared.contains("isError"));
   CHECK(eventually([&] { return isOnline(friends); }));
 }
+
+#ifndef _WIN32 // Wine has no shell that works.
+TEST_CASE("an agent runs commands on a device") {
+  Pair pair;
+  pair.join();
+  const auto status = [&](const json& result) { return Pair::textOf(result); };
+  auto waiting = pair.call("run", {{"device", "Laptop"}, {"command", "echo hello; exit 3"}});
+  CHECK(status(waiting).starts_with("Waiting."));
+  const auto text = status(waiting);
+  const auto id = text.substr(text.find("id: ") + 4, 32);
+  pair.laptop.allow({.shell = true});
+  const auto after = pair.call("run", {{"device", "Laptop"}, {"id", id}});
+  CHECK(status(after).starts_with("Ended with exit code 3."));
+  CHECK(after["content"][0]["text"].get<std::string>().starts_with("hello"));
+
+  // Sending it again finds the first one.
+  const auto mark = std::filesystem::temp_directory_path() / "kapc-agent-test";
+  std::filesystem::remove(mark);
+  const json twice{{"device", "Laptop"},
+                   {"id", "0123456789abcdef0123456789abcdef"},
+                   {"command", "echo ran >> " + mark.string()}};
+  CHECK(status(pair.call("run", twice)).starts_with("Ended with exit code 0."));
+  CHECK(status(pair.call("run", twice)).starts_with("Ended with exit code 0."));
+  CHECK(std::filesystem::file_size(mark) == 4);
+  std::filesystem::remove(mark);
+
+  const auto slow =
+      status(pair.call("run", {{"device", "Laptop"}, {"command", "sleep 60"}, {"wait", 1}}));
+  CHECK(slow.starts_with("Still running."));
+  const json again{{"device", "Laptop"}, {"id", slow.substr(slow.find("id: ") + 4, 32)}};
+  static_cast<void>(pair.call("end_command", again));
+  CHECK(status(pair.call("run", again)).starts_with("Stopped."));
+
+  const auto large = pair.call(
+      "run", {{"device", "Laptop"}, {"command", "head -c 300000 /dev/zero | tr '\\0' x"}});
+  CHECK(large["content"][0]["text"].get<std::string>().size() < 17'000);
+  CHECK(status(large).find("next: 300000") != std::string::npos);
+}
+#endif

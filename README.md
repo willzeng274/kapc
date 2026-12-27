@@ -14,7 +14,7 @@ From there they look for a direct way, which is faster. Each asks public servers
 
 On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
 
-Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.
+Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings. Running commands and sharing this computer are off until someone allows them.
 
 Someone who has an invitation can paste it in place of an address, or open it as a link on macOS.
 
@@ -48,6 +48,8 @@ kapc-agent <folder> --name "My agent" [--address <host>]
 The folder keeps its key and its devices, so each folder is one agent. Devices on the same network find it, and the host is where others reach it, for example over a VPN, at UDP port 48651 unless `--port` says otherwise. Without one, they use the relay. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
 
 Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
+
+With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone.
 
 With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, may end after some hours, and goes when that one is removed.
 

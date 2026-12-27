@@ -124,7 +124,8 @@ Loaded load(const fs::path& file) {
            .may = {.screen = !known->keeps_screen.value_or(false),
                    .input = !known->keeps_input.value_or(false),
                    .clipboard = !known->keeps_clipboard.value_or(false),
-                   .share = known->may_share.value_or(false)},
+                   .share = known->may_share.value_or(false),
+                   .shell = known->may_shell.value_or(false)},
            .lastSeen = toTime(known->last_seen.value_or(0)),
            .sharedBy = known->shared_by ? copy<net::Key>(*known->shared_by) : net::Key{},
            .until = toTime(known->until.value_or(0))});
@@ -177,7 +178,8 @@ bool save(const Settings& settings, const fs::path& file) {
                             .last_seen = toSeconds(known.lastSeen),
                             .may_share = known.may.share,
                             .shared_by = copy<WireKey>(known.sharedBy),
-                            .until = toSeconds(known.until)});
+                            .until = toSeconds(known.until),
+                            .may_shell = known.may.shell});
   }
   return writeRecords(file, records);
 }

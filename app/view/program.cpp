@@ -16,6 +16,8 @@ Device::Question toQuestion(const app::Question::What what) {
     return Device::Question::Input;
   case app::Question::What::share:
     return Device::Question::Share;
+  case app::Question::What::shell:
+    return Device::Question::Shell;
   }
   return Device::Question::Nothing;
 }
@@ -48,6 +50,8 @@ QString toText(const app::Notice& notice) {
   case app::Notice::What::notSent:
     return Program::tr("The file could not be sent to %1. Try again when it is connected.")
         .arg(name);
+  case app::Notice::What::runs:
+    return Program::tr("%1 runs: %2").arg(name, QString::fromStdString(notice.command));
   }
   return {};
 }

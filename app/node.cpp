@@ -154,6 +154,7 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
       followIntroduction(*peer);
     }
   }
+  allowCommands();
   changed_ = true;
 }
 
@@ -210,8 +211,61 @@ void Node::followIntroduction(Peer& peer) {
   calls_.back()->introduced = {.by = peer.key,
                                .may = {.screen = may.screen && own.screen,
                                        .input = may.input && own.input,
-                                       .clipboard = may.clipboard && own.clipboard},
+                                       .clipboard = may.clipboard && own.clipboard,
+                                       .shell = may.shell && own.shell},
                                .until = introduction->until};
+}
+
+session::CommandHost& Node::commandsOf(const net::Key& key) {
+  auto& commands = commands_[key];
+  if (!commands) {
+    commands = std::make_unique<session::CommandHost>(
+        session::CommandHost::Parts{.start = parts_.startCommand,
+                                    .wake = [this] { endpoint_.wake(); },
+                                    .isFirstTime = parts_.isFirstTime});
+  }
+  return *commands;
+}
+
+void Node::allowCommands() {
+  for (const auto& [key, commands] : commands_) {
+    const auto* const known = settings_.find(key);
+    commands->allow(known != nullptr && known->may.shell && !isClosed_);
+    if (isClosed_) {
+      commands->refuse();
+    }
+  }
+}
+
+void Node::updateCommands() {
+  for (const auto& [key, commands] : commands_) {
+    const auto before = commands->running().size();
+    commands->update(linkTo(key));
+    const auto* const known = settings_.find(key);
+    for (const auto& command : commands->started()) {
+      parts_.onNotice({Notice::What::runs, key, known == nullptr ? "" : known->name, command});
+      changed_ = true;
+    }
+    changed_ = changed_ || commands->running().size() != before;
+  }
+}
+
+void Node::run(const net::Key& key, const session::CommandId& id, const shell::Wish& wish) {
+  orders_[key].run(id, wish, linkTo(key));
+  callAgainAt_[key] = endpoint_.now();
+}
+
+void Node::stopCommand(const net::Key& key, const session::CommandId& id) {
+  if (auto* const link = linkTo(key)) {
+    orders_[key].stop(id, *link);
+  }
+}
+
+void Node::refuseShell(const net::Key& key) {
+  if (const auto commands = commands_.find(key); commands != commands_.end()) {
+    commands->second->refuse();
+    changed_ = true;
+  }
 }
 
 void Node::findDirectWays() {
@@ -282,6 +336,8 @@ void Node::forget(const net::Key key) {
   allowed_.erase(key);
   chats_.erase(key);
   files_.erase(key);
+  commands_.erase(key); // Ends them.
+  orders_.erase(key);
   parts_.onTalk(key, {});
   std::erase_if(settings_.known, [&](const Known& known) { return known.key == key; });
   parts_.onSettings(settings_);
@@ -359,6 +415,7 @@ void Node::stopUsing(const net::Key& key) {
 
 void Node::close(const bool on) {
   isClosed_ = on;
+  allowCommands();
   if (on) {
     allowed_.clear();
     for (const auto& [id, peer] : peers_) {
@@ -475,6 +532,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
                            .input = combine(known->may.input, usesInput_),
                            .clipboard = combine(known->may.clipboard, true),
                            .share = combine(known->may.share, true),
+                           .shell = combine(known->may.shell, true),
                            .isClosed = isClosed_},
                           link);
 }
@@ -501,6 +559,7 @@ void Node::run() {
   const auto now = endpoint_.now();
   forgetEnded();
   findDirectWays();
+  updateCommands();
   if (now >= lookAgainAt_) {
     look();
   }
@@ -611,6 +670,16 @@ void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, cons
   }
   if (message != nullptr &&
       (message->stream == net::Stream::control || message->stream == net::Stream::bulk)) {
+    if (commandsOf(peer.key).on(message->message)) {
+      changed_ = true;
+      return;
+    }
+    if (const auto* const order = orders_[peer.key].on(message->message)) {
+      if (parts_.onOrder) {
+        parts_.onOrder(peer.key, *order);
+      }
+      return;
+    }
     auto& files = files_[peer.key];
     const auto offers = files.files().size();
     if (files.on(message->message, link)) {
@@ -990,6 +1059,9 @@ void Node::startSession(Peer& peer) {
   if (auto* const link = endpoint_.link(peer.id)) {
     chats_[peer.key].start(*link);
     files_[peer.key].resume(*link);
+    orders_[peer.key].reconnect(*link);
+    commandsOf(peer.key).reconnect();
+    allowCommands();
     peer.session->setMay(known->may, *link);
     tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
@@ -1128,6 +1200,10 @@ std::vector<Computer> Node::describe() {
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
     computer.wantsShare = session.wantsShare();
+    if (const auto commands = commands_.find(peer->key); commands != commands_.end()) {
+      computer.wantsShell = commands->second->waiting().value_or("");
+      computer.commands = commands->second->running();
+    }
     computer.staysAwake = session.staysAwake();
     computer.about = session.about();
     computer.screens = session.viewer().screens();

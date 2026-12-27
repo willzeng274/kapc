@@ -319,6 +319,51 @@ message Report = 68 {
   battery: u8              # Up to 100. 255 if there is none.
   charging: bool
   added share: Reported
+  added shell: Reported
+}
+
+# ---- commands ----
+
+# Whoever sends the same one again only finds the first, also after a lost connection.
+message RunCommand = 71 {
+  id: u8[16]               # Picked at random.
+  command: string<65536>
+  folder: string<4096>     # The home folder if empty.
+}
+
+# Everything it wrote from there on, and then how it ended.
+message FollowCommand = 72 {
+  id: u8[16]
+  from: u64
+}
+
+message StopCommand = 73 {
+  id: u8[16]
+}
+
+message CommandOutput = 74 {
+  id: u8[16]
+  at: u64                  # Later than what was asked for if that is gone already.
+  text: bytes<32768>
+}
+
+enum HowEnded : u8 {
+  exited = 1
+  stopped = 2
+  not_started = 3
+  unknown = 4              # It was started once, and this computer does not have it any more.
+}
+
+message CommandEnded = 75 {
+  id: u8[16]
+  how: HowEnded
+  code: i32
+  why: string<500>
+}
+
+# Someone there has to allow it first.
+message CommandWaits = 76 {
+  id: u8[16]
 }
 
 # Where the other computer may reach this one without the relay between them. Replaces what
@@ -335,4 +380,5 @@ message Introduce = 69 {
   input: bool
   clipboard: bool
   until: u64               # Seconds since 1970. 0 if it does not end.
+  added shell: bool
 }

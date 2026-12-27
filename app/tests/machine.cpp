@@ -44,6 +44,24 @@ Machine::~Machine() {
   crash();
 }
 
+namespace {
+
+class Script final : public shell::Command {
+public:
+  explicit Script(std::shared_ptr<Machine::Running> running) : running_{std::move(running)} {}
+  ~Script() override { running_->isGone = true; }
+  void stop() override { running_->ended = {.how = shell::Ended::How::stopped}; }
+  std::string take() override { return std::exchange(running_->output, {}); }
+  std::optional<shell::Ended> ended() override {
+    return running_->output.empty() ? running_->ended : std::nullopt;
+  }
+
+private:
+  std::shared_ptr<Machine::Running> running_;
+};
+
+} // namespace
+
 net::Key Machine::key() const {
   return net::keyPairFrom(settings.secret).open;
 }
@@ -91,10 +109,18 @@ void Machine::start() {
                 notices.push_back(notice);
                 onNotice(notice);
               },
+          .onOrder = [this](const net::Key&,
+                            const session::Order& order) { orders[order.id] = order; },
+          .isFirstTime = [this](const session::CommandId& id) { return started.insert(id).second; },
           .lookUp = [this](const std::string& host, std::uint16_t,
                            const auto& done) { done(world_.lookUp(host)); },
           .portOfOthers = World::kPort,
-          .session = [this] { return parts(); }});
+          .session = [this] { return parts(); },
+          .startCommand =
+              [this](const shell::Wish& wish, const auto&) {
+                commands.push_back(std::make_shared<Running>(Running{.text = wish.command}));
+                return std::make_unique<Script>(commands.back());
+              }});
   node_->setScreens(
       {{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}},
        {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 320, .place = {320, 180}}});

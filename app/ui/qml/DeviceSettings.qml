@@ -119,6 +119,14 @@ ColumnLayout {
             }
         }
         FormRow {
+            text: qsTr("Run commands")
+            Toggle {
+                name: qsTr("Run commands")
+                on: settings.device.mayRunCommands
+                onAsked: on => settings.device.mayRunCommands = on
+            }
+        }
+        FormRow {
             text: qsTr("Share this computer with others")
             Toggle {
                 name: qsTr("Share this computer with others")

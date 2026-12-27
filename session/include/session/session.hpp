@@ -37,6 +37,7 @@ struct May {
   bool input{true};  // Use the mouse and the keyboard.
   bool clipboard{true};
   bool share{}; // Let others do as much as it may itself.
+  bool shell{}; // Run commands.
   bool operator==(const May&) const = default;
 };
 
@@ -52,6 +53,7 @@ struct About {
   Allows input{Allows::no};
   Allows clipboard{Allows::no};
   Allows share{Allows::no};
+  Allows shell{Allows::no};
   bool isClosed{};
   bool operator==(const About&) const = default;
 };

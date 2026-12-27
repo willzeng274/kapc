@@ -92,7 +92,8 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .locked = status.isLocked,
               .battery = static_cast<std::uint8_t>(status.battery.value_or(kNoBattery)),
               .charging = status.isCharging,
-              .share = static_cast<Reported>(about.share)},
+              .share = static_cast<Reported>(about.share),
+              .shell = static_cast<Reported>(about.shell)},
        net::Stream::control, link);
 }
 
@@ -112,7 +113,8 @@ void Session::introduce(const Introduction& introduction, net::Link& link) {
                  .screen = may.screen,
                  .input = may.input,
                  .clipboard = may.clipboard,
-                 .until = static_cast<std::uint64_t>(until.count())},
+                 .until = static_cast<std::uint64_t>(until.count()),
+                 .shell = may.shell},
        net::Stream::control, link);
 }
 
@@ -186,6 +188,7 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .input = static_cast<Allows>(about->input),
               .clipboard = static_cast<Allows>(about->clipboard),
               .share = static_cast<Allows>(about->share.value_or(Reported::no)),
+              .shell = static_cast<Allows>(about->shell.value_or(Reported::no)),
               .isClosed = about->closed};
     return true;
   }
@@ -207,7 +210,8 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
           .invitation = std::move(*invitation),
           .may = {.screen = introduce->screen,
                   .input = introduce->input,
-                  .clipboard = introduce->clipboard},
+                  .clipboard = introduce->clipboard,
+                  .shell = introduce->shell.value_or(false)},
           .until = std::chrono::system_clock::time_point{std::chrono::seconds{introduce->until}}};
     }
     return true;

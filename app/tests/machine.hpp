@@ -5,8 +5,10 @@
 #include <world.hpp>
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,6 +47,17 @@ public:
   std::function<void()> onView = [] {};
   std::function<void(const app::Notice&)> onNotice = [](const auto&) {};
   std::optional<clipboard::Content> copied;
+
+  // A command here, which writes and ends when a test wants that.
+  struct Running {
+    std::string text;
+    std::string output{}; // Not taken yet.
+    std::optional<shell::Ended> ended{};
+    bool isGone{};
+  };
+  std::vector<std::shared_ptr<Running>> commands; // All that were ever started.
+  std::set<session::CommandId> started;           // Survives a crash, too.
+  std::map<session::CommandId, session::Order> orders;
 
   // What others do here now.
   int watching{}; // How many look at a screen.

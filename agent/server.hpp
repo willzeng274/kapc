@@ -25,6 +25,7 @@ private:
   [[nodiscard]] nlohmann::json call(const std::string& tool, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json list();
   [[nodiscard]] nlohmann::json invite();
+  [[nodiscard]] nlohmann::json run(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json share(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json look(const std::string& device, const nlohmann::json& given);
   // In pixels of the last picture that the agent got of this device.

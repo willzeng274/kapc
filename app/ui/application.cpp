@@ -1,6 +1,7 @@
 #include "application.hpp"
 
 #include "../here.hpp"
+#include "../started.hpp"
 #include "../talks.hpp"
 #include "keys.hpp"
 #include "remote_screen.hpp"
@@ -10,6 +11,7 @@
 #include <QQuickWindow>
 
 #include <algorithm>
+#include <memory>
 #include <stdexcept>
 
 namespace ui {
@@ -92,6 +94,8 @@ app::Node::Parts Application::parts() {
               [this](const app::Notice& notice) {
                 QMetaObject::invokeMethod(this, [this, notice] { program_.tell(notice); });
               },
+          .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
+                             const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,
           .session = options_.session};
 }

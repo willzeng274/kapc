@@ -53,6 +53,11 @@ public:
   };
   // False if the person there is asked first.
   bool share(const std::string& device, const Share& share);
+  // Starts a command there, or finds the one with this id. Returns when it is over, waits for
+  // someone who allows it, or after this time. It goes on then.
+  [[nodiscard]] session::Order run(const std::string& device, const session::CommandId& id,
+                                   const shell::Wish& wish, std::chrono::seconds patience);
+  void stopCommand(const std::string& device, const session::CommandId& id);
   // Good for one device and an hour.
   [[nodiscard]] session::Invitation invite(std::vector<std::string> addresses);
   void forget(const std::string& device);
@@ -93,6 +98,7 @@ private:
   std::map<net::Key, Seen> seen_;
   std::map<net::Key, net::Time> usedAt_;
   std::map<net::Key, app::Notice::What> told_;
+  std::map<session::CommandId, session::Order> orders_;
   app::NodeThread node_; // Last, because it uses the others.
 };
 

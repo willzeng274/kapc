@@ -70,6 +70,12 @@ Devices::Devices(Options options)
                    told_[notice.key] = notice.what;
                    changed_.notify_all();
                  },
+             .onOrder =
+                 [this](const net::Key&, const session::Order& order) {
+                   const std::lock_guard lock{mutex_};
+                   orders_[order.id] = order;
+                   changed_.notify_all();
+                 },
              .portOfOthers = options_.portOfOthers},
             options_.usesRelay} {}
 
@@ -92,6 +98,29 @@ bool Devices::share(const std::string& device, const Share& share) {
   const session::Introduction introduction{share.invitation, share.may, until};
   node_.tell([key = there.key, introduction](app::Node& node) { node.share(key, introduction); });
   return isAllowed;
+}
+
+session::Order Devices::run(const std::string& device, const session::CommandId& id,
+                            const shell::Wish& wish, const std::chrono::seconds patience) {
+  std::unique_lock lock{mutex_};
+  const auto& there = find(device);
+  if (there.stage != Stage::connected) {
+    throw Problem{device + " is not online."};
+  }
+  if (there.about && there.about->isClosed) {
+    throw Problem{"Someone at " + device + " pressed the stop key. Ask them before you try again."};
+  }
+  node_.tell([key = there.key, id, wish](app::Node& node) { node.run(key, id, wish); });
+  auto& order = orders_.try_emplace(id, session::Order{.id = id}).first->second;
+  changed_.wait_for(lock, patience, [&] {
+    // Whoever looks again gives the person some time.
+    return order.isOver() || (order.waits && !wish.command.empty());
+  });
+  return order;
+}
+
+void Devices::stopCommand(const std::string& device, const session::CommandId& id) {
+  node_.tell([key = keyOf(device), id](app::Node& node) { node.stopCommand(key, id); });
 }
 
 session::Invitation Devices::invite(std::vector<std::string> addresses) {

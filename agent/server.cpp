@@ -7,12 +7,15 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <ctime>
 #include <functional>
 #include <iomanip>
+#include <span>
 #include <sstream>
+#include <string_view>
 #include <utility>
 
 namespace agent {
@@ -78,6 +81,7 @@ json tools() {
              {"invitation", "string", "The text from invite of the other agent"},
              {"screen", "boolean", "Let it see the screen. true if left out", false},
              {"input", "boolean", "Let it use the mouse and keyboard. true if left out", false},
+             {"commands", "boolean", "Let it run commands. false if left out", false},
              {"hours", "integer", "Ends after so many. Never if left out", false}}),
        tool("forget", "Removes a device. It has to be invited again after that.", {device}),
        tool("look", "Takes a picture of the screen.",
@@ -105,6 +109,23 @@ json tools() {
             {device, {"text", "string", "What to write"}}),
        tool("press", "Presses keys together.",
             {device, {"keys", "string", "Such as enter, cmd+c or ctrl+shift+t"}}),
+       tool("run",
+            "Runs a command in the shell of the person who is signed in there, without anything on "
+            "the screen. Someone there is asked the first time. Comes back when it ends or after "
+            "`wait`, and it goes on then: use this again with only the id to read more. It also "
+            "goes on when the connection is lost. On Windows the shell is PowerShell.",
+            {device,
+             {"command", "string", "What to run. Leave it out to look at one that was started",
+              false},
+             {"folder", "string", "Where. The home folder if left out", false},
+             {"wait", "integer", "Seconds, at most 60. 30 if left out", false},
+             {"id", "string",
+              "32 hexadecimal digits. The same id never runs twice, so choose one yourself if you "
+              "may have to send this again",
+              false},
+             {"from", "integer", "Read the output from there, as `next` said", false}}),
+       tool("end_command", "Stops a command and everything that it started.",
+            {device, {"id", "string", "From run"}}),
        tool("stop", "Stops using a device now. This happens by itself after a minute.", {device})});
 }
 
@@ -141,6 +162,56 @@ bool isIn(const json& given, const char* const name) {
     throw Problem{std::string{name} + " is neither true nor false."};
   }
   return found == given.end() || found->get<bool>();
+}
+
+std::string toHex(const session::CommandId& id) {
+  constexpr std::string_view kDigits = "0123456789abcdef";
+  std::string text;
+  for (const unsigned each : id) {
+    text += kDigits[each >> 4];
+    text += kDigits[each & 0xF];
+  }
+  return text;
+}
+
+session::CommandId commandIn(const json& given) {
+  const auto text = stringIn(given, "id");
+  session::CommandId id{};
+  bool isRight = text.size() == 2 * id.size();
+  for (std::size_t at = 0; isRight && at < id.size(); ++at) {
+    const auto* const from = text.data() + 2 * at;
+    const auto [end, error] = std::from_chars(from, from + 2, id[at], 16);
+    isRight = error == std::errc{} && end == from + 2;
+  }
+  if (!isRight) {
+    throw Problem{"The id has to be 32 hexadecimal digits."};
+  }
+  return id;
+}
+
+// What an agent needs to know about a command, besides its output.
+std::string toText(const session::Order& order) {
+  using State = session::Order::State;
+  if (order.waits) {
+    return "Waiting. Someone at the device is asked whether you may run commands there. It starts "
+           "by itself after a yes. Tell the person, and look again later.";
+  }
+  switch (order.state) {
+  case State::sent:
+    return "Sent, but the device did not answer yet.";
+  case State::running:
+    return "Still running.";
+  case State::exited:
+    return "Ended with exit code " + std::to_string(order.code) + ".";
+  case State::stopped:
+    return "Stopped.";
+  case State::notStarted:
+    return "Not started. " + order.why;
+  case State::unknown:
+    return "The device does not have it any more. It may have run in part or completely, so check "
+           "before you run it again.";
+  }
+  return {};
 }
 
 input::Button buttonIn(const json& given) {
@@ -203,7 +274,8 @@ json describe(const app::Computer& device) {
     }
     result["allows"] = {{"screen", toText(about->screen)},
                         {"input", toText(about->input)},
-                        {"share", toText(about->share)}};
+                        {"share", toText(about->share)},
+                        {"commands", toText(about->shell)}};
   }
   if (device.use) {
     result["in_use_by_you"] = true;
@@ -272,6 +344,13 @@ json Server::call(const std::string& tool, const json& given) {
     devices_.forget(device);
     return json::array({text("Removed.")});
   }
+  if (tool == "run") {
+    return run(device, given);
+  }
+  if (tool == "end_command") {
+    devices_.stopCommand(device, commandIn(given));
+    return json::array({text("It is told to end. Use run with its id to see how it did.")});
+  }
   if (tool == "share") {
     return share(device, given);
   }
@@ -325,6 +404,54 @@ json Server::invite() {
             "it can add a device, so it should only go to them.")});
 }
 
+json Server::run(const std::string& device, const json& given) {
+  const bool isNew = given.contains("command");
+  session::CommandId id{};
+  if (given.contains("id")) {
+    id = commandIn(given);
+  } else if (isNew) {
+    net::fillRandom(std::as_writable_bytes(std::span{id}));
+  } else {
+    throw Problem{"Give a command, or the id of one that was started."};
+  }
+  shell::Wish wish;
+  if (isNew) {
+    wish.command = stringIn(given, "command");
+  }
+  if (given.contains("folder")) {
+    const auto folder = stringIn(given, "folder");
+    wish.folder = std::u8string{folder.begin(), folder.end()};
+  }
+  constexpr int kLongest = 60;
+  const std::chrono::seconds patience{std::clamp(numberIn(given, "wait", 30), 0, kLongest)};
+  const auto order = devices_.run(device, id, wish, patience);
+
+  // A long output is shown from both ends, because the reason of a mistake can be at either.
+  constexpr std::size_t kShown = 8'000;
+  const auto end = order.from + order.output.size();
+  std::string shown;
+  if (const int from = numberIn(given, "from", -1); from >= 0) {
+    const auto start = std::clamp<std::uint64_t>(static_cast<std::uint64_t>(from), order.from, end);
+    shown = order.output.substr(static_cast<std::size_t>(start - order.from), 2 * kShown);
+    if (const auto next = start + shown.size(); next < end) {
+      shown += "\n(more, next: " + std::to_string(next) + ")";
+    }
+  } else if (order.output.size() <= 2 * kShown) {
+    shown = order.output;
+  } else {
+    shown = order.output.substr(0, kShown) + "\n\n(" +
+            std::to_string(order.output.size() - 2 * kShown) +
+            " bytes left out, next: " + std::to_string(order.from + kShown) + ")\n\n" +
+            order.output.substr(order.output.size() - kShown);
+  }
+  json parts = json::array();
+  if (!shown.empty()) {
+    parts.push_back(text(shown));
+  }
+  parts.push_back(text(toText(order) + "\nid: " + toHex(id) + ", next: " + std::to_string(end)));
+  return parts;
+}
+
 json Server::share(const std::string& device, const json& given) {
   const auto invitation = session::toInvitation(stringIn(given, "invitation"));
   if (!invitation) {
@@ -335,9 +462,13 @@ json Server::share(const std::string& device, const json& given) {
   if (const int hours = numberIn(given, "hours", 0); hours > 0) {
     time = std::chrono::hours{hours};
   }
-  const bool isAllowed = devices_.share(
-      device,
-      {*invitation, {.screen = sees, .input = isIn(given, "input"), .clipboard = false}, time});
+  const bool isAllowed =
+      devices_.share(device, {*invitation,
+                              {.screen = sees,
+                               .input = isIn(given, "input"),
+                               .clipboard = false,
+                               .shell = given.contains("commands") && isIn(given, "commands")},
+                              time});
   return json::array({text(isAllowed ? "Shared. The device connects to the other agent by itself."
                                      : "The person at " + device +
                                            " is asked whether you may share it. After a yes, it "
