@@ -1,34 +1,23 @@
 #include "application.hpp"
 
+#include "../here.hpp"
 #include "../talks.hpp"
 #include "keys.hpp"
 #include "remote_screen.hpp"
 
 #include <QGuiApplication>
-#include <QHostInfo>
 #include <QQuickWindow>
 
 #include <algorithm>
-#include <chrono>
 #include <stdexcept>
 
 namespace ui {
-namespace {
-
-using namespace std::chrono_literals;
-
-// Neither screens nor macOS's clipboard tell when they change.
-constexpr auto kLookAfterDesktop = 1s;
-constexpr auto kLookAfterClipboard = 200ms;
-
-} // namespace
 
 Application::Application(Options options)
     : options_{std::move(options)}, program_{[this](auto task) { node_->tell(std::move(task)); }} {
   auto loaded = app::load(options_.folder / "settings");
   if (loaded.settings.name.empty()) {
-    const auto name = QHostInfo::localHostName().section(QLatin1Char{'.'}, 0, 0);
-    loaded.settings.name = name.isEmpty() ? "Computer" : name.toStdString();
+    loaded.settings.name = app::computerName();
     app::save(loaded.settings, options_.folder / "settings");
   }
   program_.preferences()->set(loaded.settings); // Before the first window is drawn.
@@ -42,12 +31,9 @@ Application::Application(Options options)
 
   connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
-  clipboardTimer_.setInterval(kLookAfterClipboard);
-  connect(&clipboardTimer_, &QTimer::timeout, this, &Application::lookAfterClipboard);
-  desktopTimer_.setInterval(kLookAfterDesktop);
-  connect(&desktopTimer_, &QTimer::timeout, this, &Application::lookAfterDesktop);
-  desktopTimer_.start();
-  lookAfterDesktop();
+  desk_ = std::make_unique<app::Desk>(*node_, options_.screens);
+  connect(&lookTimer_, &QTimer::timeout, this, &Application::look);
+  look();
 
   // As other programs of the system draw it. What Qt does by itself is spaced too widely.
   QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
@@ -69,8 +55,10 @@ Application::~Application() {
 app::Node::Parts Application::parts() {
   return {.onView =
               [this](app::View view) {
-                QMetaObject::invokeMethod(this,
-                                          [this, view = std::move(view)] { program_.set(view); });
+                QMetaObject::invokeMethod(this, [this, view = std::move(view)] {
+                  desk_->set(view);
+                  program_.set(view);
+                });
               },
           .onPicture =
               [this](const net::Key& key, video::Picture picture) {
@@ -84,7 +72,7 @@ app::Node::Parts Application::parts() {
           .onCopied =
               [this](clipboard::Content content) {
                 QMetaObject::invokeMethod(
-                    this, [this, content = std::move(content)] { clipboard_.write(content); });
+                    this, [this, content = std::move(content)] { desk_->write(content); });
               },
           .onSettings = [file = options_.folder / "settings"](
                             const app::Settings& settings) { app::save(settings, file); },
@@ -110,34 +98,8 @@ void Application::showPictures() {
   }
 }
 
-void Application::lookAfterClipboard() {
-  if (auto content = clipboard_.changed()) {
-    node_->tell([content = std::move(*content)](app::Node& node) { node.sendCopied(content); });
-  }
-}
-
-void Application::lookAfterDesktop() {
-  const auto& settings = program_.preferences()->settings();
-  const bool isUsed = program_.users()->rowCount() > 0;
-  const bool isWanted = std::ranges::any_of(settings.known, &app::Known::wantsUsAwake);
-  const auto awake = isUsed || isWanted ? std::optional{isUsed} : std::nullopt;
-  if (awake != awakeWithScreen_) {
-    awakeWithScreen_ = awake;
-    awake_ = awake ? std::make_unique<desktop::StayAwake>(*awake) : nullptr;
-  }
-  const bool needsScreen = settings.virtualScreen && !desktop::hasMonitor();
-  if (needsScreen != (virtualScreen_ != nullptr)) {
-    virtualScreen_ = needsScreen ? std::make_unique<desktop::VirtualScreen>() : nullptr;
-  }
-  if (auto screens = options_.screens(); screens != screens_) {
-    screens_ = screens;
-    node_->tell([screens = std::move(screens)](app::Node& node) { node.setScreens(screens); });
-  }
-  // Only then does anyone want to know what is copied.
-  const bool isSharing = isUsed || program_.used() != nullptr;
-  if (isSharing != clipboardTimer_.isActive()) {
-    isSharing ? clipboardTimer_.start() : clipboardTimer_.stop();
-  }
+void Application::look() {
+  lookTimer_.start(desk_->look());
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {

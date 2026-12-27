@@ -1,3 +1,4 @@
+#include "../here.hpp"
 #include "application.hpp"
 
 #include <SDL3/SDL.h>
@@ -6,7 +7,6 @@
 #include <QMessageLogger>
 #include <QQuickStyle>
 #include <QScopeGuard>
-#include <QStandardPaths>
 
 #include <cstdlib>
 #include <exception>
@@ -26,8 +26,7 @@ int main(int count, char** arguments) {
     qWarning("Audio unavailable: %s", SDL_GetError());
   }
 
-  ui::Application::Options options{
-      .folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdU16String()};
+  ui::Application::Options options{.folder = app::folder()};
   // A second folder and port give a second computer on the same one, for development:
   // kapc <folder> <port>
   if (const auto given = QGuiApplication::arguments(); given.size() == 3) {
@@ -36,6 +35,10 @@ int main(int count, char** arguments) {
   }
   try {
     const ui::Application program{std::move(options)};
+#ifndef Q_OS_MACOS
+    // On macOS, opening a program activates it, and that shows the window.
+    program.window()->show();
+#endif
     return QGuiApplication::exec();
   } catch (const std::exception& error) {
     std::cerr << "kapc cannot start: " << error.what() << '\n';

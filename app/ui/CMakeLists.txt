@@ -45,5 +45,5 @@ qt_add_shaders(
 )
 target_include_directories(ui PRIVATE .)
 target_link_libraries(
-  ui PUBLIC view Qt6::Quick Qt6::QuickControls2 PRIVATE Qt6::GuiPrivate Qt6::Network warnings
+  ui PUBLIC view Qt6::Quick Qt6::QuickControls2 PRIVATE Qt6::GuiPrivate warnings
 )

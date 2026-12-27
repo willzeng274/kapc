@@ -71,7 +71,11 @@ namespace {
 
 void turnOn(Display* const display) {
   XResetScreenSaver(display);
-  DPMSForceLevel(display, DPMSModeOn);
+  int firstEvent{};
+  int firstError{};
+  if (DPMSQueryExtension(display, &firstEvent, &firstError)) {
+    DPMSForceLevel(display, DPMSModeOn);
+  }
 }
 
 } // namespace
