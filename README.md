@@ -14,7 +14,7 @@ Each device can be kept from the screen, the mouse and keyboard, or the clipboar
 
 Someone who has an invitation can paste it in place of an address, or open it as a link on macOS.
 
-On Linux it works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. There, letters that the keyboard does not have may be left out when a program writes text. On Windows it asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.
+On Linux it works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. GNOME has a switch for the second, Allow Remote Interaction, which is off at first. On Wayland, letters that the keyboard does not have may be left out when a program writes text. On Windows it asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.
 
 ### Without a window
 
@@ -42,6 +42,8 @@ kapc-agent <folder> --name "My agent" --address <host>
 ```
 
 The folder keeps its key and its devices, so each folder is one agent. The host is where devices reach it, at UDP port 48651 unless `--port` says otherwise. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
+
+Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
 
 ## Build
 

@@ -34,8 +34,12 @@ public:
   ~Portal();
 
   [[nodiscard]] State state();
-  // Does nothing while it is open or the user has not answered yet. Returns at once.
-  void ask();
+  // Whether the user allowed the mouse and the keyboard too. Some desktops have a switch for
+  // that next to the screen.
+  [[nodiscard]] bool usesInput();
+  // Does nothing if that is allowed already, or the user has not answered yet. Returns at once.
+  void askForScreen();
+  void askForInput();
   [[nodiscard]] std::vector<Stream> streams();
   // Whoever gets it has to close it. Below 0 if that did not work.
   [[nodiscard]] int openPipeWire();
@@ -52,6 +56,7 @@ public:
 
 private:
   Portal();
+  void ask(bool isInputMissing);
   struct Connection;
   std::unique_ptr<Connection> connection_;
 };

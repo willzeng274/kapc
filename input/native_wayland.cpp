@@ -11,9 +11,7 @@ namespace {
 
 class Wayland final : public Injector::Native {
 public:
-  [[nodiscard]] bool isAllowed() const override {
-    return portal_.state() == desktop::Portal::State::open;
-  }
+  [[nodiscard]] bool isAllowed() const override { return portal_.usesInput(); }
   void move(const double x, const double y, const std::set<Button>&) override {
     portal_.move(x, y);
   }
@@ -49,7 +47,7 @@ private:
 } // namespace
 
 std::unique_ptr<Injector::Native> makeWayland() {
-  if (desktop::Portal::shared().state() != desktop::Portal::State::open) {
+  if (!desktop::Portal::shared().usesInput()) {
     return nullptr;
   }
   return std::make_unique<Wayland>();

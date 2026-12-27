@@ -129,12 +129,14 @@ std::vector<Need> needs() {
   constexpr Permission kBoth[]{Permission::seeScreen, Permission::useInput};
   std::vector<Need> all;
   if (usesWayland()) {
-    const auto state =
-        Portal::shared().state() == Portal::State::open ? State::allowed : State::missing;
     for (const auto permission : kBoth) {
-      all.push_back(needFor(permission, state,
-                            "Say yes to the question of the desktop. After a no, start this again "
-                            "to be asked again."));
+      std::string help = "If the desktop asks, say yes. After a no, start this again to be asked "
+                         "again.";
+      if (permission == Permission::useInput) {
+        help += " On GNOME, switch on Allow Remote Interaction there.";
+      }
+      all.push_back(needFor(permission, isAllowed(permission) ? State::allowed : State::missing,
+                            std::move(help)));
     }
   } else if (!open()) {
     for (const auto permission : kBoth) {
@@ -149,15 +151,25 @@ bool isAllowed(const Permission permission) {
   if (permission != Permission::seeScreen && permission != Permission::useInput) {
     return true;
   }
-  return usesWayland() ? Portal::shared().state() == Portal::State::open : open() != nullptr;
+  if (!usesWayland()) {
+    return open() != nullptr;
+  }
+  auto& portal = Portal::shared();
+  return permission == Permission::useInput ? portal.usesInput()
+                                            : portal.state() == Portal::State::open;
 }
 bool startAsAdministrator() {
   return false;
 }
 
 void ask(const Permission permission) {
-  if (usesWayland() && !isAllowed(permission)) {
-    Portal::shared().ask();
+  if (!usesWayland()) {
+    return;
+  }
+  if (permission == Permission::useInput) {
+    Portal::shared().askForInput();
+  } else {
+    Portal::shared().askForScreen();
   }
 }
 void openSettings(Permission) {}
@@ -202,7 +214,6 @@ bool setStartsAtLogin(const bool starts) {
   return !error && out.good();
 }
 
-} // namespace desktop
 // ---- status ----
 
 namespace {
@@ -248,3 +259,4 @@ Status currentStatus() {
   return status;
 }
 
+} // namespace desktop

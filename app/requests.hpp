@@ -38,6 +38,7 @@ private:
   Ask ask_;
   Write write_;
   std::set<desktop::Permission> told_;
+  std::set<desktop::Permission> allowed_;
   std::set<desktop::Permission> waiting_; // One at most.
 };
 

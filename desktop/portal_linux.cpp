@@ -128,6 +128,7 @@ struct Portal::Connection {
   std::string session;
   std::vector<Stream> streams;
   std::atomic<State> state{State::closed};
+  std::atomic<bool> usesInput{};
   std::atomic<bool> isOver{};
   int requests{};
   std::thread asking;
@@ -189,8 +190,8 @@ struct Portal::Connection {
     return refused == 0 ? std::move(answer) : nullptr;
   }
 
-  // Returns once the user answered.
-  State open() {
+  // Returns once the user answered. The token is what the desktop gave the last time.
+  State open(const std::string& token) {
     sd_bus* opened = nullptr;
     if (sd_bus_open_user(&opened) < 0) {
       return State::refused;
@@ -213,7 +214,6 @@ struct Portal::Connection {
     const auto forSession = [&](sd_bus_message* const message) {
       sd_bus_message_append(message, "o", session.c_str());
     };
-    const auto token = readToken();
     if (!request(kRemote, "SelectDevices", forSession,
                  [&](auto* const options) {
                    add(options, "types", kKeyboardAndPointer);
@@ -241,6 +241,10 @@ struct Portal::Connection {
         const char* next = nullptr;
         sd_bus_message_read(started.get(), "s", &next);
         storeToken(next);
+      } else if (name == "devices") {
+        std::uint32_t devices = 0;
+        sd_bus_message_read(started.get(), "u", &devices);
+        usesInput = (devices & kKeyboardAndPointer) == kKeyboardAndPointer;
       } else if (name == "streams") {
         readStreams(started.get());
       }
@@ -297,6 +301,7 @@ struct Portal::Connection {
   }
   void close() {
     state = State::closed;
+    usesInput = false;
     streams.clear();
     session.clear();
   }
@@ -319,9 +324,25 @@ Portal::State Portal::state() {
   return each.state;
 }
 
-void Portal::ask() {
+bool Portal::usesInput() {
+  return state() == State::open && connection_->usesInput;
+}
+
+void Portal::askForScreen() {
+  if (state() != State::open) {
+    ask(false);
+  }
+}
+
+void Portal::askForInput() {
+  if (!usesInput()) {
+    ask(state() == State::open);
+  }
+}
+
+void Portal::ask(const bool isInputMissing) {
   auto& each = *connection_;
-  if (each.state == State::asking || each.state == State::open) {
+  if (each.state == State::asking) {
     return; // Without the lock, which is held as long as the user thinks about it.
   }
   const std::lock_guard lock{each.mutex};
@@ -329,11 +350,16 @@ void Portal::ask() {
   if (each.asking.joinable()) {
     each.asking.join();
   }
-  each.asking = std::thread{[&each] {
+  each.asking = std::thread{[&each, isInputMissing] {
     const std::lock_guard inner{each.mutex};
     each.close();
     each.state = State::asking;
-    const auto result = each.open();
+    // With the token the desktop would give the same again, without a question. After a no, that
+    // is what the user wants.
+    auto result = each.open(isInputMissing ? "" : readToken());
+    if (isInputMissing && result == State::refused && !each.isOver) {
+      result = each.open(readToken());
+    }
     if (result == State::open) {
       sd_bus_match_signal(
           each.bus.get(), nullptr, kPortal, each.session.c_str(), "org.freedesktop.portal.Session",
