@@ -1,11 +1,8 @@
 #pragma once
 
+#include "../desk.hpp"
 #include "../node_thread.hpp"
 #include "../view/program.hpp"
-
-#include <clipboard/clipboard.hpp>
-#include <desktop/power.hpp>
-#include <desktop/virtual_screen.hpp>
 
 #include <QObject>
 #include <QQmlApplicationEngine>
@@ -45,8 +42,7 @@ protected:
 private:
   [[nodiscard]] app::Node::Parts parts();
   void showPictures();
-  void lookAfterClipboard();
-  void lookAfterDesktop();
+  void look();
 
   const Options options_;
   view::Program program_;
@@ -57,13 +53,8 @@ private:
   std::map<net::Key, video::Picture> pictures_;
 
   std::unique_ptr<app::NodeThread> node_;
-  clipboard::Clipboard clipboard_;
-  std::optional<bool> awakeWithScreen_;
-  std::unique_ptr<desktop::StayAwake> awake_;
-  std::unique_ptr<desktop::VirtualScreen> virtualScreen_;
-  std::vector<video::Screen> screens_;
-  QTimer clipboardTimer_;
-  QTimer desktopTimer_;
+  std::unique_ptr<app::Desk> desk_;
+  QTimer lookTimer_;
   QQmlApplicationEngine engine_;
   QQuickWindow* window_{};
 };

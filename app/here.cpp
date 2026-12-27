@@ -1,0 +1,48 @@
+#include "here.hpp"
+
+#include <array>
+#include <cstdlib>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace app {
+namespace {
+
+namespace fs = std::filesystem;
+
+fs::path fromEnvironment(const char* const name) {
+  const char* const value = std::getenv(name);
+  return value == nullptr ? fs::path{} : fs::path{value};
+}
+
+} // namespace
+
+fs::path folder() {
+#if defined(_WIN32)
+  return fromEnvironment("APPDATA") / "kapc";
+#elif defined(__APPLE__)
+  return fromEnvironment("HOME") / "Library" / "Application Support" / "kapc";
+#else
+  const auto data = fromEnvironment("XDG_DATA_HOME");
+  return (data.is_absolute() ? data : fromEnvironment("HOME") / ".local" / "share") / "kapc";
+#endif
+}
+
+std::string computerName() {
+  std::array<char, 256> name{};
+#ifdef _WIN32
+  auto size = static_cast<DWORD>(name.size());
+  GetComputerNameA(name.data(), &size);
+#else
+  gethostname(name.data(), name.size() - 1);
+#endif
+  const std::string full{name.data()};
+  const auto first = full.substr(0, full.find('.'));
+  return first.empty() ? "Computer" : first;
+}
+
+} // namespace app
