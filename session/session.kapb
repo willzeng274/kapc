@@ -165,6 +165,11 @@ message Type = 15 {
   down: bool               # Again while it is down to repeat it.
 }
 
+# Letters as they should appear, whatever keyboard the other computer has.
+message Write = 67 {
+  text: string<10000>
+}
+
 message Scroll = 16 {
   right: i32               # In 120ths of a step of a wheel.
   down: i32

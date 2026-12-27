@@ -69,6 +69,7 @@ add_subdirectory(desktop)
 add_subdirectory(session)
 add_subdirectory(app)
 add_subdirectory(kaplet)
+add_subdirectory(agent)
 
 include(Format)
 include(Package)
