@@ -103,6 +103,7 @@ struct Notice {
 struct View {
   std::vector<Computer> computers{};
   Settings settings{};
+  bool isClosed{};
 };
 
 // This computer. Stays connected to every other one that it is paired with, as long
@@ -167,6 +168,9 @@ public:
   // Does nothing if it is not used.
   void changeUse(const net::Key& key, const std::function<void(Use&)>& change);
   void stopUsing(const net::Key& key);
+
+  // Nobody can use this computer while it is closed, whatever they may do otherwise.
+  void close(bool on);
 
   // For the other direction. It can be ended with an answer, too.
   void answer(const net::Key& key, bool allowed);
@@ -258,6 +262,7 @@ private:
   };
   std::map<net::Key, Allowed> allowed_;
   std::map<net::Key, net::Time> callAgainAt_;
+  bool isClosed_{};
   bool changed_{true};
   net::Time published_{};
 };

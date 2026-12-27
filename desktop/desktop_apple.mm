@@ -360,6 +360,10 @@ std::vector<Need> needs() {
   return all;
 }
 
+bool startAsAdministrator() {
+  return false;
+}
+
 void ask(const Permission permission) {
   switch (permission) {
   case Permission::seeScreen:

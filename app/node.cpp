@@ -258,6 +258,19 @@ void Node::stopUsing(const net::Key& key) {
   changed_ = true;
 }
 
+void Node::close(const bool on) {
+  isClosed_ = on;
+  if (on) {
+    allowed_.clear();
+    for (const auto& [id, peer] : peers_) {
+      if (peer->session && peer->session->theirs() == session::Access::allowed) {
+        answer(peer->key, false);
+      }
+    }
+  }
+  changed_ = true;
+}
+
 void Node::answer(const net::Key& key, const bool allowed) {
   if (!allowed) {
     allowed_.erase(key);
@@ -504,7 +517,9 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     if (isAllowed && allowed->second.paused) {
       session.pauseForThem(true, link);
     }
-    if (isAllowed || (known != nullptr && known->withoutAsking)) {
+    if (isClosed_) {
+      session.answer(false, link);
+    } else if (isAllowed || (known != nullptr && known->withoutAsking)) {
       session.answer(true, link);
     }
     changed_ = true;
@@ -981,7 +996,7 @@ Time Node::publish(const Time now) {
   }
   changed_ = false;
   published_ = now;
-  parts_.onView({.computers = describe(), .settings = settings_});
+  parts_.onView({.computers = describe(), .settings = settings_, .isClosed = isClosed_});
   return now + kPublishAtMostEvery;
 }
 

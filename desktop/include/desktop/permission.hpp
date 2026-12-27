@@ -35,6 +35,9 @@ struct Need {
 
 // Also if this system never asks for it.
 [[nodiscard]] bool isAllowed(Permission permission);
+// Starts this program once more as administrator, which Windows asks about. False if the
+// user does not want that, and elsewhere. Otherwise this one has to end.
+[[nodiscard]] bool startAsAdministrator();
 // Asks the first time. After that it opens the settings, because macOS does not
 // ask twice.
 void ask(Permission permission);

@@ -6,6 +6,7 @@
 #include <desk.hpp>
 #include <desktop/permission.hpp>
 #include <here.hpp>
+#include <input/stop_key.hpp>
 #include <talks.hpp>
 
 #include <SDL3/SDL.h>
@@ -33,6 +34,12 @@ constexpr std::string_view kUsage =
     "kaplet join <invitation>   the same, and accept an invitation first\n"
     "kaplet pair <host>         the same, and pair with a code first\n"
     "kaplet invite [address]    the same, and invite another computer first\n";
+
+#ifdef __APPLE__
+constexpr std::string_view kStopKeys = "Control, Option, Command and Escape";
+#else
+constexpr std::string_view kStopKeys = "Control, Alt, Windows and Escape";
+#endif
 
 volatile std::sig_atomic_t isStopped = 0;
 
@@ -81,9 +88,11 @@ std::vector<desktop::Permission> neededFor(const app::View& view) {
   return needed;
 }
 
-// macOS asks for the local network by itself, as soon as a program uses it.
+// macOS asks for the local network by itself, as soon as a program uses it. Whether to be
+// administrator was asked at the start.
 void ask(const desktop::Permission permission) {
-  if (permission != desktop::Permission::localNetwork) {
+  if (permission != desktop::Permission::localNetwork &&
+      permission != desktop::Permission::administrators) {
     desktop::ask(permission);
   }
 }
@@ -170,9 +179,20 @@ bool run(const Wish& wish) {
     tasks->add([&conversation] { conversation.leave(); });
   }}.detach();
 
+  input::StopKey stopKey;
+  if (stopKey.works()) {
+    write(std::string{kStopKeys} + " together stop everyone who uses this computer.");
+  }
+  bool isClosed = false;
   auto lookAt = net::Clock::now();
   while (isStopped == 0) {
     tasks->run();
+    if (stopKey.wasPressed()) {
+      isClosed = !isClosed;
+      node->tell([isClosed](app::Node& each) { each.close(isClosed); });
+      write(isClosed ? "Stopped. Nobody can use this computer until you press the same keys again."
+                     : "Others can use this computer again.");
+    }
     if (const auto now = net::Clock::now(); now >= lookAt) {
       lookAt = now + kLookAtPermissionsEvery;
       requests.look(needed);
@@ -193,6 +213,10 @@ int main(const int count, char** const arguments) {
     return desktop::isAllowed(desktop::Permission::seeScreen) ? EXIT_SUCCESS : EXIT_FAILURE;
   }
   kaplet::actForItself(arguments);
+  // Otherwise others could see windows that they cannot use, without knowing why.
+  if (!desktop::isAllowed(desktop::Permission::administrators) && desktop::startAsAdministrator()) {
+    return EXIT_SUCCESS; // It goes on in a window of its own.
+  }
   const std::vector<std::string> given{arguments + 1, arguments + count};
   const std::string what = given.empty() ? "" : given[0];
   const std::string with = given.size() == 2 ? given[1] : "";

@@ -7,7 +7,10 @@
 
 #include <windows.h>
 
+#include <shellapi.h>
+
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace desktop {
@@ -139,9 +142,30 @@ std::vector<Need> needs() {
   return {{Permission::administrators,
            isAllowed(Permission::administrators) ? State::allowed : State::missing, "Administrator",
            "Lets other devices use windows of programs that run as administrator",
-           "Start it with Run as administrator. Everything else works without.", true}};
+           "Without it, other devices see those windows and can do nothing in them.", true}};
 }
-void ask(Permission) {}
+bool startAsAdministrator() {
+  constexpr DWORD kLongest = 32768;
+  std::wstring path(kLongest, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), kLongest));
+  // What comes after the name of the program, as it was given.
+  const std::wstring line{GetCommandLineW()};
+  const auto end = line.starts_with(L'"') ? line.find(L'"', 1) + 1 : line.find(L' ');
+  const auto arguments = end < line.size() ? line.substr(end) : std::wstring{};
+  SHELLEXECUTEINFOW start{};
+  start.cbSize = sizeof(start);
+  start.lpVerb = L"runas";
+  start.lpFile = path.c_str();
+  start.lpParameters = arguments.c_str();
+  start.nShow = SW_SHOWNORMAL;
+  return ShellExecuteExW(&start) != 0;
+}
+
+void ask(const Permission permission) {
+  if (permission == Permission::administrators && startAsAdministrator()) {
+    std::exit(EXIT_SUCCESS);
+  }
+}
 void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {

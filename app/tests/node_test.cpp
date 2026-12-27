@@ -583,3 +583,22 @@ TEST_CASE("an invitation ends, and only works for who made it") {
   CHECK(two.desk.settings.known.empty());
   CHECK(two.laptop.settings.known.empty());
 }
+
+TEST_CASE("nobody can use a computer that is closed, not even who may do it at any time") {
+  Two two;
+  two.pair();
+  two.desk.node().changeSettings(
+      [](Settings& settings) { settings.known.front().withoutAsking = true; });
+  two.laptop.node().use(two.desk.key());
+  REQUIRE(two.eventually([&] { return two.isUsed(); }));
+
+  two.desk.node().close(true);
+  CHECK(two.eventually([&] { return two.desk.watching == 0 && !two.desk.controlled; }));
+  CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::ended); }));
+  two.laptop.node().use(two.desk.key());
+  CHECK(!two.world.runUntil([&] { return two.desk.watching > 0 || two.desk.controlled; }, 10s));
+
+  two.desk.node().close(false);
+  two.laptop.node().use(two.desk.key());
+  CHECK(two.eventually([&] { return two.isUsed(); }));
+}

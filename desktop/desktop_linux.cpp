@@ -136,6 +136,10 @@ bool isAllowed(const Permission permission) {
   return (permission != Permission::seeScreen && permission != Permission::useInput) ||
          whyNoScreen().empty();
 }
+bool startAsAdministrator() {
+  return false;
+}
+
 void ask(Permission) {}
 void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
