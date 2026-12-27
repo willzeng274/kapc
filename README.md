@@ -12,6 +12,17 @@ On macOS, the settings of kapc show what the system still has to allow. Control,
 
 On Linux it needs X11. On Windows it has only been tested in Wine, where the screen cannot be captured.
 
+### Without a window
+
+`kaplet` comes with kapc and lets others use this computer from a terminal, for example on a server. It is the same computer for the others, so everything that is paired with kapc is paired with kaplet. Only one of them can run at a time.
+
+```sh
+kaplet              # let paired computers use this one
+kaplet pair <host>  # pair with another one first
+```
+
+It asks in the terminal before it lets anyone in. Without a terminal, only computers that were allowed always get in. On macOS it is in `kapc.app/Contents/MacOS`, and may do there what kapc may do.
+
 ## Build
 
 You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, and PulseAudio. Installing [ccache](https://ccache.dev) makes rebuilds faster.

@@ -2,6 +2,7 @@
 if(APPLE)
   install(TARGETS kapc BUNDLE DESTINATION . COMPONENT kapc)
   install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
+  install(TARGETS kaplet RUNTIME DESTINATION kapc.app/Contents/MacOS COMPONENT kapc)
   install(
     DIRECTORY "$<TARGET_BUNDLE_DIR:kapc-microphone>"
     DESTINATION kapc.app/Contents/Resources
@@ -12,12 +13,12 @@ if(APPLE)
   install(SCRIPT "${CMAKE_BINARY_DIR}/Sign.cmake" COMPONENT kapc)
   set(CPACK_GENERATOR DragNDrop)
 elseif(WIN32)
-  install(TARGETS kapc RUNTIME DESTINATION bin COMPONENT kapc)
+  install(TARGETS kapc kaplet RUNTIME DESTINATION bin COMPONENT kapc)
   install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
   install(DIRECTORY "${FFMPEG_DLLS}/" DESTINATION bin COMPONENT kapc FILES_MATCHING PATTERN "*.dll")
   set(CPACK_GENERATOR ZIP)
 else()
-  install(TARGETS kapc RUNTIME DESTINATION bin COMPONENT kapc)
+  install(TARGETS kapc kaplet RUNTIME DESTINATION bin COMPONENT kapc)
   install(FILES app/package/kapc.desktop DESTINATION share/applications COMPONENT kapc)
   install(FILES app/package/kapc.png DESTINATION share/icons/hicolor/256x256/apps COMPONENT kapc)
   set(CPACK_GENERATOR DEB)

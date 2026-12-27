@@ -67,6 +67,7 @@ add_subdirectory(sound)
 add_subdirectory(desktop)
 add_subdirectory(session)
 add_subdirectory(app)
+add_subdirectory(kaplet)
 
 include(Format)
 include(Package)

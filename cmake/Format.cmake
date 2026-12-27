@@ -2,7 +2,7 @@
 find_program(CLANG_FORMAT clang-format)
 if(CLANG_FORMAT)
   set(SOURCES)
-  foreach(DIRECTORY kapb net video input clipboard sound desktop session app)
+  foreach(DIRECTORY kapb net video input clipboard sound desktop session app kaplet)
     file(GLOB_RECURSE FOUND CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${DIRECTORY}/*.[ch]pp"
          "${CMAKE_SOURCE_DIR}/${DIRECTORY}/*.mm")
     list(APPEND SOURCES ${FOUND})
