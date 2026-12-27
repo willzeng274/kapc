@@ -1,5 +1,7 @@
 #include "desk.hpp"
 
+#include <desktop/permission.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -50,6 +52,16 @@ std::chrono::milliseconds Desk::look() {
   if (auto screens = findScreens_(); screens != screens_) {
     screens_ = screens;
     node_.tell([screens = std::move(screens)](Node& node) { node.setScreens(screens); });
+  }
+  using desktop::Permission;
+  Condition condition{.status = desktop::currentStatus(),
+                      .seesScreen = desktop::isAllowed(Permission::seeScreen),
+                      .usesInput = desktop::isAllowed(Permission::useInput)};
+  if (condition != condition_) {
+    condition_ = condition;
+    node_.tell([condition = std::move(condition)](Node& node) {
+      node.setStatus(condition.status, condition.seesScreen, condition.usesInput);
+    });
   }
   return next;
 }

@@ -10,6 +10,9 @@ namespace desktop {
 // keyboard through the portal of the desktop.
 [[nodiscard]] bool usesWayland();
 
+// What the system knows about the session of its user. False if it does not know.
+[[nodiscard]] bool isSessionLocked();
+
 // The desktop asks its user once, and remembers the answer for this program. Only on Linux.
 // From any thread. See the RemoteDesktop portal in
 // https://flatpak.github.io/xdg-desktop-portal/docs

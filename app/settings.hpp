@@ -6,6 +6,7 @@
 #include <session/session.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -44,6 +45,7 @@ struct Known {
   std::optional<int> leastPerSecond{};
   Route route{Route::either};
   session::May may{};
+  std::chrono::system_clock::time_point lastSeen{};
   bool operator==(const Known&) const = default;
 };
 

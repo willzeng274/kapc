@@ -603,3 +603,32 @@ TEST_CASE("nobody can use a computer that is closed, not even who may do it at a
   two.laptop.node().use(two.desk.key());
   CHECK(two.eventually([&] { return two.isUsed(); }));
 }
+
+TEST_CASE("a computer tells the others how it is, and what each may do") {
+  using session::Allows;
+  Two two;
+  two.pair();
+  const auto about = [&] { return two.laptop.sees(two.desk).about; };
+  CHECK(!about());
+
+  const desktop::Status status{.system = "Test 1", .battery = 80, .isCharging = true};
+  two.desk.node().setStatus(status, true, false);
+  REQUIRE(two.eventually([&] { return about().has_value(); }));
+  CHECK(about()->status == status);
+  CHECK(about()->screen == Allows::yes);
+  CHECK(about()->input == Allows::notTheSystem);
+
+  two.desk.node().changeSettings(
+      [](Settings& settings) { settings.known.front().may.screen = false; });
+  CHECK(two.eventually([&] { return about()->screen == Allows::no; }));
+  two.desk.node().setStatus({.system = "Test 1", .isLocked = true}, true, true);
+  CHECK(two.eventually([&] { return about()->status.isLocked && !about()->status.battery; }));
+  two.desk.node().close(true);
+  CHECK(two.eventually([&] { return about()->isClosed; }));
+
+  // Both know when they last saw each other, also after a restart.
+  two.desk.stop();
+  CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage != Stage::connected; }));
+  CHECK(!about());
+  CHECK(two.laptop.sees(two.desk).lastSeen > std::chrono::system_clock::now() - 1min);
+}

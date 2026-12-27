@@ -150,7 +150,7 @@ struct Pair {
     REQUIRE(invitation);
     laptop.node.tell([invitation = *invitation](app::Node& node) { node.join(invitation); });
     REQUIRE(eventually(
-        [&] { return textOf(call("devices")).find("\"connected\": true") != std::string::npos; }));
+        [&] { return textOf(call("devices")).find("\"online\": true") != std::string::npos; }));
   }
 };
 
@@ -214,6 +214,26 @@ TEST_CASE("an agent uses a device as far as the person there allows it") {
   CHECK(Pair::textOf(side) == "320 x 180 pixels");
   CHECK(works("click", {{"x", 0}, {"y", 0}}));
   CHECK(log.has("move 640 0"));
+}
+
+TEST_CASE("an agent knows how a device is before it uses it") {
+  Pair pair;
+  pair.join();
+  const auto device = [&] { return json::parse(Pair::textOf(pair.call("devices")))[0]; };
+  pair.laptop.node.tell([](app::Node& node) {
+    node.setStatus({.system = "Test 1", .isLocked = true, .battery = 42}, true, false);
+  });
+  REQUIRE(pair.eventually([&] { return device().contains("system"); }));
+  auto now = device();
+  CHECK(now["online"] == true);
+  CHECK(now["route"].is_string());
+  CHECK(now["round_trip_ms"].is_number());
+  CHECK(now["locked"] == true);
+  CHECK(now["battery"]["percent"] == 42);
+  CHECK(now["allows"]["screen"] == "not yet, the person is asked when you try");
+  pair.laptop.allow({});
+  CHECK(pair.eventually([&] { return device()["allows"]["screen"] == "yes"; }));
+  CHECK(device()["allows"]["input"] == "the person said yes, but the system does not allow it yet");
 }
 
 TEST_CASE("the person at the device can end it") {

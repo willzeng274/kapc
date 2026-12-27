@@ -128,6 +128,7 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
     if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
       const auto* const known = settings_.find(peer->key);
       peer->session->setMay(known == nullptr ? session::May{} : known->may, *link);
+      tellAbout(*peer, *link);
       applyUse(*peer); // Some of them say how.
     }
   }
@@ -266,6 +267,7 @@ void Node::close(const bool on) {
       }
     }
   }
+  setStatus(status_, seesScreen_, usesInput_); // So that nobody tries for nothing.
   changed_ = true;
 }
 
@@ -346,6 +348,34 @@ void Node::acceptFile(const net::Key& key, const std::uint32_t id,
 void Node::stopFile(const net::Key& key, const std::uint32_t id, const bool sending) {
   files_[key].stop(id, sending, linkTo(key));
   changed_ = true;
+}
+
+void Node::setStatus(const desktop::Status& status, const bool seesScreen, const bool usesInput) {
+  status_ = status;
+  seesScreen_ = seesScreen;
+  usesInput_ = usesInput;
+  for (const auto& [id, peer] : peers_) {
+    if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
+      tellAbout(*peer, *link);
+    }
+  }
+}
+
+void Node::tellAbout(Peer& peer, net::Link& link) const {
+  const auto* const known = settings_.find(peer.key);
+  if (known == nullptr || status_.system.empty()) { // Nobody said yet how it is.
+    return;
+  }
+  using session::Allows;
+  const auto combine = [](const bool person, const bool system) {
+    return !person ? Allows::no : system ? Allows::yes : Allows::notTheSystem;
+  };
+  peer.session->tellAbout({.status = status_,
+                           .screen = combine(known->may.screen, seesScreen_),
+                           .input = combine(known->may.input, usesInput_),
+                           .clipboard = combine(known->may.clipboard, true),
+                           .isClosed = isClosed_},
+                          link);
 }
 
 void Node::setScreens(std::vector<video::Screen> screens) {
@@ -596,6 +626,10 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     const auto closed = std::move(peer->second);
     peers_.erase(peer);
     remember(*closed);
+    if (auto* const known = settings_.find(closed->key); known != nullptr && closed->session) {
+      known->lastSeen = std::chrono::system_clock::now();
+      parts_.onSettings(settings_);
+    }
     callAgainAt_[closed->key] = now;
     // One that is paired already can close a connection that it does not need.
     // Strangers can come and go, so only if one of the two people began to pair.
@@ -812,6 +846,7 @@ void Node::startSession(Peer& peer) {
     known->addresses.insert(known->addresses.begin(), place);
     known->addresses.resize(std::min(known->addresses.size(), kMostAddresses));
   }
+  known->lastSeen = std::chrono::system_clock::now();
   parts_.onSettings(settings_);
 
   auto parts = parts_.session();
@@ -824,6 +859,7 @@ void Node::startSession(Peer& peer) {
     chats_[peer.key].start(*link);
     files_[peer.key].resume(*link);
     peer.session->setMay(known->may, *link);
+    tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
     applyUse(peer);
@@ -914,6 +950,7 @@ std::vector<Computer> Node::describe() {
   for (const auto& known : settings_.known) {
     auto& computer = add(known.key, known.name);
     computer.known = true;
+    computer.lastSeen = known.lastSeen;
     if (const auto use = uses_.find(known.key); use != uses_.end()) {
       computer.use = use->second;
     }
@@ -958,6 +995,7 @@ std::vector<Computer> Node::describe() {
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
     computer.staysAwake = session.staysAwake();
+    computer.about = session.about();
     computer.screens = session.viewer().screens();
     computer.watched = peer->applied.wish.screen;
     computer.dark = session.viewer().dark();

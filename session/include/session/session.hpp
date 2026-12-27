@@ -1,5 +1,6 @@
 #pragma once
 
+#include <desktop/status.hpp>
 #include <session/chat.hpp>
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
@@ -33,6 +34,21 @@ struct May {
   bool input{true};  // Use the mouse and the keyboard.
   bool clipboard{true};
   bool operator==(const May&) const = default;
+};
+
+enum class Allows : std::uint8_t {
+  no = 1, // The person there is asked when it is wanted.
+  yes,
+  notTheSystem, // The person did, but the system does not yet.
+};
+// How a computer is, and what the other one may do there.
+struct About {
+  desktop::Status status{};
+  Allows screen{Allows::no};
+  Allows input{Allows::no};
+  Allows clipboard{Allows::no};
+  bool isClosed{};
+  bool operator==(const About&) const = default;
 };
 
 // Everything that goes on between this computer and another one that it is
@@ -83,6 +99,13 @@ public:
   void stopShowing(net::Link& link);
   void takeBack(net::Link& link);
 
+  // ---- how they are ----
+
+  // Only sends what is new.
+  void tellAbout(const About& about, net::Link& link);
+  // Nothing until the other computer told.
+  [[nodiscard]] const std::optional<About>& about() const { return about_; }
+
   // ---- staying awake to be reached later ----
 
   void askToStayAwake(bool on, net::Link& link);
@@ -123,6 +146,8 @@ private:
   Access ours_{};
   Access theirs_{};
   May may_;
+  std::optional<About> about_;
+  std::optional<About> told_;
   Pause paused_;
   Pause pausedForThem_;
   std::optional<bool> wantsUsAwake_;

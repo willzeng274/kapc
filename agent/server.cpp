@@ -7,7 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cmath>
+#include <ctime>
 #include <functional>
+#include <iomanip>
+#include <sstream>
 #include <utility>
 
 namespace agent {
@@ -55,7 +60,12 @@ json tools() {
   const Field x{"x", "number", "Pixels from the left of the last picture"};
   const Field y{"y", "number", "Pixels from the top of the last picture"};
   return json::array(
-      {tool("devices", "Lists the devices, whether they are connected, and what they allow.", {}),
+      {tool("devices",
+            "Lists the devices: whether each is online or when it last was, its address, delay, "
+            "system, battery, whether it is locked, and what it allows. Costs nothing, so look "
+            "here before you use one. One that sleeps or lost its network shows as offline within "
+            "15 seconds.",
+            {}),
        tool("invite",
             "Adds a device. Gives a text that the person opens there. It works once and for an "
             "hour.",
@@ -80,7 +90,9 @@ json tools() {
              y,
              {"down", "integer", "Steps down, or up if it is negative", false},
              {"right", "integer", "Steps to the right, or left if it is negative", false}}),
-       tool("write", "Writes text where the cursor is, in any language. A new line presses enter.",
+       tool("write",
+            "Writes text where the cursor is. A new line presses enter. Linux with Wayland leaves "
+            "out letters that its keyboard does not have, so look at the result there.",
             {device, {"text", "string", "What to write"}}),
        tool("press", "Presses keys together.",
             {device, {"keys", "string", "Such as enter, cmd+c or ctrl+shift+t"}}),
@@ -125,6 +137,62 @@ input::Button buttonIn(const json& given) {
     }
   }
   throw Problem{"There is no button called " + name + "."};
+}
+
+const char* toText(const session::Allows allows) {
+  switch (allows) {
+  case session::Allows::no:
+    return "not yet, the person is asked when you try";
+  case session::Allows::yes:
+    return "yes";
+  case session::Allows::notTheSystem:
+    return "the person said yes, but the system does not allow it yet";
+  }
+  return "unknown";
+}
+
+// In UTC, as in ISO 8601.
+std::string toText(const std::chrono::system_clock::time_point time) {
+  const auto seconds = std::chrono::system_clock::to_time_t(time);
+  std::ostringstream out;
+  out << std::put_time(std::gmtime(&seconds), "%FT%TZ");
+  return out.str();
+}
+
+json describe(const app::Computer& device) {
+  const bool isOnline = device.stage == app::Stage::connected;
+  json result{{"name", device.name}, {"id", idOf(device.key)}, {"online", isOnline}};
+  if (!isOnline) {
+    if (device.lastSeen != std::chrono::system_clock::time_point{}) {
+      result["last_seen"] = toText(device.lastSeen);
+    }
+    return result;
+  }
+  result["address"] = device.address;
+  result["route"] = device.inTailnet ? "tailscale" : "local network";
+  result["round_trip_ms"] = std::round(static_cast<double>(device.roundTrip.count()) / 100) / 10;
+  if (const auto& about = device.about) {
+    const auto& status = about->status;
+    result["system"] = status.system;
+    result["locked"] = status.isLocked;
+    if (status.battery) {
+      result["battery"] = {{"percent", *status.battery}, {"charging", status.isCharging}};
+    }
+    if (about->isClosed) {
+      result["stopped"] = "Someone there pressed the stop key. Ask them before you try again.";
+    }
+    result["allows"] = {{"screen", toText(about->screen)}, {"input", toText(about->input)}};
+  }
+  if (device.use) {
+    result["in_use_by_you"] = true;
+    for (const auto& screen : device.screens) {
+      result["screens"].push_back({{"screen", screen.id},
+                                   {"name", screen.name},
+                                   {"width", screen.pixels.width},
+                                   {"height", screen.pixels.height}});
+    }
+  }
+  return result;
 }
 
 } // namespace
@@ -216,18 +284,7 @@ json Server::call(const std::string& tool, const json& given) {
 json Server::list() {
   json result = json::array();
   for (const auto& device : devices_.list()) {
-    json each{{"name", device.name},
-              {"id", idOf(device.key)},
-              {"connected", device.stage == app::Stage::connected}};
-    for (const auto& screen : device.screens) {
-      each["screens"].push_back({{"screen", screen.id}, {"name", screen.name}});
-    }
-    if (device.use) {
-      each["in_use"] = true;
-      each["shows_screen"] = device.dark == session::Dark::no;
-      each["allows_input"] = device.mayControl.value_or(false);
-    }
-    result.push_back(std::move(each));
+    result.push_back(describe(device));
   }
   return json::array(
       {text(result.empty() ? "There are no devices yet. Use invite to add one."

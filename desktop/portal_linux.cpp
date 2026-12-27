@@ -101,6 +101,27 @@ bool usesWayland() {
   return display != nullptr && *display != '\0';
 }
 
+bool isSessionLocked() {
+  static std::mutex mutex;
+  static Bus bus;
+  const std::lock_guard lock{mutex};
+  if (!bus) {
+    sd_bus* opened = nullptr;
+    if (sd_bus_open_system(&opened) < 0) {
+      return false;
+    }
+    bus.reset(opened);
+  }
+  int isLocked = 0;
+  if (sd_bus_get_property_trivial(
+          bus.get(), "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+          "org.freedesktop.login1.Session", "LockedHint", nullptr, 'b', &isLocked) < 0 &&
+      sd_bus_is_open(bus.get()) <= 0) {
+    bus.reset();
+  }
+  return isLocked != 0;
+}
+
 struct Portal::Connection {
   std::mutex mutex; // For all of these. A bus is only for one thread at a time.
   Bus bus;

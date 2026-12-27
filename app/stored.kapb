@@ -29,6 +29,7 @@ message Known = 2 {
   added keeps_screen: bool # What it may not do here. Files from before allow everything.
   added keeps_input: bool
   added keeps_clipboard: bool
+  added last_seen: u64     # Seconds since 1970.
 }
 
 # Only for one that is not as it was at first.

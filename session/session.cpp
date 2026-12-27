@@ -7,6 +7,12 @@
 
 namespace session {
 
+namespace {
+
+constexpr int kNoBattery = 255;
+
+} // namespace
+
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices} {}
@@ -69,6 +75,24 @@ void Session::stopForThem() {
   sound_.stopForThem();
 }
 
+void Session::tellAbout(const About& about, net::Link& link) {
+  if (told_ == about) {
+    return;
+  }
+  told_ = about;
+  constexpr std::size_t kLongest = 100;
+  const auto& status = about.status;
+  send(Report{.system = status.system.substr(0, kLongest),
+              .screen = static_cast<Reported>(about.screen),
+              .input = static_cast<Reported>(about.input),
+              .clipboard = static_cast<Reported>(about.clipboard),
+              .closed = about.isClosed,
+              .locked = status.isLocked,
+              .battery = static_cast<std::uint8_t>(status.battery.value_or(kNoBattery)),
+              .charging = status.isCharging},
+       net::Stream::control, link);
+}
+
 void Session::askToStayAwake(const bool on, net::Link& link) {
   send(KeepAwake{.on = on}, net::Stream::control, link);
 }
@@ -126,6 +150,19 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     } else {
       paused_.byThem = pause->on;
     }
+    return true;
+  }
+  if (const auto about = kapb::decode<Report>(message)) {
+    about_ = {.status = {.system = std::string{about->system},
+                         .isLocked = about->locked,
+                         .battery = about->battery == kNoBattery
+                                        ? std::nullopt
+                                        : std::optional<int>{about->battery},
+                         .isCharging = about->charging},
+              .screen = static_cast<Allows>(about->screen),
+              .input = static_cast<Allows>(about->input),
+              .clipboard = static_cast<Allows>(about->clipboard),
+              .isClosed = about->closed};
     return true;
   }
   if (const auto keep = kapb::decode<KeepAwake>(message)) {

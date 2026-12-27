@@ -4,17 +4,20 @@
 #include <desktop/pointer.hpp>
 #include <desktop/portal.hpp>
 #include <desktop/power.hpp>
+#include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
 
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/dpms.h>
 #include <X11/extensions/scrnsaver.h>
+#undef Status // X11 means int, and we do not.
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -200,3 +203,48 @@ bool setStartsAtLogin(const bool starts) {
 }
 
 } // namespace desktop
+// ---- status ----
+
+namespace {
+
+std::string systemName() {
+  constexpr std::string_view kName = "PRETTY_NAME=";
+  std::ifstream file{"/etc/os-release"};
+  for (std::string line; std::getline(file, line);) {
+    if (line.starts_with(kName)) {
+      auto name = line.substr(kName.size());
+      std::erase(name, '"');
+      return name;
+    }
+  }
+  return "Linux";
+}
+
+void addBattery(Status& status) {
+  std::error_code ignored;
+  for (const auto& supply : fs::directory_iterator{"/sys/class/power_supply", ignored}) {
+    const auto read = [&](const char* const name) {
+      std::string value;
+      std::ifstream{supply.path() / name} >> value;
+      return value;
+    };
+    // Mice and keyboards have some too, but do not run the computer.
+    if (read("type") != "Battery" || read("scope") == "Device") {
+      continue;
+    }
+    if (const auto left = read("capacity"); !left.empty()) {
+      status.battery = std::atoi(left.c_str());
+      status.isCharging = read("status") != "Discharging";
+    }
+  }
+}
+
+} // namespace
+
+Status currentStatus() {
+  static const auto system = systemName();
+  Status status{.system = system, .isLocked = isSessionLocked()};
+  addBattery(status);
+  return status;
+}
+

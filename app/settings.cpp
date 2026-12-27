@@ -114,7 +114,9 @@ Loaded load(const fs::path& file) {
                                 .route = toRoute(known->route),
                                 .may = {.screen = !known->keeps_screen.value_or(false),
                                         .input = !known->keeps_input.value_or(false),
-                                        .clipboard = !known->keeps_clipboard.value_or(false)}});
+                                        .clipboard = !known->keeps_clipboard.value_or(false)},
+                                .lastSeen = std::chrono::system_clock::time_point{
+                                    std::chrono::seconds{known->last_seen.value_or(0)}}});
     }
   }
   return {.settings = std::move(settings)};
@@ -146,21 +148,25 @@ bool save(const Settings& settings, const fs::path& file) {
     for (const auto& address : known.addresses) {
       addresses += address + "\n";
     }
-    addRecord(records,
-              stored::Known{.key = copy<WireKey>(known.key),
-                            .name = known.name,
-                            .without_asking = known.withoutAsking,
-                            .wants_us_awake = known.wantsUsAwake,
-                            .addresses = addresses,
-                            .quality = static_cast<std::uint8_t>(
-                                known.quality ? static_cast<int>(*known.quality) : 0),
-                            .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
-                            .least_per_second =
-                                static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
-                            .route = static_cast<std::uint8_t>(known.route),
-                            .keeps_screen = !known.may.screen,
-                            .keeps_input = !known.may.input,
-                            .keeps_clipboard = !known.may.clipboard});
+    addRecord(
+        records,
+        stored::Known{
+            .key = copy<WireKey>(known.key),
+            .name = known.name,
+            .without_asking = known.withoutAsking,
+            .wants_us_awake = known.wantsUsAwake,
+            .addresses = addresses,
+            .quality =
+                static_cast<std::uint8_t>(known.quality ? static_cast<int>(*known.quality) : 0),
+            .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
+            .least_per_second = static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
+            .route = static_cast<std::uint8_t>(known.route),
+            .keeps_screen = !known.may.screen,
+            .keeps_input = !known.may.input,
+            .keeps_clipboard = !known.may.clipboard,
+            .last_seen = static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::seconds>(known.lastSeen.time_since_epoch())
+                    .count())});
   }
   return writeRecords(file, records);
 }

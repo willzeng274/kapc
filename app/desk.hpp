@@ -4,6 +4,7 @@
 
 #include <clipboard/clipboard.hpp>
 #include <desktop/power.hpp>
+#include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
 #include <video/screen.hpp>
 
@@ -40,6 +41,13 @@ private:
   std::unique_ptr<desktop::StayAwake> awake_;
   std::unique_ptr<desktop::VirtualScreen> virtualScreen_;
   std::vector<video::Screen> screens_;
+  struct Condition {
+    desktop::Status status;
+    bool seesScreen{};
+    bool usesInput{};
+    bool operator==(const Condition&) const = default;
+  };
+  std::optional<Condition> condition_;
   net::Time lookAtDesktopAt_{};
 };
 

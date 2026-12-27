@@ -51,6 +51,7 @@ struct Computer {
   std::string address{}; // Where it is now.
   bool inTailnet{};      // Reached through Tailscale.
   bool known{};
+  std::chrono::system_clock::time_point lastSeen{}; // When it was connected. Zero for never.
   bool nearby{};
   Stage stage{};
   std::string code{};
@@ -71,6 +72,7 @@ struct Computer {
   bool wantsScreen{};
   bool wantsInput{};
   std::optional<bool> staysAwake{};
+  std::optional<session::About> about{}; // Nothing until it told, or if it is too old for that.
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
   session::Dark dark{};
@@ -195,6 +197,8 @@ public:
   void stopFile(const net::Key& key, std::uint32_t id, bool sending);
 
   void setScreens(std::vector<video::Screen> screens);
+  // Others hear of it. The last two are whether the system lets us do that.
+  void setStatus(const desktop::Status& status, bool seesScreen, bool usesInput);
   // To every computer that we use, or that uses us.
   void sendCopied(const clipboard::Content& content);
 
@@ -246,7 +250,12 @@ private:
   Settings settings_;
   net::Key own_;
   net::Endpoint endpoint_;
+  void tellAbout(Peer& peer, net::Link& link) const;
+
   std::vector<video::Screen> screens_;
+  desktop::Status status_;
+  bool seesScreen_{};
+  bool usesInput_{};
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;

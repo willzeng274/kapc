@@ -299,3 +299,23 @@ message Sound = 51 {
   sound: bytes<550>        # 10 ms in Opus.
   before: bytes<550>       # The packet before it once more.
 }
+
+# ---- how the other computer is ----
+
+enum Reported : u8 {
+  no = 1                   # The person there is asked when it is wanted.
+  yes = 2
+  not_the_system = 3       # The person did, but the system does not yet.
+}
+
+# From each side once it is connected, and whenever something in it changes.
+message Report = 68 {
+  system: string<100>
+  screen: Reported
+  input: Reported
+  clipboard: Reported
+  closed: bool             # Someone there stopped everyone until further notice.
+  locked: bool
+  battery: u8              # Up to 100. 255 if there is none.
+  charging: bool
+}
