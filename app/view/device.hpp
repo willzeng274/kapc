@@ -51,7 +51,8 @@ class Device final : public QObject {
   Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
 
   // While it uses us.
-  Q_PROPERTY(bool asks READ asks NOTIFY changed)
+  // What it asks for, and nobody answered yet.
+  Q_PROPERTY(Question question READ question NOTIFY changed)
   Q_PROPERTY(bool usesUs READ usesUs NOTIFY changed)
   Q_PROPERTY(bool watchesUs READ watchesUs NOTIFY changed)
   Q_PROPERTY(bool controlsUs READ controlsUs NOTIFY changed)
@@ -60,6 +61,9 @@ class Device final : public QObject {
 
   // What is set for it.
   Q_PROPERTY(bool withoutAsking READ withoutAsking WRITE setWithoutAsking NOTIFY changed)
+  Q_PROPERTY(bool maySeeScreen READ maySeeScreen WRITE setMaySeeScreen NOTIFY changed)
+  Q_PROPERTY(bool mayUseInput READ mayUseInput WRITE setMayUseInput NOTIFY changed)
+  Q_PROPERTY(bool mayUseClipboard READ mayUseClipboard WRITE setMayUseClipboard NOTIFY changed)
   Q_PROPERTY(bool staysAwake READ staysAwake WRITE setStaysAwake NOTIFY changed)
   // These are 0 for what is in the settings.
   Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY changed)
@@ -94,6 +98,9 @@ public:
   enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
+  enum class Question { Nothing, Use, Screen, Input };
+  Q_ENUM(Question)
+
   enum class File { Offered, Moving, Waiting, Done, Declined, Cancelled, Failed };
   Q_ENUM(File)
 
@@ -126,7 +133,8 @@ public:
   [[nodiscard]] QString whyDark() const;
   [[nodiscard]] QVariantMap statistics() const;
 
-  [[nodiscard]] bool asks() const { return computer_.theirs == session::Access::asked; }
+  [[nodiscard]] Question question() const { return question_; }
+  void setQuestion(Question question);
   [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
   [[nodiscard]] bool watchesUs() const { return computer_.watchesUs; }
   [[nodiscard]] bool controlsUs() const { return computer_.controlsUs; }
@@ -134,6 +142,9 @@ public:
   [[nodiscard]] bool pausedItself() const { return computer_.pausedForThem.byThem; }
 
   [[nodiscard]] bool withoutAsking() const { return known_.withoutAsking; }
+  [[nodiscard]] bool maySeeScreen() const { return known_.may.screen; }
+  [[nodiscard]] bool mayUseInput() const { return known_.may.input; }
+  [[nodiscard]] bool mayUseClipboard() const { return known_.may.clipboard; }
   [[nodiscard]] bool staysAwake() const { return computer_.staysAwake.value_or(false); }
   [[nodiscard]] int quality() const {
     return known_.quality ? static_cast<int>(*known_.quality) : 0;
@@ -164,6 +175,9 @@ public:
   void setScreen(int index);
   void setHeldBack(bool on);
   void setWithoutAsking(bool on);
+  void setMaySeeScreen(bool on);
+  void setMayUseInput(bool on);
+  void setMayUseClipboard(bool on);
   void setStaysAwake(bool on);
   void setQuality(int quality);
   void setPerSecond(int perSecond);
@@ -175,7 +189,6 @@ public slots:
   void stop();
   void end(); // Whichever of the two uses the other.
   void nextScreen();
-  void allow(bool allowed);
   void stopShowing();
   void takeBack();
 
@@ -203,6 +216,7 @@ private:
 
   const Tell tell_;
   const net::Key key_;
+  Question question_{Question::Nothing};
   app::Computer computer_;
   app::Known known_;
   app::Stream stream_;

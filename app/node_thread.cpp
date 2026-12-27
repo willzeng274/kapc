@@ -10,10 +10,19 @@
 namespace app {
 namespace {
 
+constexpr auto kWaitForPort = std::chrono::seconds{3};
+constexpr auto kTryPortEvery = std::chrono::milliseconds{100};
+
 std::unique_ptr<net::Wire> open(const std::uint16_t port) {
+  // The program before this one may just be closing.
   auto socket = net::Socket::open(port);
+  for (const auto end = net::Clock::now() + kWaitForPort; !socket && net::Clock::now() < end;) {
+    std::this_thread::sleep_for(kTryPortEvery);
+    socket = net::Socket::open(port);
+  }
   if (!socket) {
-    throw std::runtime_error{"port " + std::to_string(port) + " is used by another program"};
+    throw std::runtime_error{"port " + std::to_string(port) +
+                             " is used by another program, maybe kapc or kaplet"};
   }
   return std::make_unique<net::TailnetWire>(std::make_unique<net::Socket>(std::move(*socket)));
 }

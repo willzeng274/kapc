@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../questions.hpp"
 #include "device.hpp"
 #include "preferences.hpp"
 #include "tailnet.hpp"
@@ -72,7 +73,10 @@ public slots:
            view::Device* from = nullptr);
   void dismiss() { say({}); }
   void look(bool active = true);
-  void pair(const QString& address);
+  // An address, or an invitation.
+  void pair(const QString& text);
+  // To what asking asks for.
+  void answer(bool allowed);
   void pairNearby(int row);
 
 signals:
@@ -104,6 +108,8 @@ private:
   std::vector<Device*> strangers_; // On the local network.
   Device* used_{};
   bool isUsed_{};
+  app::Questions questions_;
+  std::optional<app::Question> question_;
   Device* asking_{};
   Device* pairing_{};
   QString message_;

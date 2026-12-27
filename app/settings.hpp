@@ -3,7 +3,7 @@
 #include "shortcuts.hpp"
 
 #include <net/crypto.hpp>
-#include <session/screen_viewer.hpp>
+#include <session/session.hpp>
 
 #include <array>
 #include <cstdint>
@@ -43,6 +43,7 @@ struct Known {
   std::optional<int> perSecond{};
   std::optional<int> leastPerSecond{};
   Route route{Route::either};
+  session::May may{};
   bool operator==(const Known&) const = default;
 };
 

@@ -37,7 +37,8 @@ Settings example() {
                             .addresses = {"laptop.local", "192.0.2.7"},
                             .quality = app::Quality::saver,
                             .perSecond = 120,
-                            .route = app::Route::tailnet});
+                            .route = app::Route::tailnet,
+                            .may = {.input = false}});
   settings.known.push_back({.key = net::makeKeyPair().open, .name = "Desk", .addresses = {}});
   return settings;
 }

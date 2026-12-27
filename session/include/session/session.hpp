@@ -27,6 +27,14 @@ struct Pause {
 
 enum class Access : std::uint8_t { none, asked, allowed, refused };
 
+// What the other computer may do here once it may use this one, each for itself.
+struct May {
+  bool screen{true}; // See it, and hear what plays.
+  bool input{true};  // Use the mouse and the keyboard.
+  bool clipboard{true};
+  bool operator==(const May&) const = default;
+};
+
 // Everything that goes on between this computer and another one that it is
 // connected to and trusts.
 class Session {
@@ -60,10 +68,15 @@ public:
   // asked until someone answers it.
   [[nodiscard]] Access theirs() const { return theirs_; }
   void answer(bool allowed, net::Link& link);
+  // Holds at once.
+  void setMay(const May& may, net::Link& link);
+  // Whether it waits for something that it may not do.
+  [[nodiscard]] bool wantsScreen() const { return !may_.screen && host_.isWatched(); }
+  [[nodiscard]] bool wantsInput() const { return !may_.input && control_.isWanted(); }
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }
-  [[nodiscard]] bool isWatched() const { return host_.isWatched(); }
+  [[nodiscard]] bool isWatched() const { return may_.screen && host_.isWatched(); }
   void pauseForThem(bool on, net::Link& link);
   [[nodiscard]] const Pause& pausedForThem() const { return pausedForThem_; }
   // They stay allowed to start again.
@@ -82,10 +95,14 @@ public:
   // ---- both ----
 
   SoundShare& sound() { return sound_; }
-  // One of them uses the other. Only then they have one clipboard.
+  // One of them uses the other.
   [[nodiscard]] bool isSharing() const {
     return (ours_ == Access::allowed && !paused_.isOn()) ||
            (theirs_ == Access::allowed && !pausedForThem_.isOn());
+  }
+  // Only while they share, and not if this computer keeps its own from the one that uses it.
+  [[nodiscard]] bool sharesClipboard() const {
+    return isSharing() && (may_.clipboard || ours_ == Access::allowed);
   }
   // What was copied there, once.
   [[nodiscard]] std::optional<clipboard::Content> copied() { return clipboard_.take(); }
@@ -105,6 +122,7 @@ private:
 
   Access ours_{};
   Access theirs_{};
+  May may_;
   Pause paused_;
   Pause pausedForThem_;
   std::optional<bool> wantsUsAwake_;

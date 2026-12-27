@@ -2,15 +2,33 @@
 if(APPLE)
   install(TARGETS kapc BUNDLE DESTINATION . COMPONENT kapc)
   install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
-  install(TARGETS kaplet RUNTIME DESTINATION kapc.app/Contents/MacOS COMPONENT kapc)
   install(
     DIRECTORY "$<TARGET_BUNDLE_DIR:kapc-microphone>"
     DESTINATION kapc.app/Contents/Resources
     COMPONENT kapc
   )
   # From the inside out, as codesign wants it.
+  set(APP kapc.app)
+  set(ENTITLEMENTS --entitlements "${CMAKE_SOURCE_DIR}/app/package/entitlements.plist")
   configure_file(cmake/Sign.cmake.in "${CMAKE_BINARY_DIR}/Sign.cmake" @ONLY)
   install(SCRIPT "${CMAKE_BINARY_DIR}/Sign.cmake" COMPONENT kapc)
+
+  # On its own, for computers that only have to be used by others:
+  # cmake --build --preset release --target package-kaplet
+  install(TARGETS kaplet BUNDLE DESTINATION . COMPONENT kaplet)
+  set(APP kaplet.app)
+  set(ENTITLEMENTS)
+  configure_file(cmake/Sign.cmake.in "${CMAKE_BINARY_DIR}/SignKaplet.cmake" @ONLY)
+  install(SCRIPT "${CMAKE_BINARY_DIR}/SignKaplet.cmake" COMPONENT kaplet)
+  set(KAPLET_FOLDER "${CMAKE_BINARY_DIR}/kaplet-${PROJECT_VERSION}")
+  add_custom_target(
+    package-kaplet
+    COMMAND "${CMAKE_COMMAND}" --install . --component kaplet --prefix "${KAPLET_FOLDER}"
+    COMMAND ditto -c -k --keepParent "${KAPLET_FOLDER}/kaplet.app" "${KAPLET_FOLDER}.zip"
+    DEPENDS kaplet
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    VERBATIM
+  )
   set(CPACK_GENERATOR DragNDrop)
 elseif(WIN32)
   install(TARGETS kapc kaplet RUNTIME DESTINATION bin COMPONENT kapc)

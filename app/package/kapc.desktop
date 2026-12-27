@@ -2,6 +2,7 @@
 Type=Application
 Name=kapc
 Comment=Use one computer from another
-Exec=kapc
+Exec=kapc %u
+MimeType=x-scheme-handler/kaplet;
 Icon=kapc
 Categories=Network;RemoteAccess;

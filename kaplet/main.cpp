@@ -1,13 +1,18 @@
 #include "conversation.hpp"
 #include "events.hpp"
+#include "itself.hpp"
 
 #include <desk.hpp>
 #include <desktop/permission.hpp>
 #include <here.hpp>
+#include <input/stop_key.hpp>
+#include <requests.hpp>
 #include <talks.hpp>
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <exception>
@@ -15,6 +20,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -24,8 +30,16 @@
 namespace {
 
 constexpr std::string_view kUsage =
-    "kaplet               let the computers that are paired with this one use it\n"
-    "kaplet pair <host>   the same, and pair with another one first\n";
+    "kaplet                     let the computers that are paired with this one use it\n"
+    "kaplet join <invitation>   the same, and accept an invitation first\n"
+    "kaplet pair <host>         the same, and pair with a code first\n"
+    "kaplet invite [address]    the same, and invite another computer first\n";
+
+#ifdef __APPLE__
+constexpr std::string_view kStopKeys = "Control, Option, Command and Escape";
+#else
+constexpr std::string_view kStopKeys = "Control, Alt, Windows and Escape";
+#endif
 
 volatile std::sig_atomic_t isStopped = 0;
 
@@ -50,19 +64,28 @@ private:
   std::vector<std::function<void()>> tasks_;
 };
 
-void tellWhatIsMissing() {
-  using desktop::Permission;
-  if (!desktop::isAllowed(Permission::seeScreen)) {
-    std::cout << "macOS does not let kaplet record the screen yet.\n";
-    desktop::ask(Permission::seeScreen);
-  }
-  if (!desktop::isAllowed(Permission::useInput)) {
-    std::cout << "macOS does not let kaplet use the mouse and the keyboard yet.\n";
-    desktop::ask(Permission::useInput);
+// Long enough to send the invitation to someone.
+constexpr auto kInvitedFor = std::chrono::hours{1};
+constexpr auto kLookAtPermissionsEvery = std::chrono::seconds{1};
+
+// macOS asks for the local network by itself, as soon as a program uses it. Whether to be
+// administrator was asked at the start.
+void ask(const desktop::Permission permission) {
+  if (permission != desktop::Permission::localNetwork &&
+      permission != desktop::Permission::administrators) {
+    desktop::ask(permission);
   }
 }
 
-void run(const std::string& host) {
+struct Wish {
+  std::string pairWith{};
+  std::optional<session::Invitation> join{};
+  bool invites{};
+  std::string address{};
+};
+
+// Returns whether to start again.
+bool run(const Wish& wish) {
   kaplet::Events events;
   const auto folder = app::folder();
   auto loaded = app::load(folder / "settings");
@@ -78,9 +101,10 @@ void run(const std::string& host) {
   const auto tasks = std::make_shared<Tasks>();
   std::unique_ptr<app::NodeThread> node;
   std::unique_ptr<app::Desk> desk;
-  kaplet::Conversation conversation{
-      [&node](auto task) { node->tell(std::move(task)); },
-      [](const std::string& line) { std::cout << line << std::endl; }};
+  const auto write = [](const std::string& line) { std::cout << line << std::endl; };
+  kaplet::Conversation conversation{[&node](auto task) { node->tell(std::move(task)); }, write};
+  app::Requests requests{desktop::needs, ask, write};
+  std::vector<desktop::Permission> needed;
   node = std::make_unique<app::NodeThread>(
       app::kPort, loaded.settings, app::loadTalks(folder / "messages"),
       app::Node::Parts{.onView =
@@ -88,6 +112,7 @@ void run(const std::string& host) {
                              tasks->add([&, view = std::move(view)] {
                                desk->set(view);
                                conversation.set(view);
+                               needed = app::neededFor(view, true);
                              });
                            },
                        .onPicture = [](const auto&, const auto&) {},
@@ -111,10 +136,22 @@ void run(const std::string& host) {
   desk = std::make_unique<app::Desk>(*node);
 
   std::cout << "This computer is " << loaded.settings.name << ". Control and C ends kaplet.\n";
-  tellWhatIsMissing();
-  if (!host.empty()) {
-    node->tell([host](app::Node& each) { each.pair(host); });
-  }
+  node->tell([wish, name = app::computerName(), write](app::Node& each) {
+    if (!wish.pairWith.empty()) {
+      each.pair(wish.pairWith);
+    }
+    if (wish.join) {
+      each.join(*wish.join);
+    }
+    if (wish.invites) {
+      each.invite({wish.address.empty() ? name + ".local" : wish.address}, kInvitedFor,
+                  [&](const auto& invitation) {
+                    write("For one computer, and for an hour. Whoever has it can pair:\n\n"
+                          "kaplet join " +
+                          session::toText(invitation) + "\n");
+                  });
+    }
+  });
   std::thread{[tasks, &conversation] {
     for (std::string line; std::getline(std::cin, line);) {
       tasks->add([&conversation, line] { conversation.answer(line); });
@@ -122,18 +159,60 @@ void run(const std::string& host) {
     tasks->add([&conversation] { conversation.leave(); });
   }}.detach();
 
+  input::StopKey stopKey;
+  if (stopKey.works()) {
+    write(std::string{kStopKeys} + " together stop everyone who uses this computer.");
+  }
+  bool isClosed = false;
+  auto lookAt = net::Clock::now();
   while (isStopped == 0) {
     tasks->run();
+    if (stopKey.wasPressed()) {
+      isClosed = !isClosed;
+      node->tell([isClosed](app::Node& each) { each.close(isClosed); });
+      write(isClosed ? "Stopped. Nobody can use this computer until you press the same keys again."
+                     : "Others can use this computer again.");
+    }
+    if (const auto now = net::Clock::now(); now >= lookAt) {
+      lookAt = now + kLookAtPermissionsEvery;
+      requests.look(needed);
+      if (requests.isWaitingFor(desktop::Permission::seeScreen) && kaplet::wouldSeeScreen()) {
+        write("It is allowed now. Starting again, because macOS wants that.");
+        return true;
+      }
+    }
     events.handle(desk->look());
   }
+  return false;
 }
 
 } // namespace
 
 int main(const int count, char** const arguments) {
+  if (count == 2 && std::string_view{arguments[1]} == kaplet::kMaySeeScreen) {
+    return desktop::isAllowed(desktop::Permission::seeScreen) ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  kaplet::actForItself(arguments);
+  // Otherwise others could see windows that they cannot use, without knowing why.
+  if (!desktop::isAllowed(desktop::Permission::administrators) && desktop::startAsAdministrator()) {
+    return EXIT_SUCCESS; // It goes on in a window of its own.
+  }
   const std::vector<std::string> given{arguments + 1, arguments + count};
-  const bool pairs = given.size() == 2 && given[0] == "pair";
-  if (!given.empty() && !pairs) {
+  const std::string what = given.empty() ? "" : given[0];
+  const std::string with = given.size() == 2 ? given[1] : "";
+  Wish wish;
+  if (what == "pair" && !with.empty()) {
+    wish.pairWith = with;
+  } else if (what == "join" && !with.empty()) {
+    wish.join = session::toInvitation(with);
+    if (!wish.join) {
+      std::cerr << "This is not a whole invitation. It starts with kaplet: and has no spaces.\n";
+      return EXIT_FAILURE;
+    }
+  } else if (what == "invite" && given.size() <= 2) {
+    wish.invites = true;
+    wish.address = with;
+  } else if (!given.empty()) {
     std::cerr << kUsage;
     return EXIT_FAILURE;
   }
@@ -145,8 +224,9 @@ int main(const int count, char** const arguments) {
     std::cerr << "There is no sound: " << SDL_GetError() << '\n';
   }
   int result = EXIT_SUCCESS;
+  bool startsAgain = false;
   try {
-    run(pairs ? given[1] : std::string{});
+    startsAgain = run(wish);
   } catch (const std::exception& error) {
     std::cerr << "kaplet cannot start: " << error.what() << '\n';
     result = EXIT_FAILURE;
@@ -154,5 +234,8 @@ int main(const int count, char** const arguments) {
   SDL_Quit();
   // The thread that reads lines still holds the input, and a usual exit would wait for it.
   std::cout.flush();
+  if (startsAgain) {
+    kaplet::startAgain();
+  }
   std::_Exit(result);
 }

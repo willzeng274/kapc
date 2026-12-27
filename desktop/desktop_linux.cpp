@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string>
 #include <system_error>
 
 namespace desktop {
@@ -105,9 +106,40 @@ StayAwake::~StayAwake() = default;
 
 // ---- permissions ----
 
-bool isAllowed(Permission) {
-  return true;
+namespace {
+
+// Why X11 cannot be used here. Empty if it can.
+std::string whyNoScreen() {
+  const char* const wayland = std::getenv("WAYLAND_DISPLAY");
+  if (wayland != nullptr && *wayland != '\0') {
+    // X11 programs run here too, but they only see each other.
+    return "This desktop uses Wayland, which does not work yet. Pick an Xorg session when you "
+           "log in.";
+  }
+  return open() ? "" : "There is no desktop here, or DISPLAY is not set.";
 }
+
+} // namespace
+
+std::vector<Need> needs() {
+  const auto why = whyNoScreen();
+  if (why.empty()) {
+    return {}; // X11 lets every program do all of it.
+  }
+  return {
+      {Permission::seeScreen, State::impossible, "Screen", "Lets other devices see this one", why},
+      {Permission::useInput, State::impossible, "Mouse and keyboard", "Lets other devices use them",
+       why}};
+}
+
+bool isAllowed(const Permission permission) {
+  return (permission != Permission::seeScreen && permission != Permission::useInput) ||
+         whyNoScreen().empty();
+}
+bool startAsAdministrator() {
+  return false;
+}
+
 void ask(Permission) {}
 void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}

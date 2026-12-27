@@ -10,18 +10,24 @@ A computer that is somewhere else can be added by its name or address, for examp
 
 On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
 
+Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.
+
 On Linux it needs X11. On Windows it has only been tested in Wine, where the screen cannot be captured.
 
 ### Without a window
 
-`kaplet` comes with kapc and lets others use this computer from a terminal, for example on a server. It is the same computer for the others, so everything that is paired with kapc is paired with kaplet. Only one of them can run at a time.
+`kaplet` lets others use a computer from a terminal, for example a server. It is an app of its own on macOS, and comes with kapc elsewhere.
 
 ```sh
-kaplet              # let paired computers use this one
-kaplet pair <host>  # pair with another one first
+kaplet                    # let paired computers use this one
+kaplet pair <host>        # pair with another one first, with a code
+kaplet invite             # make an invitation
+kaplet join <invitation>  # pair with the one that made it, without a code
 ```
 
-It asks in the terminal before it lets anyone in. Without a terminal, only computers that were allowed always get in. On macOS it is in `kapc.app/Contents/MacOS`, and may do there what kapc may do.
+An invitation works once and for an hour. A computer that comes with one may do nothing at first. kaplet asks in the terminal the first time that it wants to see the screen or use the mouse and keyboard, and only then asks the system, one thing at a time. Without a terminal, everything new is refused.
+
+kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
 
 ## Build
 
@@ -39,6 +45,7 @@ To make something to install, a disk image, an archive or a Debian package:
 ```sh
 cmake --preset release
 cmake --build --preset release --target package
+cmake --build --preset release --target package-kaplet  # kaplet alone, on macOS
 ```
 
 macOS asks again what kapc may do after each update, unless it is signed. For that, add `-DKAPC_SIGN_AS="Developer ID Application: ..."` to the first line.

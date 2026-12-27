@@ -83,6 +83,14 @@ void Session::answer(const bool allowed, net::Link& link) {
   allowed ? tellScreens(link) : stopForThem();
 }
 
+void Session::setMay(const May& may, net::Link& link) {
+  may_ = may;
+  host_.allow(may.screen);
+  sound_.allowSystem(may.screen);
+  control_.allow(may.input, link);
+  showControl();
+}
+
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
   screens_ = std::move(screens);
   control_.setScreens(screens_);
@@ -159,7 +167,7 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
       viewer_.on(stream, message, now)) {
     return;
   }
-  if (clipboard_.on(message) && !isSharing()) {
+  if (clipboard_.on(message) && !sharesClipboard()) {
     clipboard_ = {};
   }
 }

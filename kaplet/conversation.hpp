@@ -1,6 +1,6 @@
 #pragma once
 
-#include <node.hpp>
+#include <questions.hpp>
 
 #include <functional>
 #include <map>
@@ -25,22 +25,25 @@ public:
   void leave();
 
 private:
-  struct Question {
+  // About a code, or about what another computer may do here.
+  struct Asked {
     enum class What { code, pair, use };
     What what{};
     net::Key key{};
     std::string text{};
-    bool operator==(const Question&) const = default;
+    std::optional<app::Question> question{};
+    bool operator==(const Asked&) const = default;
   };
-  [[nodiscard]] static std::optional<Question> questionIn(const app::View& view);
+  [[nodiscard]] std::optional<Asked> questionIn(const app::View& view);
   void describe(const app::Computer& computer);
   void ask();
-  void decline(const Question& question);
+  void decline(const Asked& asked);
 
   Tell tell_;
   Write write_;
   bool isAlone_{};
-  std::optional<Question> question_;
+  app::Questions questions_;
+  std::optional<Asked> asked_;
   std::map<net::Key, std::string> states_; // As they were described.
 };
 

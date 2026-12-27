@@ -24,7 +24,7 @@ constexpr auto kCheckPermissionEvery = std::chrono::seconds{1};
 
 void ControlHost::start(net::Link& link) {
   injector_.reset(); // Release held keys even on a second TakeControl.
-  injector_ = make_();
+  injector_ = make();
   checkedAt_ = net::Time::min();
   expires_ = net::Time::max();
   waiting_ = false;
@@ -32,6 +32,15 @@ void ControlHost::start(net::Link& link) {
   pointer_.reset();
   lookAt_ = {};
   send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+}
+
+void ControlHost::allow(const bool on, net::Link& link) {
+  isAllowed_ = on;
+  if (!on && injector_) {
+    injector_.reset();
+    send(Controlled{.allowed = false}, net::Stream::input, link);
+  }
+  checkPermissionAt_ = {};
 }
 
 void ControlHost::pause(const bool on, net::Link& link) {
@@ -124,7 +133,7 @@ void ControlHost::checkPermission(net::Link& link) {
   if (injector_ && !injector_->isAllowed()) {
     injector_.reset();
     send(Controlled{.allowed = false}, net::Stream::input, link);
-  } else if (!injector_ && make_()) {
+  } else if (!injector_ && make()) {
     start(link);
   }
 }

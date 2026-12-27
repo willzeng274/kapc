@@ -151,3 +151,21 @@ TEST_CASE("packets for a tailnet take the way through the proxy, and back") {
   CHECK(receive(*other));
   CHECK(proxy.carried == 2);
 }
+
+TEST_CASE("an address can come with a port") {
+  const auto is = [](const std::string& text, const std::string& host,
+                     const std::optional<std::uint16_t> port) {
+    const auto place = net::split(text);
+    return place.host == host && place.port == port;
+  };
+  CHECK(is("mini.local", "mini.local", {}));
+  CHECK(is("mini.local:5000", "mini.local", 5000));
+  CHECK(is("10.0.0.7:5000", "10.0.0.7", 5000));
+  CHECK(is("fd7a::1", "fd7a::1", {}));
+  CHECK(is("[fd7a::1]", "fd7a::1", {}));
+  CHECK(is("[fd7a::1]:5000", "fd7a::1", 5000));
+  for (const std::string& odd :
+       {"mini:", "mini:0", "mini:70000", "mini:12x", ":", "", "["}) {
+    CHECK(!net::split(odd).port);
+  }
+}

@@ -3,6 +3,7 @@
 #include <net/address.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 
 namespace net {
@@ -28,6 +29,23 @@ bool isLoopback(const Address& address) {
   constexpr std::byte kIpv4Loopback{127};
   return IN6_IS_ADDR_LOOPBACK(&ip) ||
          (IN6_IS_ADDR_V4MAPPED(&ip) && address.ip[kIpv4At] == kIpv4Loopback);
+}
+
+Place split(const std::string& text) {
+  const auto colon = text.rfind(':');
+  const bool isWrapped = text.starts_with('[');
+  // More than one is an IPv6 address, which needs [] in front of a port.
+  if (colon == std::string::npos ||
+      (isWrapped ? text[colon - 1] != ']' : text.find(':') != colon)) {
+    return {isWrapped && text.ends_with(']') ? text.substr(1, text.size() - 2) : text};
+  }
+  std::uint16_t port{};
+  const auto* const end = text.data() + text.size();
+  const auto [last, error] = std::from_chars(text.data() + colon + 1, end, port);
+  if (error != std::errc{} || last != end || port == 0) {
+    return {text};
+  }
+  return {isWrapped ? text.substr(1, colon - 2) : text.substr(0, colon), port};
 }
 
 std::vector<Address> lookUp(const std::string& host, const std::uint16_t port) {

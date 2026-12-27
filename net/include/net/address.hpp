@@ -23,6 +23,13 @@ struct Address {
 // Whether it is the address of a computer for itself.
 [[nodiscard]] bool isLoopback(const Address& address);
 
+// What people write, like mini.local, mini.local:5000, 10.0.0.7:5000 or [fd7a::1]:5000.
+struct Place {
+  std::string host;
+  std::optional<std::uint16_t> port{}; // Nothing if it is not there.
+};
+[[nodiscard]] Place split(const std::string& text);
+
 // Every address of a host, which may be a name or an address. This can take
 // seconds.
 [[nodiscard]] std::vector<Address> lookUp(const std::string& host, std::uint16_t port);

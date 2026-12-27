@@ -17,14 +17,17 @@ public:
     waiting,  // For the other computer.
     typeCode, // The other computer shows the code. Call enter.
     showCode, // Call approve.
+    invited,  // The other computer says so. Look at proof, and call welcome if it is right.
     done,     // Both trust each other.
     failed,
     forgotten, // One does not know the other any more, so neither should.
   };
-  enum class Call { fromThem, fromUs, fromUsToPair };
+  enum class Call { fromThem, fromUs, fromUsToPair, fromUsInvited };
 
   Meeting(Call call, bool known, const net::Hash& transcript)
       : call_{call}, known_{known}, transcript_{transcript} {}
+  // Call it before start, and only if the other computer is the one that invited.
+  void showInvitation(const net::Key& secret) { secret_ = secret; }
 
   void start(const std::string& ourName, net::Link& link);
   void on(net::ByteView message, net::Link& link);
@@ -37,6 +40,10 @@ public:
   // One wrong code ends it, so that nobody can try them all.
   void enter(const std::string& code, net::Link& link);
   void approve(net::Link& link);
+  // Of the other computer, that it has an invitation.
+  [[nodiscard]] const net::Hash& proof() const { return proof_; }
+  [[nodiscard]] const net::Hash& transcript() const { return transcript_; }
+  void welcome(net::Link& link);
 
 private:
   void agree(net::Link& link);
@@ -49,6 +56,8 @@ private:
   std::string code_;
   net::Nonce ours_{net::makeNonce()};
   net::Hash promise_{};
+  net::Key secret_{};
+  net::Hash proof_{};
   bool weAgree_{};
   bool theyAgree_{};
 };

@@ -26,6 +26,9 @@ message Known = 2 {
   per_second: u8
   least_per_second: u8
   added route: u8          # From 1 to 3.
+  added keeps_screen: bool # What it may not do here. Files from before allow everything.
+  added keeps_input: bool
+  added keeps_clipboard: bool
 }
 
 # Only for one that is not as it was at first.
