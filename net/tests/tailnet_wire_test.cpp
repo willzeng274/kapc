@@ -133,16 +133,16 @@ TEST_CASE("packets for a tailnet take the way through the proxy, and back") {
     std::this_thread::sleep_for(1ms);
   }
   REQUIRE(wire.usesProxy());
-  const auto far = net::lookUp("100.64.0.9", other->port()).at(0);
+  const auto there = net::lookUp("100.64.0.9", other->port()).at(0);
   const net::Bytes question(1000, std::byte{1});
-  wire.send(far, question);
+  wire.send(there, question);
   const auto arrived = receive(*other);
   REQUIRE(arrived);
   CHECK(arrived->packet == question);
   other->send(arrived->from, net::Bytes(5, std::byte{2}));
   const auto answer = receive(wire);
   REQUIRE(answer);
-  CHECK((answer->from == far));
+  CHECK((answer->from == there));
   CHECK(answer->packet == net::Bytes(5, std::byte{2}));
   CHECK(proxy.carried == 2);
 

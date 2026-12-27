@@ -1,9 +1,11 @@
 # Builds for Windows from macOS or Linux with Zig, and runs the tests in Wine.
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
-set(CMAKE_C_COMPILER zig cc -target x86_64-windows-gnu)
-set(CMAKE_CXX_COMPILER zig c++ -target x86_64-windows-gnu)
+set(CMAKE_C_COMPILER zig cc -target x86_64-windows.win10-gnu)
+set(CMAKE_CXX_COMPILER zig c++ -target x86_64-windows.win10-gnu)
 foreach(LANGUAGE C CXX)
+  # Zig and Qt both say which Windows this is for, and write the same number differently.
+  set(CMAKE_${LANGUAGE}_FLAGS_INIT -Wno-macro-redefined)
   set(CMAKE_${LANGUAGE}_ARCHIVE_CREATE "zig ar qc <TARGET> <OBJECTS>")
   set(CMAKE_${LANGUAGE}_ARCHIVE_FINISH "zig ranlib <TARGET>")
 endforeach()
