@@ -1,0 +1,39 @@
+#pragma once
+
+#include "devices.hpp"
+
+#include <nlohmann/json_fwd.hpp>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace agent {
+
+// Lets an agent use the devices through the Model Context Protocol
+// (https://modelcontextprotocol.io), which most of them know.
+class Server {
+public:
+  // The addresses at which devices can reach this computer.
+  Server(Devices& devices, std::vector<std::string> addresses);
+
+  // Takes one message and gives the answer, if there is one.
+  [[nodiscard]] std::optional<std::string> handle(const std::string& message);
+
+private:
+  [[nodiscard]] nlohmann::json call(const std::string& tool, const nlohmann::json& given);
+  [[nodiscard]] nlohmann::json list();
+  [[nodiscard]] nlohmann::json invite();
+  [[nodiscard]] nlohmann::json share(const std::string& device, const nlohmann::json& given);
+  [[nodiscard]] nlohmann::json look(const std::string& device, const nlohmann::json& given);
+  // In pixels of the last picture that the agent got of this device.
+  [[nodiscard]] Point pointIn(const std::string& device, const nlohmann::json& given,
+                              const char* x = "x", const char* y = "y") const;
+
+  Devices& devices_;
+  const std::vector<std::string> addresses_;
+  std::map<std::string, video::Size> sizes_;
+};
+
+} // namespace agent

@@ -12,6 +12,7 @@ namespace {
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
+constexpr std::size_t kMostAtOnce = 1000; // Bytes of text in one message.
 
 std::uint16_t scaled(const double place) {
   return static_cast<std::uint16_t>(std::clamp(place * kWhole, 0.0, kWhole - 1));
@@ -57,6 +58,18 @@ void Controller::button(const input::Button button, const bool down, const int c
 void Controller::key(const input::Key key, const bool down, net::Link& link) {
   sendMove(link);
   send(Type{.key = key, .down = down}, net::Stream::input, link);
+}
+
+void Controller::write(const std::string& text, net::Link& link) {
+  sendMove(link);
+  for (std::size_t at = 0; at < text.size();) {
+    auto end = std::min(at + kMostAtOnce, text.size());
+    while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
+      --end; // Not in the middle of a letter.
+    }
+    send(Write{.text = text.substr(at, end - at)}, net::Stream::input, link);
+    at = end;
+  }
 }
 
 void Controller::scroll(const int right, const int down, const bool smooth, net::Link& link) {

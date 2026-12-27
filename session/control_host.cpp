@@ -114,6 +114,12 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     }
     return true;
   }
+  if (const auto write = kapb::decode<Write>(message)) {
+    if (injector_) {
+      injector_->write(std::string{write->text});
+    }
+    return true;
+  }
   if (const auto scroll = kapb::decode<Scroll>(message)) {
     if (injector_) {
       injector_->scroll(scroll->right, scroll->down, scroll->smooth);

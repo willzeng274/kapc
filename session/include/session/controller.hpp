@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace session {
 
@@ -31,6 +32,8 @@ public:
   void move(const Place& place, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
   void key(input::Key key, bool down, net::Link& link);
+  // UTF-8. Lines and tabs in it are pressed as keys.
+  void write(const std::string& text, net::Link& link);
   void scroll(int right, int down, bool smooth, net::Link& link);
   void pinch(input::Phase phase, double larger, net::Link& link);
 

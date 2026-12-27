@@ -1,6 +1,6 @@
 # kapc
 
-Use one computer from another. See its screen, use your own keyboard and mouse on it, and share the clipboard, files and sound. It works between macOS, Windows and Linux, over your own network, with no account and no server in between.
+Use one computer from another. See its screen, use your own keyboard and mouse on it, and share the clipboard, files and sound. It works between macOS, Windows and Linux, over your own network, with no account.
 
 ## Use
 
@@ -8,11 +8,15 @@ Open kapc on two computers that are on the same network. On one of them press Ad
 
 A computer that is somewhere else can be added by its name or address, for example one from a VPN. kapc needs UDP port 48650.
 
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation from an agent has an address there, and kapc connects to `relay.awz.run` only for those. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+
 On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
 
 Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.
 
-On Linux it needs X11. On Windows it has only been tested in Wine, where the screen cannot be captured.
+Someone who has an invitation can paste it in place of an address, or open it as a link on macOS.
+
+On Linux it works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. GNOME has a switch for the second, Allow Remote Interaction, which is off at first. On Wayland, letters that the keyboard does not have may be left out when a program writes text. On Windows it asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.
 
 ### Without a window
 
@@ -27,11 +31,27 @@ kaplet join <invitation>  # pair with the one that made it, without a code
 
 An invitation works once and for an hour. A computer that comes with one may do nothing at first. kaplet asks in the terminal the first time that it wants to see the screen or use the mouse and keyboard, and only then asks the system, one thing at a time. Without a terminal, everything new is refused.
 
+Control, Option, Command and Escape together stop everyone who uses the computer, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+
 kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
+
+### For agents
+
+`kapc-agent` lets an AI agent see and use devices. It is an [MCP](https://modelcontextprotocol.io) server on its standard input and output.
+
+```sh
+kapc-agent <folder> --name "My agent" --address <host>
+```
+
+The folder keeps its key and its devices, so each folder is one agent. The host is where devices reach it, at UDP port 48651 unless `--port` says otherwise. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
+
+Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
+
+With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, may end after some hours, and goes when that one is removed.
 
 ## Build
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, and PulseAudio. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of curl, FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test

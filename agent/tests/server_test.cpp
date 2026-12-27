@@ -1,0 +1,308 @@
+#include <image.hpp>
+#include <server.hpp>
+
+#include <native.hpp>
+
+#include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
+
+#include <atomic>
+#include <random>
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+
+namespace {
+
+// What the agent did on the device.
+struct Log {
+  std::mutex mutex;
+  std::vector<std::string> lines;
+  void add(const std::string& line) {
+    const std::lock_guard lock{mutex};
+    lines.push_back(line);
+  }
+  bool has(const std::string& line) {
+    const std::lock_guard lock{mutex};
+    return std::ranges::find(lines, line) != lines.end();
+  }
+};
+
+class Paper final : public input::Injector::Native {
+public:
+  explicit Paper(Log& log) : log_{log} {}
+  void move(const double x, const double y, const std::set<input::Button>& held) override {
+    log_.add((held.empty() ? "move " : "drag ") + std::to_string(std::lround(x)) + " " +
+             std::to_string(std::lround(y)));
+  }
+  void button(const input::Button button, const bool down, const int clicks) override {
+    log_.add("button " + std::to_string(static_cast<int>(button)) + (down ? " down " : " up ") +
+             std::to_string(clicks));
+  }
+  void scroll(const int right, const int down, bool) override {
+    log_.add("scroll " + std::to_string(right) + " " + std::to_string(down));
+  }
+  void key(int, const input::Key key, const bool down, bool) override {
+    log_.add("key " + std::to_string(key & 0xFF) + (down ? " down" : " up"));
+  }
+  void write(const std::string& text) override { log_.add("write " + text); }
+
+private:
+  Log& log_;
+};
+
+// A device whose person allows what a test wants.
+struct Device {
+  Log log;
+  std::atomic<int> width{640};
+  app::NodeThread node;
+
+  Device(const std::uint16_t port, const std::uint16_t others)
+      : node{port,
+             {.secret = net::makeKeyPair().secret, .name = "Laptop", .known = {}},
+             {},
+             {.onView = [](const auto&) {},
+              .onPicture = [](const auto&, const auto&) {},
+              .onCopied = [](const auto&) {},
+              .onSettings = [](const auto&) {},
+              .onTalk = [](const auto&, const auto&) {},
+              .onNotice = [](const auto&) {},
+              .portOfOthers = others,
+              .session = [this] { return parts(); }}} {
+    node.tell([](app::Node& each) {
+      each.setScreens(
+          {{.id = 7, .name = "Main", .pixels = {640, 360}, .place = {640, 360}},
+           {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 640, .place = {320, 180}}});
+    });
+  }
+  session::Session::Parts parts() {
+    const auto silence = [](const auto&) { return std::make_shared<int>(); };
+    return {.wake = {},
+            .onPicture = {},
+            .take =
+                [](const auto& wanted, const auto& onPicture) {
+                  const video::Size size =
+                      wanted.screen == 7 ? video::Size{640, 360} : video::Size{320, 180};
+                  onPicture(video::fromPixels(
+                      std::vector<std::uint32_t>(static_cast<std::size_t>(size.width * size.height),
+                                                 0xFF336699),
+                      size));
+                  return std::make_shared<session::ScreenHost::Pictures>();
+                },
+            .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
+            .look = [] { return std::nullopt; },
+            .devices = {.system = silence,
+                        .microphone = silence,
+                        .speaker = silence,
+                        .voice = silence}};
+  }
+  void allow(const session::May& may) {
+    node.tell([may](app::Node& each) {
+      each.changeSettings([&](app::Settings& settings) {
+        for (auto& known : settings.known) {
+          known.may = may;
+        }
+      });
+    });
+  }
+};
+
+struct Pair {
+  std::uint16_t port{static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000)};
+  std::uint16_t other{static_cast<std::uint16_t>(port + 1)};
+  agent::Devices devices{
+      {.port = port,
+       .settings = {.secret = net::makeKeyPair().secret, .name = "Kap", .known = {}},
+       .onSettings = [](const auto&) {},
+       .portOfOthers = other,
+       .usesRelay = false,
+       .patience = 3s,
+       .calm = 50ms}};
+  agent::Server server{devices, {"localhost:" + std::to_string(port)}};
+  Device laptop{other, app::kPort};
+
+  json ask(const std::string& method, const json& params) {
+    const auto answer = server.handle(
+        json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", method}, {"params", params}}.dump());
+    REQUIRE(answer);
+    return json::parse(*answer);
+  }
+  json call(const std::string& tool, const json& given = json::object()) {
+    return ask("tools/call", {{"name", tool}, {"arguments", given}})["result"];
+  }
+  static std::string textOf(const json& result) {
+    return result["content"].back()["text"].get<std::string>();
+  }
+  bool eventually(const std::function<bool()>& happened) {
+    for (const auto end = net::Clock::now() + 10s; net::Clock::now() < end;) {
+      if (happened()) {
+        return true;
+      }
+      std::this_thread::sleep_for(10ms);
+    }
+    return false;
+  }
+  void join() {
+    const auto written = textOf(call("invite"));
+    const auto start = written.find(session::kInvitationStart);
+    REQUIRE(start != std::string::npos);
+    const auto invitation =
+        session::toInvitation(written.substr(start, written.find('\n', start) - start));
+    REQUIRE(invitation);
+    laptop.node.tell([invitation = *invitation](app::Node& node) { node.join(invitation); });
+    REQUIRE(eventually(
+        [&] { return textOf(call("devices")).find("\"online\": true") != std::string::npos; }));
+  }
+};
+
+} // namespace
+
+TEST_CASE("an agent finds out what it can do") {
+  Pair pair;
+  const auto start = pair.ask("initialize", {{"protocolVersion", "2025-03-26"}})["result"];
+  CHECK(start["protocolVersion"] == "2025-03-26");
+  CHECK(start["capabilities"].contains("tools"));
+  CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
+  const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
+  CHECK(tools.size() == 12);
+  CHECK(pair.ask("nothing", json::object())["error"]["code"] == -32601);
+  CHECK(json::parse(*pair.server.handle("not json"))["error"]["code"] == -32700);
+  CHECK(pair.call("devices")["content"][0]["text"] ==
+        "There are no devices yet. Use invite to add one.");
+  CHECK(pair.call("click", {{"device", "Laptop"}})["isError"] == true);
+}
+
+TEST_CASE("an agent uses a device as far as the person there allows it") {
+  Pair pair;
+  pair.join();
+  const json laptop{{"device", "laptop"}};
+
+  auto refused = pair.call("look", laptop);
+  CHECK(refused["isError"] == true);
+  CHECK(Pair::textOf(refused).starts_with("The screen of Laptop cannot be used yet."));
+
+  pair.laptop.allow({.input = false});
+  const auto seen = pair.call("look", laptop);
+  REQUIRE(!seen.contains("isError"));
+  CHECK(seen["content"][0]["mimeType"] == "image/jpeg");
+  CHECK(Pair::textOf(seen) == "640 x 360 pixels");
+  refused = pair.call("click", {{"device", "laptop"}, {"x", 10}, {"y", 10}});
+  CHECK(Pair::textOf(refused).starts_with("The mouse and the keyboard of Laptop"));
+
+  pair.laptop.allow({});
+  const auto works = [&](const std::string& tool, json given) {
+    given["device"] = "laptop";
+    return !pair.call(tool, given).contains("isError");
+  };
+  auto& log = pair.laptop.log;
+  CHECK(works("click", {{"x", 320}, {"y", 180}, {"times", 2}}));
+  CHECK(log.has("move 320 180"));
+  CHECK(log.has("button 1 down 2"));
+  CHECK(works("drag", {{"x", 0}, {"y", 0}, {"to_x", 639}, {"to_y", 359}}));
+  CHECK(log.has("drag 639 359"));
+  CHECK(works("scroll", {{"x", 1}, {"y", 1}, {"down", 3}}));
+  CHECK(log.has("scroll 0 360"));
+  CHECK(works("write", {{"text", "grüezi 你好\n"}}));
+  CHECK(log.has("write grüezi 你好"));
+  CHECK(log.has("key 40 down"));
+  CHECK(works("press", {{"keys", "cmd+a"}}));
+  CHECK(log.has("key 227 up"));
+
+  CHECK(!works("click", {{"x", 640}, {"y", 1}}));
+  CHECK(!works("press", {{"keys", "hello"}}));
+
+  const auto side = pair.call("look", {{"device", "laptop"}, {"screen", 8}});
+  CHECK(Pair::textOf(side) == "320 x 180 pixels");
+  CHECK(works("click", {{"x", 0}, {"y", 0}}));
+  CHECK(log.has("move 640 0"));
+}
+
+TEST_CASE("an agent knows how a device is before it uses it") {
+  Pair pair;
+  pair.join();
+  const auto device = [&] { return json::parse(Pair::textOf(pair.call("devices")))[0]; };
+  pair.laptop.node.tell([](app::Node& node) {
+    node.setStatus({.system = "Test 1", .isLocked = true, .battery = 42}, true, false);
+  });
+  REQUIRE(pair.eventually([&] { return device().contains("system"); }));
+  auto now = device();
+  CHECK(now["online"] == true);
+  CHECK(now["route"].is_string());
+  CHECK(now["round_trip_ms"].is_number());
+  CHECK(now["locked"] == true);
+  CHECK(now["battery"]["percent"] == 42);
+  CHECK(now["allows"]["screen"] == "not yet, the person is asked when you try");
+  pair.laptop.allow({});
+  CHECK(pair.eventually([&] { return device()["allows"]["screen"] == "yes"; }));
+  CHECK(device()["allows"]["input"] == "the person said yes, but the system does not allow it yet");
+}
+
+TEST_CASE("the person at the device can end it") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  REQUIRE(!pair.call("look", {{"device", "laptop"}}).contains("isError"));
+  pair.laptop.node.tell([](app::Node& node) { node.close(true); });
+  CHECK(pair.eventually(
+      [&] { return Pair::textOf(pair.call("devices")).find("in_use") == std::string::npos; }));
+  CHECK(Pair::textOf(pair.call("look", {{"device", "laptop"}})) ==
+        "The person at Laptop did not allow it, or stopped it.");
+}
+
+TEST_CASE("large pictures get smaller, and small ones stay") {
+  const auto make = [](const int width, const int height) {
+    return video::fromPixels(
+        std::vector<std::uint32_t>(static_cast<std::size_t>(width * height), 0xFF0000FF),
+        {width, height});
+  };
+  CHECK(agent::toImage(make(1920, 1080)).size == video::Size{1568, 882});
+  CHECK(agent::toImage(make(300, 200)).size == video::Size{300, 200});
+  CHECK(agent::toBase64("Man") == "TWFu");
+  CHECK(agent::toBase64("Ma") == "TWE=");
+  CHECK(agent::toBase64("M") == "TQ==");
+}
+
+TEST_CASE("an agent lets another one use a device") {
+  Pair pair;
+  const auto join = [&](agent::Server& with) {
+    const auto text = Pair::textOf(json::parse(*with.handle(
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"invite"}})"))["result"]);
+    const auto at = text.find(session::kInvitationStart);
+    return text.substr(at, text.find_first_of(" \n", at) - at);
+  };
+  const auto invitation = session::toInvitation(join(pair.server));
+  REQUIRE(invitation);
+  pair.laptop.node.tell([&](app::Node& node) { node.join(*invitation); });
+  const auto isOnline = [&](agent::Devices& devices) {
+    return std::ranges::any_of(
+        devices.list(), [](const auto& each) { return each.stage == app::Stage::connected; });
+  };
+  const auto eventually = [](const auto& happened) {
+    const auto end = net::Clock::now() + 5s;
+    while (!happened() && net::Clock::now() < end) {
+      std::this_thread::sleep_for(10ms);
+    }
+    return happened();
+  };
+  REQUIRE(eventually([&] { return isOnline(pair.devices); }));
+  pair.laptop.node.tell([](app::Node& node) { node.setStatus({.system = "Test 1"}, true, true); });
+  pair.laptop.allow({.share = true});
+  REQUIRE(eventually([&] {
+    return Pair::textOf(pair.call("devices")).find(R"("share": "yes")") != std::string::npos;
+  }));
+
+  const auto port = static_cast<std::uint16_t>(pair.port + 2);
+  agent::Devices friends{{.port = port,
+                          .settings = {.secret = net::makeKeyPair().secret, .name = "Friend"},
+                          .onSettings = [](const auto&) {},
+                          .portOfOthers = pair.other,
+                          .usesRelay = false,
+                          .patience = 3s,
+                          .calm = 50ms}};
+  agent::Server server{friends, {"localhost:" + std::to_string(port)}};
+  CHECK(pair.call("share", {{"device", "Laptop"}, {"invitation", "nonsense"}})["isError"] == true);
+  const auto shared =
+      pair.call("share", {{"device", "Laptop"}, {"invitation", join(server)}, {"input", false}});
+  CHECK(!shared.contains("isError"));
+  CHECK(eventually([&] { return isOnline(friends); }));
+}

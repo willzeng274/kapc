@@ -3,6 +3,7 @@
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
+#include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
 
 #include <AVFoundation/AVFoundation.h>
@@ -16,11 +17,14 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <IOKit/ps/IOPSKeys.h>
+#include <IOKit/ps/IOPowerSources.h>
 #include <algorithm>
 #include <dlfcn.h>
 
 #include <array>
 #include <atomic>
+#include <string>
 
 // ---- virtual screen ----
 
@@ -453,6 +457,48 @@ bool startsAtLogin() {
 bool setStartsAtLogin(const bool starts) {
   SMAppService* const service = SMAppService.mainAppService;
   return starts ? [service registerAndReturnError:nil] : [service unregisterAndReturnError:nil];
+}
+
+// ---- status ----
+
+namespace {
+
+bool isLocked() {
+  const NSDictionary* const session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+  return [session[@"CGSSessionScreenIsLocked"] boolValue] == YES;
+}
+
+void addBattery(Status& status) {
+  const auto info = IOPSCopyPowerSourcesInfo();
+  if (info == nullptr) {
+    return;
+  }
+  const NSArray* const sources = CFBridgingRelease(IOPSCopyPowerSourcesList(info));
+  for (id source in sources) {
+    const NSDictionary* const about =
+        (__bridge NSDictionary*)IOPSGetPowerSourceDescription(info, (__bridge CFTypeRef)source);
+    if ([about[@kIOPSTypeKey] isEqual:@kIOPSInternalBatteryType]) {
+      status.battery = [about[@kIOPSCurrentCapacityKey] intValue];
+      status.isCharging = [about[@kIOPSPowerSourceStateKey] isEqual:@kIOPSACPowerValue];
+    }
+  }
+  CFRelease(info);
+}
+
+} // namespace
+
+Status currentStatus() {
+  @autoreleasepool {
+    const auto version = NSProcessInfo.processInfo.operatingSystemVersion;
+    Status status{.system = "macOS " + std::to_string(version.majorVersion) + "." +
+                            std::to_string(version.minorVersion),
+                  .isLocked = isLocked()};
+    if (version.patchVersion > 0) {
+      status.system += "." + std::to_string(version.patchVersion);
+    }
+    addBattery(status);
+    return status;
+  }
 }
 
 } // namespace desktop

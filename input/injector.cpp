@@ -1,5 +1,7 @@
 #include "native.hpp"
 
+#include <utility>
+
 namespace input {
 
 Injector::Injector(std::unique_ptr<Native> native) : native_{std::move(native)} {}
@@ -41,6 +43,29 @@ void Injector::key(const Key key, const bool down) {
   if (code && (changes || repeats)) {
     native_->key(*code, key, down, repeats);
   }
+}
+
+void Injector::write(const std::string& text) {
+  constexpr Key kReturn = 0x70028;
+  constexpr Key kTab = 0x7002B;
+  std::string letters;
+  const auto finish = [&] {
+    if (!letters.empty()) {
+      native_->write(std::exchange(letters, {}));
+    }
+  };
+  for (const char each : text) {
+    if (each == '\n' || each == '\t') {
+      finish();
+      const Key key = each == '\n' ? kReturn : kTab;
+      if (const auto code = toCode(key)) {
+        native_->tapWhileWriting(*code, key);
+      }
+    } else if (each != '\r') {
+      letters += each;
+    }
+  }
+  finish();
 }
 
 void Injector::pinch(const Phase phase, const double larger) {

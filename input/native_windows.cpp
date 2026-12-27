@@ -62,6 +62,23 @@ public:
     }
   }
 
+  void write(const std::string& text) override {
+    const int size =
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring letters(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), letters.data(),
+                        size);
+    for (const auto letter : letters) {
+      for (const DWORD up : {DWORD{0}, DWORD{KEYEVENTF_KEYUP}}) {
+        INPUT event{};
+        event.type = INPUT_KEYBOARD;
+        event.ki.wScan = static_cast<WORD>(letter);
+        event.ki.dwFlags = KEYEVENTF_UNICODE | up;
+        send(event);
+      }
+    }
+  }
+
   void key(const int code, Key, const bool down, bool) override {
     constexpr int kExtended = 0xE000;
     INPUT event{};

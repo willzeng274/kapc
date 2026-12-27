@@ -31,6 +31,9 @@ enum class Stage : std::uint8_t {
   connected,
 };
 
+// What leads to another computer. The first is the best.
+enum class Path : std::uint8_t { direct, tailscale, relay };
+
 // How we want to use another computer. Goes on after the connection was lost.
 struct Use {
   std::optional<std::uint32_t> screen{}; // The main one if empty.
@@ -49,8 +52,9 @@ struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
   std::string name{};
   std::string address{}; // Where it is now.
-  bool inTailnet{};      // Reached through Tailscale.
+  Path path{};
   bool known{};
+  std::chrono::system_clock::time_point lastSeen{}; // When it was connected. Zero for never.
   bool nearby{};
   Stage stage{};
   std::string code{};
@@ -70,7 +74,9 @@ struct Computer {
   // What it waits for, because it may not do it.
   bool wantsScreen{};
   bool wantsInput{};
+  bool wantsShare{};
   std::optional<bool> staysAwake{};
+  std::optional<session::About> about{}; // Nothing until it told, or if it is too old for that.
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
   session::Dark dark{};
@@ -153,6 +159,10 @@ public:
   // The one that invited may do nothing here either, but does not have to ask before it asks
   // for something.
   void join(const session::Invitation& invitation);
+  // Lets the computer that made the invitation use another one too, as much as this one may
+  // there. Does nothing while that one is away.
+  void share(const net::Key& key, const session::Introduction& introduction);
+  void refuseShare(const net::Key& key);
   // While pairing. An empty key is for a computer that did not answer yet.
   void enter(const net::Key& key, const std::string& code);
   void approve(const net::Key& key);
@@ -195,6 +205,8 @@ public:
   void stopFile(const net::Key& key, std::uint32_t id, bool sending);
 
   void setScreens(std::vector<video::Screen> screens);
+  // Others hear of it. The last two are whether the system lets us do that.
+  void setStatus(const desktop::Status& status, bool seesScreen, bool usesInput);
   // To every computer that we use, or that uses us.
   void sendCopied(const clipboard::Content& content);
 
@@ -223,6 +235,9 @@ private:
   void progress(Peer& peer);
   void startSession(Peer& peer);
   void remember(const Peer& peer);
+  // Pairs with whom it brought, if it may do that.
+  void followIntroduction(Peer& peer);
+  void forgetEnded();
   [[nodiscard]] std::string nameOf(const Peer& peer);
   [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
   // Whether it has one that is good. Then it is used up.
@@ -246,7 +261,12 @@ private:
   Settings settings_;
   net::Key own_;
   net::Endpoint endpoint_;
+  void tellAbout(Peer& peer, net::Link& link) const;
+
   std::vector<video::Screen> screens_;
+  desktop::Status status_;
+  bool seesScreen_{};
+  bool usesInput_{};
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;

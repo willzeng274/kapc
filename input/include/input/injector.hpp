@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 
 namespace input {
 
@@ -40,6 +41,8 @@ public:
   void scroll(int right, int down, bool smooth);
   // Pressing a key again that is already down repeats it.
   void key(Key key, bool down);
+  // UTF-8, whatever keys there are for it. Lines and tabs are pressed as keys.
+  void write(const std::string& text);
   // Two fingers moving apart, by a part of the size. Only on macOS.
   void pinch(Phase phase, double larger);
   void releaseAll();

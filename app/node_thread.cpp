@@ -1,8 +1,12 @@
 #include "node_thread.hpp"
 
+#include "here.hpp"
+
 #include <net/tailnet_wire.hpp>
 
+#include <algorithm>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,6 +29,15 @@ std::unique_ptr<net::Wire> open(const std::uint16_t port) {
                              " is used by another program, maybe kapc or kaplet"};
   }
   return std::make_unique<net::TailnetWire>(std::make_unique<net::Socket>(std::move(*socket)));
+}
+
+// Stays the same, so that others find this computer there again.
+net::Key relaySecret(const net::Key& secret) {
+  constexpr std::string_view kWhat = "kapc relay";
+  const auto hash = net::hash(secret, std::as_bytes(std::span{kWhat}));
+  net::Key result;
+  std::copy_n(hash.begin(), result.size(), result.begin());
+  return result;
 }
 
 } // namespace
@@ -51,7 +64,7 @@ struct NodeThread::Inbox {
 };
 
 NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks talks,
-                       Node::Parts parts)
+                       Node::Parts parts, const bool isCalled)
     : inbox_{std::make_shared<Inbox>()} {
   parts.lookUp = [inbox = inbox_](const std::string& host, const std::uint16_t to,
                                   Node::Parts::Done done) {
@@ -59,8 +72,13 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
       inbox->add([done, addresses = net::lookUp(host, to)](Node&) { done(addresses); });
     }}.detach();
   };
-  node_ =
-      std::make_unique<Node>(open(port), std::move(settings), std::move(talks), std::move(parts));
+  auto wire = std::make_unique<net::RelayWire>(
+      open(port), net::RelayWire::Relay{.url = relay(),
+                                        .secret = relaySecret(settings.secret),
+                                        .isCalled = isCalled});
+  relay_ = wire.get();
+  node_ = std::make_unique<Node>(std::move(wire), std::move(settings), std::move(talks),
+                                 std::move(parts));
   inbox_->node = node_.get();
   thread_ = std::thread{[this] {
     while (!stopping_) {
@@ -81,6 +99,11 @@ NodeThread::~NodeThread() {
     node_->wake();
   }
   thread_.join();
+}
+
+std::optional<std::string> NodeThread::relayAddress() const {
+  const auto address = relay_->address();
+  return address ? std::optional{net::toString(*address)} : std::nullopt;
 }
 
 void NodeThread::tell(std::function<void(Node&)> task) {

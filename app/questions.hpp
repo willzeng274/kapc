@@ -10,7 +10,7 @@ namespace app {
 
 // Something that another computer wants to do here, and that nobody allowed yet.
 struct Question {
-  enum class What : std::uint8_t { use, screen, input };
+  enum class What : std::uint8_t { use, screen, input, share };
   What what{};
   net::Key key{};
   bool operator==(const Question&) const = default;

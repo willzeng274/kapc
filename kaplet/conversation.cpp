@@ -119,7 +119,10 @@ std::optional<Conversation::Asked> Conversation::questionIn(const app::View& vie
       question->what == What::use ? " wants to use this computer. Allow it? (y/n/always)"
       : question->what == What::screen
           ? " wants to see this screen, and hear what plays. Allow it from now on? (y/n)"
-          : " wants to use the mouse and the keyboard. Allow it from now on? (y/n)";
+      : question->what == What::input
+          ? " wants to use the mouse and the keyboard. Allow it from now on? (y/n)"
+          : " wants to share this computer. Others can then do as much here as it may itself. "
+            "Allow it from now on? (y/n)";
   return Asked{Asked::What::use, question->key, name + text, question};
 }
 

@@ -14,6 +14,7 @@ add_executable(
   network.cpp
   pairing_test.cpp
   rate_test.cpp
+  relay_wire_test.cpp
   stream_test.cpp
   tailnet_wire_test.cpp
 )

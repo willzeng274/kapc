@@ -64,6 +64,7 @@ class Device final : public QObject {
   Q_PROPERTY(bool maySeeScreen READ maySeeScreen WRITE setMaySeeScreen NOTIFY changed)
   Q_PROPERTY(bool mayUseInput READ mayUseInput WRITE setMayUseInput NOTIFY changed)
   Q_PROPERTY(bool mayUseClipboard READ mayUseClipboard WRITE setMayUseClipboard NOTIFY changed)
+  Q_PROPERTY(bool mayShare READ mayShare WRITE setMayShare NOTIFY changed)
   Q_PROPERTY(bool staysAwake READ staysAwake WRITE setStaysAwake NOTIFY changed)
   // These are 0 for what is in the settings.
   Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY changed)
@@ -98,7 +99,7 @@ public:
   enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
-  enum class Question { Nothing, Use, Screen, Input };
+  enum class Question { Nothing, Use, Screen, Input, Share };
   Q_ENUM(Question)
 
   enum class File { Offered, Moving, Waiting, Done, Declined, Cancelled, Failed };
@@ -145,6 +146,7 @@ public:
   [[nodiscard]] bool maySeeScreen() const { return known_.may.screen; }
   [[nodiscard]] bool mayUseInput() const { return known_.may.input; }
   [[nodiscard]] bool mayUseClipboard() const { return known_.may.clipboard; }
+  [[nodiscard]] bool mayShare() const { return known_.may.share; }
   [[nodiscard]] bool staysAwake() const { return computer_.staysAwake.value_or(false); }
   [[nodiscard]] int quality() const {
     return known_.quality ? static_cast<int>(*known_.quality) : 0;
@@ -178,6 +180,7 @@ public:
   void setMaySeeScreen(bool on);
   void setMayUseInput(bool on);
   void setMayUseClipboard(bool on);
+  void setMayShare(bool on);
   void setStaysAwake(bool on);
   void setQuality(int quality);
   void setPerSecond(int perSecond);

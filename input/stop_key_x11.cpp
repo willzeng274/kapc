@@ -1,5 +1,7 @@
 #include <input/stop_key.hpp>
 
+#include <desktop/portal.hpp>
+
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
 
@@ -15,7 +17,8 @@ bool isRefused = false;
 } // namespace
 
 struct StopKey::State {
-  Display* display{XOpenDisplay(nullptr)};
+  // Wayland does not tell a program about keys that are meant for others.
+  Display* display{desktop::usesWayland() ? nullptr : XOpenDisplay(nullptr)};
   bool works{};
 };
 

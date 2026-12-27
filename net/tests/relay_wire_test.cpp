@@ -1,0 +1,226 @@
+#include "platform.hpp"
+
+#include <net/relay_wire.hpp>
+#include <net/socket.hpp>
+
+#include <doctest/doctest.h>
+
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <optional>
+#include <thread>
+#include <vector>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr std::size_t kAddress = 16;
+
+// Does what a real relay does, for a few computers.
+class Relay {
+public:
+  Relay() {
+    net::startNetworking();
+    listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in raw{};
+    socklen_t size = sizeof(raw);
+    raw.sin_family = AF_INET;
+    raw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    REQUIRE(::bind(listener_, reinterpret_cast<const sockaddr*>(&raw), size) == 0);
+    REQUIRE(::listen(listener_, 4) == 0);
+    ::getsockname(listener_, reinterpret_cast<sockaddr*>(&raw), &size);
+    url = "http://127.0.0.1:" + std::to_string(ntohs(raw.sin_port)) + "/relay";
+    thread_ = std::thread{[this] {
+      while (!stopping_) {
+        look();
+      }
+      std::ranges::for_each(guests_, [](const auto& guest) { net::closeDescriptor(guest.socket); });
+      net::closeDescriptor(listener_);
+    }};
+  }
+  ~Relay() {
+    stopping_ = true;
+    thread_.join();
+  }
+
+  std::string url;
+  std::atomic<bool> hangsUp{}; // On everyone, once.
+
+private:
+  struct Guest {
+    net::Descriptor socket;
+    std::string arrived{};
+    bool isOpen{};
+    std::string address{}; // Empty until it told its secret.
+  };
+
+  static bool isReady(const net::Descriptor socket, const int milliseconds) {
+    pollfd waiting{socket, POLLIN, 0};
+    return net::waitFor(&waiting, 1, milliseconds) > 0;
+  }
+  static void send(const Guest& to, const std::string& bytes) {
+    ::send(to.socket, bytes.data(), static_cast<net::BufferSize>(bytes.size()), 0);
+  }
+  static void sendMessage(const Guest& to, const std::string& message) {
+    std::string bytes = "\x82";
+    if (message.size() > 125) {
+      bytes += '\x7E';
+      bytes += static_cast<char>(message.size() >> 8);
+    }
+    bytes += static_cast<char>(message.size() & 0xFF);
+    send(to, bytes + message);
+  }
+
+  void look() {
+    if (isReady(listener_, 1)) {
+      guests_.push_back({.socket = ::accept(listener_, nullptr, nullptr)});
+    }
+    for (auto& guest : guests_) {
+      std::array<char, 4096> part;
+      while (isReady(guest.socket, 0)) {
+        const auto size = ::recv(guest.socket, part.data(), part.size(), 0);
+        if (size <= 0) {
+          break;
+        }
+        guest.arrived.append(part.data(), static_cast<std::size_t>(size));
+      }
+      read(guest);
+    }
+    if (hangsUp.exchange(false)) {
+      std::ranges::for_each(guests_, [](const auto& guest) { net::closeDescriptor(guest.socket); });
+      guests_.clear();
+    }
+  }
+
+  void read(Guest& guest) {
+    if (const auto end = guest.arrived.find("\r\n\r\n");
+        !guest.isOpen && end != std::string::npos) {
+      guest.arrived.erase(0, end + 4);
+      guest.isOpen = true;
+      send(guest, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n");
+      send(guest, std::string{"\x89\0", 2}); // Asks whether it is there.
+    }
+    while (guest.isOpen && guest.arrived.size() >= 2) {
+      const auto at = [&](const std::size_t place) {
+        return static_cast<std::size_t>(static_cast<unsigned char>(guest.arrived[place]));
+      };
+      std::size_t start = 2;
+      auto size = at(1) & 0x7F;
+      if (size == 126) {
+        start = 4;
+        size = guest.arrived.size() < start ? 0xFFFF : at(2) << 8 | at(3);
+      }
+      constexpr std::size_t kMask = 4;
+      if (guest.arrived.size() < start + kMask + size) {
+        return;
+      }
+      auto message = guest.arrived.substr(start + kMask, size);
+      for (std::size_t place = 0; place < size; ++place) {
+        message[place] ^= guest.arrived[start + place % kMask];
+      }
+      const auto kind = at(0) & 0x0F;
+      guest.arrived.erase(0, start + kMask + size);
+      if (kind == 2) {
+        on(guest, message);
+      } else if (kind == 8) {
+        send(guest, std::string{"\x88\0", 2});
+      }
+    }
+  }
+
+  void on(Guest& guest, const std::string& message) {
+    if (guest.address.empty()) {
+      guest.address = "\xFDkap" + message.substr(0, kAddress - 4);
+      return sendMessage(guest, guest.address);
+    }
+    for (const auto& other : guests_) {
+      if (other.address == message.substr(0, kAddress)) {
+        sendMessage(other, guest.address + message.substr(kAddress));
+      }
+    }
+  }
+
+  net::Descriptor listener_{};
+  std::vector<Guest> guests_;
+  std::atomic<bool> stopping_{};
+  std::thread thread_;
+};
+
+net::RelayWire wireTo(const Relay& relay, const bool isCalled) {
+  auto socket = net::Socket::open(0);
+  REQUIRE(socket);
+  return {std::make_unique<net::Socket>(std::move(*socket)),
+          {.url = relay.url, .secret = net::makeKeyPair().secret, .isCalled = isCalled}};
+}
+
+// What arrives within a second.
+std::optional<net::Wire::Received> receive(net::Wire& wire) {
+  const auto end = net::Clock::now() + 1s;
+  auto received = wire.receive();
+  while (!received && net::Clock::now() < end) {
+    wire.wait(end);
+    received = wire.receive();
+  }
+  return received;
+}
+
+net::Address addressOf(net::RelayWire& wire) {
+  const auto end = net::Clock::now() + 10s;
+  while (!wire.address() && net::Clock::now() < end) {
+    wire.wait(end);
+  }
+  REQUIRE(wire.address());
+  return *wire.address();
+}
+
+} // namespace
+
+TEST_CASE("packets go through a relay, and back to where they came from") {
+  Relay relay;
+  auto home = wireTo(relay, true);
+  auto away = wireTo(relay, false);
+  const auto address = addressOf(home);
+  CHECK(net::isAtRelay(address));
+  CHECK(!away.address()); // Nobody needs it yet.
+  for (const std::size_t size : {std::size_t{1}, std::size_t{200}, net::kLargestPacket}) {
+    const net::Bytes packet(size, std::byte{42});
+    away.send(address, packet); // The first one waits until there is a connection.
+    const auto arrived = receive(home);
+    REQUIRE(arrived);
+    CHECK(arrived->packet == packet);
+    home.send(arrived->from, packet);
+    const auto back = receive(away);
+    REQUIRE(back);
+    CHECK(back->packet == packet);
+    CHECK((back->from == address));
+  }
+}
+
+TEST_CASE("a computer comes back to the relay with the same address") {
+  Relay relay;
+  auto home = wireTo(relay, true);
+  const auto address = addressOf(home);
+  relay.hangsUp = true;
+  const auto end = net::Clock::now() + 5s;
+  while (home.address() && net::Clock::now() < end) {
+    home.wait(end);
+  }
+  CHECK(!home.address());
+  CHECK((addressOf(home) == address));
+}
+
+TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
+  Relay relay;
+  auto one = wireTo(relay, true);
+  auto other = wireTo(relay, false);
+  static_cast<void>(addressOf(one));
+  const net::Bytes packet(8, std::byte{1});
+  one.send(net::lookUp("127.0.0.1", other.port()).front(), packet);
+  const auto arrived = receive(other);
+  REQUIRE(arrived);
+  CHECK(!net::isAtRelay(arrived->from));
+  one.wake();
+  CHECK(one.wait(net::Clock::now() + 10s));
+}

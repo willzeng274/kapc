@@ -1,0 +1,61 @@
+#pragma once
+
+#include <net/wire.hpp>
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace net {
+
+class Tunnel;
+
+// Reaches computers behind any router. Both keep a connection to a relay, which passes packets
+// on and cannot read them, because they are encrypted already. A computer has an address there
+// that looks like any other, starts with fd6b:6170, and stays the same.
+class RelayWire final : public Wire {
+public:
+  struct Relay {
+    std::string url;
+    // Makes the address. Whoever knows it can take the place of this computer there, but not
+    // pretend to be it.
+    Key secret{};
+    // Others call this computer there. Otherwise it only connects once it calls someone.
+    bool isCalled{};
+  };
+  RelayWire(std::unique_ptr<Wire> wire, Relay relay);
+  ~RelayWire() override;
+
+  // Where others reach this computer. Nothing while there is no connection. From any thread.
+  [[nodiscard]] std::optional<Address> address() const;
+
+  [[nodiscard]] std::uint16_t port() const override { return wire_->port(); }
+  void send(const Address& to, ByteView packet) override;
+  [[nodiscard]] std::optional<Received> receive() override;
+  bool sendToAll(std::uint16_t port, ByteView packet) override {
+    return wire_->sendToAll(port, packet);
+  }
+  bool wait(Time until) override;
+  void wake() override;
+  [[nodiscard]] Time now() const override { return wire_->now(); }
+  [[nodiscard]] std::uint32_t pickNumber() override { return wire_->pickNumber(); }
+
+private:
+  struct Arrivals;
+  void connect();
+  void look();
+
+  std::unique_ptr<Wire> wire_;
+  const Relay relay_;
+  std::unique_ptr<Arrivals> arrivals_;
+  std::unique_ptr<Tunnel> tunnel_;
+  Time tryAgainAt_{};
+  Clock::duration tryAgainAfter_;
+  Time usedAt_{};
+};
+
+// Whether a relay gives out such addresses.
+[[nodiscard]] bool isAtRelay(const Address& address);
+
+} // namespace net

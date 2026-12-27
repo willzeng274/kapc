@@ -1,5 +1,6 @@
 #include "node.hpp"
 
+#include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
@@ -63,12 +64,21 @@ std::string hostOf(const net::Address& address) {
   return net::split(net::toString(address)).host;
 }
 
-// What Tailscale receives without a network interface comes from this computer.
-bool isThroughTailscale(const net::Address& address) {
-  return net::isInTailnet(address) || net::isLoopback(address);
+Path pathTo(const net::Address& address) {
+  // What Tailscale receives without a network interface comes from this computer.
+  return net::isAtRelay(address)                                 ? Path::relay
+         : net::isInTailnet(address) || net::isLoopback(address) ? Path::tailscale
+                                                                 : Path::direct;
 }
 
 } // namespace
+
+// What someone who may share this computer said about a new one.
+struct Introduced {
+  net::Key by{};
+  session::May may{};
+  std::chrono::system_clock::time_point until{};
+};
 
 // A connection, from the first message on.
 struct Node::Peer {
@@ -82,6 +92,7 @@ struct Node::Peer {
   bool weCalled;
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
+  std::optional<Introduced> introduced{};
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
@@ -102,6 +113,7 @@ struct Node::Call {
   std::optional<net::Key> key;
   bool pairs{};
   std::optional<net::Key> secret{}; // Of an invitation.
+  std::optional<Introduced> introduced{};
   std::set<net::LinkId> links{};
   int lookingUp{};
   std::vector<net::Address> called{}; // The same one can be found in several ways.
@@ -128,7 +140,9 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
     if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
       const auto* const known = settings_.find(peer->key);
       peer->session->setMay(known == nullptr ? session::May{} : known->may, *link);
+      tellAbout(*peer, *link);
       applyUse(*peer); // Some of them say how.
+      followIntroduction(*peer);
     }
   }
   changed_ = true;
@@ -159,6 +173,47 @@ void Node::invite(std::vector<std::string> addresses, const std::chrono::seconds
 void Node::join(const session::Invitation& invitation) {
   callHosts({}, invitation.key, invitation.addresses, true);
   calls_.back()->secret = invitation.secret;
+}
+
+void Node::share(const net::Key& key, const session::Introduction& introduction) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->introduce(introduction, *link);
+  }
+}
+
+void Node::refuseShare(const net::Key& key) {
+  if (linkTo(key) != nullptr) {
+    find(key)->session->refuseIntroduction();
+    changed_ = true;
+  }
+}
+
+void Node::followIntroduction(Peer& peer) {
+  const auto* const known = settings_.find(peer.key);
+  auto introduction = peer.session->takeIntroduction();
+  if (!introduction || known == nullptr || introduction->invitation.key == own_ ||
+      settings_.find(introduction->invitation.key) != nullptr) {
+    return;
+  }
+  const auto& own = known->may; // Nobody can give more than they have.
+  const auto& may = introduction->may;
+  join(introduction->invitation);
+  calls_.back()->introduced = {.by = peer.key,
+                               .may = {.screen = may.screen && own.screen,
+                                       .input = may.input && own.input,
+                                       .clipboard = may.clipboard && own.clipboard},
+                               .until = introduction->until};
+}
+
+void Node::forgetEnded() {
+  const auto time = std::chrono::system_clock::now();
+  std::vector<net::Key> ended;
+  for (const auto& known : settings_.known) {
+    if (known.until != std::chrono::system_clock::time_point{} && time >= known.until) {
+      ended.push_back(known.key);
+    }
+  }
+  std::ranges::for_each(ended, [&](const auto& key) { forget(key); });
 }
 
 bool Node::isInvited(const Peer& peer) {
@@ -200,6 +255,14 @@ void Node::forget(const net::Key key) {
     return true;
   });
   changed_ = true;
+  // Whoever it brought was only here because of it.
+  std::vector<net::Key> brought;
+  for (const auto& known : settings_.known) {
+    if (known.sharedBy == key) {
+      brought.push_back(known.key);
+    }
+  }
+  std::ranges::for_each(brought, [&](const auto& each) { forget(each); });
 }
 
 void Node::refresh(const net::Key& key) {
@@ -266,6 +329,7 @@ void Node::close(const bool on) {
       }
     }
   }
+  setStatus(status_, seesScreen_, usesInput_); // So that nobody tries for nothing.
   changed_ = true;
 }
 
@@ -348,6 +412,35 @@ void Node::stopFile(const net::Key& key, const std::uint32_t id, const bool send
   changed_ = true;
 }
 
+void Node::setStatus(const desktop::Status& status, const bool seesScreen, const bool usesInput) {
+  status_ = status;
+  seesScreen_ = seesScreen;
+  usesInput_ = usesInput;
+  for (const auto& [id, peer] : peers_) {
+    if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
+      tellAbout(*peer, *link);
+    }
+  }
+}
+
+void Node::tellAbout(Peer& peer, net::Link& link) const {
+  const auto* const known = settings_.find(peer.key);
+  if (known == nullptr || status_.system.empty()) { // Nobody said yet how it is.
+    return;
+  }
+  using session::Allows;
+  const auto combine = [](const bool person, const bool system) {
+    return !person ? Allows::no : system ? Allows::yes : Allows::notTheSystem;
+  };
+  peer.session->tellAbout({.status = status_,
+                           .screen = combine(known->may.screen, seesScreen_),
+                           .input = combine(known->may.input, usesInput_),
+                           .clipboard = combine(known->may.clipboard, true),
+                           .share = combine(known->may.share, true),
+                           .isClosed = isClosed_},
+                          link);
+}
+
 void Node::setScreens(std::vector<video::Screen> screens) {
   screens_ = screens;
   for (const auto& [id, peer] : peers_) {
@@ -368,6 +461,7 @@ void Node::sendCopied(const clipboard::Content& content) {
 
 void Node::run() {
   const auto now = endpoint_.now();
+  forgetEnded();
   if (now >= lookAgainAt_) {
     look();
   }
@@ -500,6 +594,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   const auto theirsBefore = session.theirs();
   session.on(event, link, now);
 
+  followIntroduction(peer);
   auto* const known = settings_.find(peer.key);
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
     known->wantsUsAwake = *wants;
@@ -555,6 +650,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
 void Node::onConnected(const net::Connected& connected) {
   auto kind = session::Meeting::Call::fromThem;
   std::optional<net::Key> secret;
+  std::optional<Introduced> introduced;
   if (connected.weCalled) {
     const auto call = std::ranges::find_if(
         calls_, [&](const auto& candidate) { return candidate->links.contains(connected.id); });
@@ -572,6 +668,7 @@ void Node::onConnected(const net::Connected& connected) {
            : (*call)->pairs ? session::Meeting::Call::fromUsToPair
                             : session::Meeting::Call::fromUs;
     secret = (*call)->secret;
+    introduced = (*call)->introduced;
     calls_.erase(call);
   }
   auto* const link = endpoint_.link(connected.id);
@@ -581,6 +678,7 @@ void Node::onConnected(const net::Connected& connected) {
   auto peer = std::make_unique<Peer>(connected, kind, settings_.find(connected.other) != nullptr);
   if (secret) {
     peer->wasInvited = true;
+    peer->introduced = introduced;
     peer->meeting.showInvitation(*secret);
   }
   peer->meeting.start(settings_.name, *link);
@@ -596,10 +694,16 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     const auto closed = std::move(peer->second);
     peers_.erase(peer);
     remember(*closed);
+    if (auto* const known = settings_.find(closed->key); known != nullptr && closed->session) {
+      known->lastSeen = std::chrono::system_clock::now();
+      parts_.onSettings(settings_);
+    }
     callAgainAt_[closed->key] = now;
     // One that is paired already can close a connection that it does not need.
-    if (settings_.find(closed->key) == nullptr && closed->meeting.stage() != Meet::done &&
-        closed->meeting.stage() != Meet::forgotten) {
+    // Strangers can come and go, so only if one of the two people began to pair.
+    const bool wasPairing = closed->weCalled || !closed->meeting.code().empty();
+    if (wasPairing && settings_.find(closed->key) == nullptr &&
+        closed->meeting.stage() != Meet::done && closed->meeting.stage() != Meet::forgotten) {
       parts_.onNotice({Notice::What::notPaired, closed->key, closed->meeting.name()});
     } else if (auto* const other = find(closed->key);
                other != nullptr && !other->session && other->meeting.stage() == Meet::done) {
@@ -651,14 +755,14 @@ bool Node::shouldMove(const Peer& peer) const {
   if (known == nullptr || !peer.session) {
     return false;
   }
-  const bool inTailnet = isThroughTailscale(peer.address);
+  const auto path = pathTo(peer.address);
   switch (known->route) {
   case Route::either:
-    return inTailnet && peer.weCalled; // Otherwise the other computer chose it.
+    return path != Path::direct && peer.weCalled; // Otherwise the other computer chose it.
   case Route::local:
-    return inTailnet;
+    return path != Path::direct;
   case Route::tailnet:
-    return !inTailnet;
+    return path != Path::tailscale;
   }
   return false;
 }
@@ -673,12 +777,14 @@ bool Node::mayCall(const net::Key& key, const net::Address& address) {
     return true;
   }
   switch (known->route) {
-  case Route::either: // While it is connected, only something better is worth it.
-    return find(key) == nullptr || !isThroughTailscale(address);
+  case Route::either: { // While it is connected, only something better is worth it.
+    const auto* const peer = find(key);
+    return peer == nullptr || pathTo(address) < pathTo(peer->address);
+  }
   case Route::local:
-    return !isThroughTailscale(address);
+    return pathTo(address) == Path::direct;
   case Route::tailnet:
-    return isThroughTailscale(address);
+    return pathTo(address) == Path::tailscale;
   }
   return true;
 }
@@ -798,6 +904,11 @@ void Node::startSession(Peer& peer) {
       known->may = {.screen = false, .input = false, .clipboard = false};
       known->withoutAsking = peer.weCalled;
     }
+    if (peer.introduced) {
+      known->may = peer.introduced->may;
+      known->sharedBy = peer.introduced->by;
+      known->until = peer.introduced->until;
+    }
   }
   const auto host = hostOf(peer.address);
   // One that only works on one network interface has to be found again each time.
@@ -810,6 +921,7 @@ void Node::startSession(Peer& peer) {
     known->addresses.insert(known->addresses.begin(), place);
     known->addresses.resize(std::min(known->addresses.size(), kMostAddresses));
   }
+  known->lastSeen = std::chrono::system_clock::now();
   parts_.onSettings(settings_);
 
   auto parts = parts_.session();
@@ -822,6 +934,7 @@ void Node::startSession(Peer& peer) {
     chats_[peer.key].start(*link);
     files_[peer.key].resume(*link);
     peer.session->setMay(known->may, *link);
+    tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
     applyUse(peer);
@@ -912,6 +1025,7 @@ std::vector<Computer> Node::describe() {
   for (const auto& known : settings_.known) {
     auto& computer = add(known.key, known.name);
     computer.known = true;
+    computer.lastSeen = known.lastSeen;
     if (const auto use = uses_.find(known.key); use != uses_.end()) {
       computer.use = use->second;
     }
@@ -933,7 +1047,7 @@ std::vector<Computer> Node::describe() {
     }
     auto& computer = add(peer->key, peer->meeting.name());
     computer.address = hostOf(peer->address);
-    computer.inTailnet = isThroughTailscale(peer->address);
+    computer.path = pathTo(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();
       computer.stage = stage == Meet::typeCode        ? Stage::typeCode
@@ -955,7 +1069,9 @@ std::vector<Computer> Node::describe() {
     computer.controlsUs = session.isControlled();
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
+    computer.wantsShare = session.wantsShare();
     computer.staysAwake = session.staysAwake();
+    computer.about = session.about();
     computer.screens = session.viewer().screens();
     computer.watched = peer->applied.wish.screen;
     computer.dark = session.viewer().dark();

@@ -30,15 +30,17 @@ Settings example() {
                     .prefer = session::Prefer::sharp,
                     .known = {}};
   settings.shortcuts[2] = {.key = 0x70004, .modifiers = 3};
-  settings.known.push_back({.key = net::makeKeyPair().open,
-                            .name = "Laptop",
-                            .withoutAsking = true,
-                            .wantsUsAwake = true,
-                            .addresses = {"laptop.local", "192.0.2.7"},
-                            .quality = app::Quality::saver,
-                            .perSecond = 120,
-                            .route = app::Route::tailnet,
-                            .may = {.input = false}});
+  settings.known.push_back(
+      {.key = net::makeKeyPair().open,
+       .name = "Laptop",
+       .withoutAsking = true,
+       .wantsUsAwake = true,
+       .addresses = {"laptop.local", "192.0.2.7"},
+       .quality = app::Quality::saver,
+       .perSecond = 120,
+       .route = app::Route::tailnet,
+       .may = {.input = false},
+       .lastSeen = std::chrono::system_clock::time_point{std::chrono::seconds{1'798'000'000}}});
   settings.known.push_back({.key = net::makeKeyPair().open, .name = "Desk", .addresses = {}});
   return settings;
 }

@@ -79,3 +79,28 @@ TEST_CASE("nothing waits for what is optional") {
   CHECK(system.lines.size() == 2);
   CHECK(!system.requests.isWaiting());
 }
+
+TEST_CASE("what the user takes back is not asked for again") {
+  System system;
+  system.states = {{Permission::seeScreen, State::allowed}, {Permission::useInput, State::allowed}};
+  system.requests.look(kBoth);
+  CHECK(system.lines.empty());
+  system.states = {{Permission::seeScreen, State::missing}, {Permission::useInput, State::missing}};
+  system.requests.look(kBoth);
+  system.requests.look(kBoth);
+  CHECK(system.asked.empty());
+  CHECK(system.lines == std::vector<std::string>(2, "It is not allowed any more. Do this."));
+}
+
+TEST_CASE("a question about one thing does not take back another") {
+  System system;
+  system.states[Permission::seeScreen] = State::allowed;
+  system.requests.look(kBoth);
+  CHECK(system.asked == std::vector{Permission::useInput});
+  system.states[Permission::seeScreen] = State::missing;
+  system.requests.look(kBoth);
+  system.states[Permission::seeScreen] = State::allowed;
+  system.states[Permission::useInput] = State::allowed;
+  system.requests.look(kBoth);
+  CHECK(std::ranges::count(system.lines, "It is not allowed any more. Do this.") == 0);
+}

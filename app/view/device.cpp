@@ -93,7 +93,9 @@ QString Device::connection() const {
     return tr("Offline");
   }
   return tr("%1 · %2 ms")
-      .arg(computer_.inTailnet ? tr("Tailscale") : tr("LAN"))
+      .arg(computer_.path == app::Path::relay       ? tr("Relay")
+           : computer_.path == app::Path::tailscale ? tr("Tailscale")
+                                                    : tr("LAN"))
       .arg(std::lround(milliseconds(computer_.roundTrip)));
 }
 
@@ -257,6 +259,9 @@ void Device::setMayUseInput(const bool on) {
 }
 void Device::setMayUseClipboard(const bool on) {
   changeKnown([on](app::Known& known) { known.may.clipboard = on; });
+}
+void Device::setMayShare(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.share = on; });
 }
 void Device::setStaysAwake(const bool on) {
   tell_([key = key_, on](app::Node& node) { node.keepAwake(key, on); });

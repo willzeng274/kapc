@@ -2,19 +2,25 @@
 
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
+#include <desktop/portal.hpp>
 #include <desktop/power.hpp>
+#include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
 
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/dpms.h>
 #include <X11/extensions/scrnsaver.h>
+#undef Status // X11 means int, and we do not.
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace desktop {
 namespace {
@@ -108,39 +114,64 @@ StayAwake::~StayAwake() = default;
 
 namespace {
 
-// Why X11 cannot be used here. Empty if it can.
-std::string whyNoScreen() {
-  const char* const wayland = std::getenv("WAYLAND_DISPLAY");
-  if (wayland != nullptr && *wayland != '\0') {
-    // X11 programs run here too, but they only see each other.
-    return "This desktop uses Wayland, which does not work yet. Pick an Xorg session when you "
-           "log in.";
-  }
-  return open() ? "" : "There is no desktop here, or DISPLAY is not set.";
+Need needFor(const Permission permission, const State state, std::string help) {
+  const bool isScreen = permission == Permission::seeScreen;
+  return {.permission = permission,
+          .state = state,
+          .name = isScreen ? "Screen" : "Mouse and keyboard",
+          .why = isScreen ? "Lets other devices see this one" : "Lets other devices use them",
+          .help = std::move(help)};
 }
 
 } // namespace
 
 std::vector<Need> needs() {
-  const auto why = whyNoScreen();
-  if (why.empty()) {
-    return {}; // X11 lets every program do all of it.
+  constexpr Permission kBoth[]{Permission::seeScreen, Permission::useInput};
+  std::vector<Need> all;
+  if (usesWayland()) {
+    for (const auto permission : kBoth) {
+      std::string help = "If the desktop asks, say yes. After a no, start this again to be asked "
+                         "again.";
+      if (permission == Permission::useInput) {
+        help += " On GNOME, switch on Allow Remote Interaction there.";
+      }
+      all.push_back(needFor(permission, isAllowed(permission) ? State::allowed : State::missing,
+                            std::move(help)));
+    }
+  } else if (!open()) {
+    for (const auto permission : kBoth) {
+      all.push_back(needFor(permission, State::impossible,
+                            "There is no desktop here, or DISPLAY is not set."));
+    }
   }
-  return {
-      {Permission::seeScreen, State::impossible, "Screen", "Lets other devices see this one", why},
-      {Permission::useInput, State::impossible, "Mouse and keyboard", "Lets other devices use them",
-       why}};
+  return all; // X11 lets every program do all of it.
 }
 
 bool isAllowed(const Permission permission) {
-  return (permission != Permission::seeScreen && permission != Permission::useInput) ||
-         whyNoScreen().empty();
+  if (permission != Permission::seeScreen && permission != Permission::useInput) {
+    return true;
+  }
+  if (!usesWayland()) {
+    return open() != nullptr;
+  }
+  auto& portal = Portal::shared();
+  return permission == Permission::useInput ? portal.usesInput()
+                                            : portal.state() == Portal::State::open;
 }
 bool startAsAdministrator() {
   return false;
 }
 
-void ask(Permission) {}
+void ask(const Permission permission) {
+  if (!usesWayland()) {
+    return;
+  }
+  if (permission == Permission::useInput) {
+    Portal::shared().askForInput();
+  } else {
+    Portal::shared().askForScreen();
+  }
+}
 void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {
@@ -181,6 +212,51 @@ bool setStartsAtLogin(const bool starts) {
   std::ofstream out{file};
   out << "[Desktop Entry]\nType=Application\nName=kapc\nExec=\"" << program.string() << "\"\n";
   return !error && out.good();
+}
+
+// ---- status ----
+
+namespace {
+
+std::string systemName() {
+  constexpr std::string_view kName = "PRETTY_NAME=";
+  std::ifstream file{"/etc/os-release"};
+  for (std::string line; std::getline(file, line);) {
+    if (line.starts_with(kName)) {
+      auto name = line.substr(kName.size());
+      std::erase(name, '"');
+      return name;
+    }
+  }
+  return "Linux";
+}
+
+void addBattery(Status& status) {
+  std::error_code ignored;
+  for (const auto& supply : fs::directory_iterator{"/sys/class/power_supply", ignored}) {
+    const auto read = [&](const char* const name) {
+      std::string value;
+      std::ifstream{supply.path() / name} >> value;
+      return value;
+    };
+    // Mice and keyboards have some too, but do not run the computer.
+    if (read("type") != "Battery" || read("scope") == "Device") {
+      continue;
+    }
+    if (const auto left = read("capacity"); !left.empty()) {
+      status.battery = std::atoi(left.c_str());
+      status.isCharging = read("status") != "Discharging";
+    }
+  }
+}
+
+} // namespace
+
+Status currentStatus() {
+  static const auto system = systemName();
+  Status status{.system = system, .isLocked = isSessionLocked()};
+  addBattery(status);
+  return status;
 }
 
 } // namespace desktop

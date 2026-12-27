@@ -1,13 +1,16 @@
 #pragma once
 
+#include <desktop/status.hpp>
 #include <session/chat.hpp>
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
 #include <session/controller.hpp>
+#include <session/invitation.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
 #include <session/sound_share.hpp>
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -32,7 +35,31 @@ struct May {
   bool screen{true}; // See it, and hear what plays.
   bool input{true};  // Use the mouse and the keyboard.
   bool clipboard{true};
+  bool share{}; // Let others do as much as it may itself.
   bool operator==(const May&) const = default;
+};
+
+enum class Allows : std::uint8_t {
+  no = 1, // The person there is asked when it is wanted.
+  yes,
+  notTheSystem, // The person did, but the system does not yet.
+};
+// How a computer is, and what the other one may do there.
+struct About {
+  desktop::Status status{};
+  Allows screen{Allows::no};
+  Allows input{Allows::no};
+  Allows clipboard{Allows::no};
+  Allows share{Allows::no};
+  bool isClosed{};
+  bool operator==(const About&) const = default;
+};
+
+// Of a third computer, by one that shares this one with it.
+struct Introduction {
+  Invitation invitation{}; // Made by the third one.
+  May may{};
+  std::chrono::system_clock::time_point until{}; // Zero if it does not end.
 };
 
 // Everything that goes on between this computer and another one that it is
@@ -83,6 +110,24 @@ public:
   void stopShowing(net::Link& link);
   void takeBack(net::Link& link);
 
+  // ---- how they are ----
+
+  // Only sends what is new.
+  void tellAbout(const About& about, net::Link& link);
+  // Nothing until the other computer told.
+  [[nodiscard]] const std::optional<About>& about() const { return about_; }
+
+  // ---- sharing them ----
+
+  void introduce(const Introduction& introduction, net::Link& link);
+  // Whether the other computer wants to share this one, and may not.
+  [[nodiscard]] bool wantsShare() const { return !may_.share && introduction_; }
+  // Whom it brought, once it may do that.
+  [[nodiscard]] std::optional<Introduction> takeIntroduction() {
+    return may_.share ? std::exchange(introduction_, {}) : std::nullopt;
+  }
+  void refuseIntroduction() { introduction_.reset(); }
+
   // ---- staying awake to be reached later ----
 
   void askToStayAwake(bool on, net::Link& link);
@@ -123,6 +168,9 @@ private:
   Access ours_{};
   Access theirs_{};
   May may_;
+  std::optional<About> about_;
+  std::optional<About> told_;
+  std::optional<Introduction> introduction_;
   Pause paused_;
   Pause pausedForThem_;
   std::optional<bool> wantsUsAwake_;

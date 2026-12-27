@@ -1,0 +1,108 @@
+#include "server.hpp"
+
+#include <here.hpp>
+
+#include <cstdlib>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+constexpr std::string_view kUsage =
+    "kapc-agent <folder> [--name <name>] [--port <port>] [--address <host>]\n\n"
+    "An MCP server on its standard input and output. Each folder is one agent with its own\n"
+    "devices. Devices see it by its name, and reach it at the address and the UDP port.\n";
+
+// Next to the one of kapc, so that both can run here.
+constexpr std::uint16_t kPort = app::kPort + 1;
+
+struct Wish {
+  std::filesystem::path folder;
+  std::string name;
+  std::uint16_t port{kPort};
+  std::vector<std::string> addresses;
+};
+
+std::optional<Wish> toWish(const std::vector<std::string>& given) {
+  if (given.empty() || given.size() % 2 == 0 || given.front().starts_with('-')) {
+    return std::nullopt;
+  }
+  Wish wish{.folder = given.front(), .name = {}, .addresses = {}};
+  for (std::size_t at = 1; at < given.size(); at += 2) {
+    const auto& value = given[at + 1];
+    if (given[at] == "--name") {
+      wish.name = value;
+    } else if (given[at] == "--address") {
+      wish.addresses.push_back(value);
+    } else if (const auto port = net::split("host:" + value).port; given[at] == "--port" && port) {
+      wish.port = *port;
+    } else {
+      return std::nullopt;
+    }
+  }
+  return wish;
+}
+
+void run(const Wish& wish) {
+  const auto file = wish.folder / "settings";
+  auto settings = app::load(file).settings;
+  if (!wish.name.empty() || settings.name.empty()) {
+    settings.name = wish.name.empty() ? "Agent on " + app::computerName() : wish.name;
+  }
+  // Large enough to read, and pictures of letters should be sharp.
+  settings.stream = {.quality = app::Quality::balanced, .perSecond = app::kPerSecond.front()};
+  settings.prefer = session::Prefer::sharp;
+  if (!app::save(settings, file)) {
+    throw std::runtime_error{"nothing can be stored in " + wish.folder.string()};
+  }
+  agent::Devices devices{{.port = wish.port,
+                          .settings = settings,
+                          .onSettings = [&](const auto& changed) { app::save(changed, file); }}};
+  auto addresses = wish.addresses;
+  if (addresses.empty()) {
+    addresses.push_back(app::computerName() + ".local");
+  }
+  for (auto& address : addresses) {
+    if (!net::split(address).port) {
+      const bool isIpv6 = address.find(':') != std::string::npos;
+      address = (isIpv6 ? "[" + address + "]" : address) + ":" + std::to_string(wish.port);
+    }
+  }
+  agent::Server server{devices, addresses};
+
+  std::atomic<bool> isOver{};
+  std::thread idle{[&] {
+    while (!isOver) {
+      std::this_thread::sleep_for(std::chrono::seconds{1});
+      devices.stopIdle();
+    }
+  }};
+  for (std::string line; std::getline(std::cin, line);) {
+    if (const auto answer = line.empty() ? std::nullopt : server.handle(line)) {
+      std::cout << *answer << std::endl;
+    }
+  }
+  isOver = true;
+  idle.join();
+}
+
+} // namespace
+
+int main(const int count, char** const arguments) {
+  const auto wish = toWish({arguments + 1, arguments + count});
+  if (!wish) {
+    std::cerr << kUsage;
+    return EXIT_FAILURE;
+  }
+  try {
+    run(*wish);
+  } catch (const std::exception& error) {
+    std::cerr << "kapc-agent cannot start: " << error.what() << '\n';
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}

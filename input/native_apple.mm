@@ -3,6 +3,8 @@
 
 #include <desktop/permission.hpp>
 
+#import <Foundation/Foundation.h>
+
 #include <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
 #include <IOKit/hidsystem/IOHIDShared.h>
@@ -11,6 +13,8 @@
 // this section.
 __attribute__((used, section("__CGPreLoginApp,__cgpreloginapp"))) static const char kBeforeLogin[] =
     "";
+
+#include <vector>
 
 namespace input {
 namespace {
@@ -110,6 +114,42 @@ public:
       modifiers_.erase(key);
     }
     postKey(NX_FLAGSCHANGED, data);
+  }
+
+  // The way of a real keyboard is not the one that letters take.
+  void tapWhileWriting(const int code, Key) override {
+    for (const bool down : {true, false}) {
+      const auto event = CGEventCreateKeyboardEvent(nullptr, static_cast<CGKeyCode>(code), down);
+      if (event != nullptr) {
+        CGEventSetFlags(event, static_cast<CGEventFlags>(0));
+        post(event);
+      }
+    }
+  }
+
+  void write(const std::string& text) override {
+    @autoreleasepool {
+      constexpr NSUInteger kMostAtOnce = 20; // macOS leaves out the rest.
+      NSString* const all = [NSString stringWithUTF8String:text.c_str()];
+      for (NSUInteger at = 0; at < all.length;) {
+        // Not in the middle of a letter that takes several numbers.
+        const auto last =
+            [all rangeOfComposedCharacterSequenceAtIndex:MIN(at + kMostAtOnce, all.length) - 1];
+        const auto end = NSMaxRange(last);
+        const auto range = NSMakeRange(at, end - at);
+        std::vector<unichar> letters(range.length);
+        [all getCharacters:letters.data() range:range];
+        for (const bool down : {true, false}) {
+          const auto event = CGEventCreateKeyboardEvent(nullptr, 0, down);
+          if (event != nullptr) {
+            CGEventSetFlags(event, static_cast<CGEventFlags>(0));
+            CGEventKeyboardSetUnicodeString(event, letters.size(), letters.data());
+            post(event);
+          }
+        }
+        at = end;
+      }
+    }
   }
 
   void pinch(const Phase phase, const double larger) override {

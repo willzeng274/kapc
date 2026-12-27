@@ -3,13 +3,16 @@
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
+#include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
 
 #include <windows.h>
 
 #include <shellapi.h>
+#include <wtsapi32.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <string>
 
@@ -198,6 +201,52 @@ bool setStartsAtLogin(const bool starts) {
   return RegSetKeyValueW(HKEY_CURRENT_USER, kRun, kName, REG_SZ, command.c_str(),
                          static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) ==
          ERROR_SUCCESS;
+}
+
+// ---- status ----
+
+namespace {
+
+std::string systemName() {
+  constexpr const wchar_t* kVersion = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+  std::array<wchar_t, 16> build{};
+  DWORD size = sizeof(build);
+  RegGetValueW(HKEY_LOCAL_MACHINE, kVersion, L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr,
+               build.data(), &size);
+  constexpr int kFirstOf11 = 22000; // It still calls itself 10 there.
+  const int number = _wtoi(build.data());
+  return "Windows " + std::string{number >= kFirstOf11 ? "11" : "10"} + " build " +
+         std::to_string(number);
+}
+
+bool isLocked() {
+  LPWSTR found = nullptr;
+  DWORD size = 0;
+  if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx,
+                                  &found, &size) == 0) {
+    return false;
+  }
+  const auto& info = *reinterpret_cast<const WTSINFOEXW*>(found);
+  constexpr LONG kLocked = 0; // WTS_SESSIONSTATE_LOCK, which not every header has.
+  const bool result = info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == kLocked;
+  WTSFreeMemory(found);
+  return result;
+}
+
+} // namespace
+
+Status currentStatus() {
+  static const auto system = systemName();
+  Status status{.system = system, .isLocked = isLocked()};
+  SYSTEM_POWER_STATUS power{};
+  constexpr BYTE kNoBattery = 128;
+  constexpr BYTE kMost = 100; // 255 is for unknown.
+  if (GetSystemPowerStatus(&power) != 0 && (power.BatteryFlag & kNoBattery) == 0 &&
+      power.BatteryLifePercent <= kMost) {
+    status.battery = power.BatteryLifePercent;
+    status.isCharging = power.ACLineStatus == 1;
+  }
+  return status;
 }
 
 } // namespace desktop

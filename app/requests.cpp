@@ -35,8 +35,16 @@ void Requests::look(const std::vector<Permission>& wanted) {
   }
   const auto needs = needs_();
   for (const auto& need : needs) {
-    if (need.state == State::allowed && waiting_.erase(need.permission) > 0) {
-      write_(need.name + " is allowed now.");
+    if (need.state == State::allowed) {
+      if (waiting_.erase(need.permission) > 0) {
+        write_(need.name + " is allowed now.");
+      }
+      allowed_.insert(need.permission);
+    } else if (waiting_.empty() && allowed_.erase(need.permission) > 0) {
+      // Whoever takes it back does not want to be asked at once. While something is asked for,
+      // Wayland takes back the rest until there is an answer.
+      told_.insert(need.permission);
+      write_(need.name + " is not allowed any more. " + need.help);
     }
   }
   for (const auto permission : wanted) {

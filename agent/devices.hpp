@@ -1,0 +1,102 @@
+#pragma once
+
+#include <node_thread.hpp>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace agent {
+
+// Something that the agent should read, such as that a person has to allow something.
+class Problem : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+struct Point {
+  // From 0 at the left and top to 1 at the right and bottom of the screen.
+  double x{};
+  double y{};
+};
+
+// The devices of one person, for one agent. Every function waits until it is done, or throws
+// a Problem. For one thread.
+class Devices {
+public:
+  struct Options {
+    std::uint16_t port{};
+    app::Settings settings{};
+    std::function<void(const app::Settings&)> onSettings;
+    std::uint16_t portOfOthers{app::kPort};
+    bool usesRelay{true};
+    // How long to wait for a person or a slow network.
+    std::chrono::milliseconds patience{20'000};
+    // A screen that did not change for so long is done with what happened before.
+    std::chrono::milliseconds calm{250};
+  };
+  explicit Devices(Options options);
+
+  [[nodiscard]] std::vector<app::Computer> list();
+  // Lets the agent that made the invitation use a device too. Nothing for as long as this one.
+  struct Share {
+    session::Invitation invitation;
+    session::May may;
+    std::optional<std::chrono::hours> time;
+  };
+  // False if the person there is asked first.
+  bool share(const std::string& device, const Share& share);
+  // Good for one device and an hour.
+  [[nodiscard]] session::Invitation invite(std::vector<std::string> addresses);
+  void forget(const std::string& device);
+
+  // As it is once nothing moves any more, or after a while.
+  [[nodiscard]] video::Picture look(const std::string& device, std::optional<std::uint32_t> screen);
+  void move(const std::string& device, const Point& to);
+  void click(const std::string& device, const Point& at, input::Button button, int times);
+  void drag(const std::string& device, const Point& from, const Point& to);
+  // In steps of a mouse wheel.
+  void scroll(const std::string& device, const Point& at, int right, int down);
+  void write(const std::string& device, const std::string& text);
+  // All at once, and then up in the other order.
+  void press(const std::string& device, const std::vector<input::Key>& keys);
+  // Until it is used again. Otherwise this happens some time after the last use.
+  void stop(const std::string& device);
+  void stopIdle();
+
+private:
+  struct Seen {
+    std::optional<video::Picture> picture;
+    net::Time at{};
+  };
+
+  // By name or the start of its id. The lock has to be held.
+  [[nodiscard]] const app::Computer& find(const std::string& device) const;
+  [[nodiscard]] net::Key keyOf(const std::string& device);
+  // Waits until it may see the screen, or also use the mouse and the keyboard.
+  void use(const net::Key& key, bool controls);
+  void control(const std::string& device,
+               std::function<void(session::Controller&, net::Link&, std::uint32_t)> what);
+  bool waitFor(std::unique_lock<std::mutex>& lock, const std::function<bool()>& happened);
+
+  const Options options_;
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  app::View view_;
+  std::map<net::Key, Seen> seen_;
+  std::map<net::Key, net::Time> usedAt_;
+  std::map<net::Key, app::Notice::What> told_;
+  app::NodeThread node_; // Last, because it uses the others.
+};
+
+// What people and agents call a device. Short, but no two are the same.
+[[nodiscard]] std::string idOf(const net::Key& key);
+
+} // namespace agent

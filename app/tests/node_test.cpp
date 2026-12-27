@@ -116,8 +116,9 @@ TEST_CASE("the local network is used when it is there, and Tailscale when it is 
   Two two;
   two.pair();
   const auto isInTailnet = [&](const bool expected) {
-    return two.areConnected() && two.laptop.sees(two.desk).inTailnet == expected &&
-           two.desk.sees(two.laptop).inTailnet == expected;
+    return two.areConnected() &&
+           (two.laptop.sees(two.desk).path == app::Path::tailscale) == expected &&
+           (two.desk.sees(two.laptop).path == app::Path::tailscale) == expected;
   };
   const auto setRoute = [&](Machine& at, const Machine& to, const app::Route route) {
     at.node().changeSettings([&](Settings& settings) { settings.find(to.key())->route = route; });
@@ -557,6 +558,7 @@ TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
   stranger.node().join(invitation);
   CHECK(two.eventually([&] { return stranger.wasTold(Notice::What::notPaired); }));
   CHECK(two.desk.settings.known.size() == 1);
+  CHECK(!two.desk.wasTold(Notice::What::notPaired)); // Nobody there did anything.
 
   // The one that invited can ask for the screen at once, and gets nothing until it may.
   two.desk.node().use(two.laptop.key());
@@ -601,4 +603,91 @@ TEST_CASE("nobody can use a computer that is closed, not even who may do it at a
   two.desk.node().close(false);
   two.laptop.node().use(two.desk.key());
   CHECK(two.eventually([&] { return two.isUsed(); }));
+}
+
+TEST_CASE("a computer tells the others how it is, and what each may do") {
+  using session::Allows;
+  Two two;
+  two.pair();
+  const auto about = [&] { return two.laptop.sees(two.desk).about; };
+  CHECK(!about());
+
+  const desktop::Status status{.system = "Test 1", .battery = 80, .isCharging = true};
+  two.desk.node().setStatus(status, true, false);
+  REQUIRE(two.eventually([&] { return about().has_value(); }));
+  CHECK(about()->status == status);
+  CHECK(about()->screen == Allows::yes);
+  CHECK(about()->input == Allows::notTheSystem);
+
+  two.desk.node().changeSettings(
+      [](Settings& settings) { settings.known.front().may.screen = false; });
+  CHECK(two.eventually([&] { return about()->screen == Allows::no; }));
+  two.desk.node().setStatus({.system = "Test 1", .isLocked = true}, true, true);
+  CHECK(two.eventually([&] { return about()->status.isLocked && !about()->status.battery; }));
+  two.desk.node().close(true);
+  CHECK(two.eventually([&] { return about()->isClosed; }));
+
+  // Both know when they last saw each other, also after a restart.
+  two.desk.stop();
+  CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage != Stage::connected; }));
+  CHECK(!about());
+  CHECK(two.laptop.sees(two.desk).lastSeen > std::chrono::system_clock::now() - 1min);
+}
+
+TEST_CASE("a computer can be shared, with no more than one may do itself") {
+  using session::Allows;
+  Two two; // The desk is shared by the laptop, with a third one.
+  two.pair();
+  Machine friends{two.world, "Friend"};
+  const auto may = [&](const session::May& own) {
+    two.desk.node().changeSettings(
+        [&](Settings& settings) { settings.find(two.laptop.key())->may = own; });
+  };
+  const auto share = [&](const std::chrono::system_clock::time_point until) {
+    session::Invitation invitation;
+    friends.node().invite({friends.address()}, 60s, [&](const auto& made) { invitation = made; });
+    two.laptop.node().share(two.desk.key(), {.invitation = invitation, .may = {}, .until = until});
+  };
+  const auto isShared = [&] {
+    return !friends.settings.known.empty() && !friends.view.computers.empty() &&
+           friends.sees(two.desk).stage == Stage::connected;
+  };
+
+  SUBCASE("not before someone there allowed it") {
+    may({.input = false});
+    share({});
+    REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).wantsShare; }));
+    CHECK(!isShared());
+    SUBCASE("who may say no") {
+      two.desk.node().refuseShare(two.laptop.key());
+      may({.input = false, .share = true});
+      CHECK(!two.world.runUntil(isShared, 10s));
+      return;
+    }
+    may({.input = false, .share = true});
+    REQUIRE(two.eventually(isShared));
+    const auto* const known = two.desk.settings.find(friends.key());
+    REQUIRE(known != nullptr);
+    CHECK(known->may == session::May{.screen = true, .input = false, .clipboard = true});
+    CHECK(known->sharedBy == two.laptop.key());
+    friends.node().use(two.desk.key());
+    CHECK(two.eventually([&] { return two.desk.watching > 0; }));
+
+    SUBCASE("and it ends together with the one that shared it") {
+      two.desk.node().forget(two.laptop.key());
+      CHECK(two.desk.settings.known.empty());
+      CHECK(two.eventually([&] { return friends.settings.known.empty(); }));
+    }
+    SUBCASE("or when the friend gives it back") {
+      friends.node().forget(two.desk.key());
+      CHECK(two.eventually([&] { return two.desk.settings.find(friends.key()) == nullptr; }));
+      CHECK(two.areConnected());
+    }
+  }
+  SUBCASE("only until its end") {
+    may({.share = true});
+    share(std::chrono::system_clock::now() - 1s);
+    static_cast<void>(two.world.runUntil([] { return false; }, 10s));
+    CHECK(two.desk.settings.find(friends.key()) == nullptr);
+  }
 }

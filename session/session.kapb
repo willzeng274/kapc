@@ -165,6 +165,11 @@ message Type = 15 {
   down: bool               # Again while it is down to repeat it.
 }
 
+# Letters as they should appear, whatever keyboard the other computer has.
+message Write = 67 {
+  text: string<10000>
+}
+
 message Scroll = 16 {
   right: i32               # In 120ths of a step of a wheel.
   down: i32
@@ -293,4 +298,35 @@ message Sound = 51 {
   number: u32
   sound: bytes<550>        # 10 ms in Opus.
   before: bytes<550>       # The packet before it once more.
+}
+
+# ---- how the other computer is ----
+
+enum Reported : u8 {
+  no = 1                   # The person there is asked when it is wanted.
+  yes = 2
+  not_the_system = 3       # The person did, but the system does not yet.
+}
+
+# From each side once it is connected, and whenever something in it changes.
+message Report = 68 {
+  system: string<100>
+  screen: Reported
+  input: Reported
+  clipboard: Reported
+  closed: bool             # Someone there stopped everyone until further notice.
+  locked: bool
+  battery: u8              # Up to 100. 255 if there is none.
+  charging: bool
+  added share: Reported
+}
+
+# From one computer about a third one, which made the invitation and should be able to use this
+# computer too. Only counts from one that may share it.
+message Introduce = 69 {
+  invitation: string<8192>
+  screen: bool
+  input: bool
+  clipboard: bool
+  until: u64               # Seconds since 1970. 0 if it does not end.
 }

@@ -14,6 +14,8 @@ Device::Question toQuestion(const app::Question::What what) {
     return Device::Question::Screen;
   case app::Question::What::input:
     return Device::Question::Input;
+  case app::Question::What::share:
+    return Device::Question::Share;
   }
   return Device::Question::Nothing;
 }

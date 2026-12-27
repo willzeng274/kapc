@@ -1,0 +1,330 @@
+#include "devices.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <thread>
+#include <utility>
+
+namespace agent {
+namespace {
+
+using namespace std::chrono_literals;
+using app::Notice;
+using app::Stage;
+using session::Access;
+
+constexpr auto kInvitedFor = std::chrono::hours{1};
+// The person at the device sees that someone uses it, so it should not go on for nothing.
+constexpr auto kIdleFor = 60s;
+// Programs do not notice a click that is over at once.
+constexpr auto kHold = 30ms;
+constexpr int kDragSteps = 12;
+// Only just after the start is there no connection to the relay yet.
+constexpr auto kRelayPatience = 5s;
+constexpr auto kLookAtRelayEvery = 50ms;
+
+std::string lower(std::string text) {
+  std::ranges::transform(text, text.begin(), [](const unsigned char each) {
+    return static_cast<char>(std::tolower(each));
+  });
+  return text;
+}
+
+} // namespace
+
+std::string idOf(const net::Key& key) {
+  constexpr std::string_view kDigits = "0123456789abcdef";
+  constexpr std::size_t kBytes = 4;
+  std::string id;
+  for (std::size_t at = 0; at < kBytes; ++at) {
+    const auto byte = std::to_integer<unsigned>(key[at]);
+    id += kDigits[byte >> 4];
+    id += kDigits[byte & 0xF];
+  }
+  return id;
+}
+
+Devices::Devices(Options options)
+    : options_{std::move(options)},
+      node_{options_.port,
+            options_.settings,
+            {},
+            {.onView =
+                 [this](app::View view) {
+                   const std::lock_guard lock{mutex_};
+                   view_ = std::move(view);
+                   changed_.notify_all();
+                 },
+             .onPicture =
+                 [this](const net::Key& key, video::Picture picture) {
+                   const std::lock_guard lock{mutex_};
+                   seen_[key] = {.picture = std::move(picture), .at = net::Clock::now()};
+                   changed_.notify_all();
+                 },
+             .onCopied = [](const auto&) {},
+             .onSettings = options_.onSettings,
+             .onTalk = [](const auto&, const auto&) {},
+             .onNotice =
+                 [this](const Notice& notice) {
+                   const std::lock_guard lock{mutex_};
+                   told_[notice.key] = notice.what;
+                   changed_.notify_all();
+                 },
+             .portOfOthers = options_.portOfOthers},
+            options_.usesRelay} {}
+
+std::vector<app::Computer> Devices::list() {
+  const std::lock_guard lock{mutex_};
+  std::vector<app::Computer> known;
+  std::ranges::copy_if(view_.computers, std::back_inserter(known), &app::Computer::known);
+  return known;
+}
+
+bool Devices::share(const std::string& device, const Share& share) {
+  std::unique_lock lock{mutex_};
+  const auto& there = find(device);
+  if (there.stage != Stage::connected || !there.about) {
+    throw Problem{device + " has to be online for this."};
+  }
+  const bool isAllowed = there.about->share == session::Allows::yes;
+  const auto until = share.time ? std::chrono::system_clock::now() + *share.time
+                                : std::chrono::system_clock::time_point{};
+  const session::Introduction introduction{share.invitation, share.may, until};
+  node_.tell([key = there.key, introduction](app::Node& node) { node.share(key, introduction); });
+  return isAllowed;
+}
+
+session::Invitation Devices::invite(std::vector<std::string> addresses) {
+  const auto end = net::Clock::now() + (options_.usesRelay ? kRelayPatience : 0s);
+  auto relay = node_.relayAddress();
+  for (; !relay && net::Clock::now() < end; relay = node_.relayAddress()) {
+    std::this_thread::sleep_for(kLookAtRelayEvery);
+  }
+  if (relay) {
+    addresses.push_back(*relay);
+  }
+  std::optional<session::Invitation> invitation;
+  node_.tell([&, addresses = std::move(addresses)](app::Node& node) {
+    node.invite(addresses, kInvitedFor, [&](const auto& made) {
+      const std::lock_guard lock{mutex_};
+      invitation = made;
+      changed_.notify_all();
+    });
+  });
+  std::unique_lock lock{mutex_};
+  changed_.wait(lock, [&] { return invitation.has_value(); });
+  return *invitation;
+}
+
+void Devices::forget(const std::string& device) {
+  node_.tell([key = keyOf(device)](app::Node& node) { node.forget(key); });
+}
+
+const app::Computer& Devices::find(const std::string& device) const {
+  const auto wanted = lower(device);
+  const app::Computer* found = nullptr;
+  for (const auto& computer : view_.computers) {
+    if (computer.known &&
+        (lower(computer.name) == wanted || (!wanted.empty() && idOf(computer.key) == wanted))) {
+      if (found != nullptr) {
+        throw Problem{"More than one device is called " + device + ". Use its id."};
+      }
+      found = &computer;
+    }
+  }
+  if (found == nullptr) {
+    throw Problem{"There is no device called " + device + ". Look at the list of devices."};
+  }
+  return *found;
+}
+
+net::Key Devices::keyOf(const std::string& device) {
+  const std::lock_guard lock{mutex_};
+  return find(device).key;
+}
+
+bool Devices::waitFor(std::unique_lock<std::mutex>& lock, const std::function<bool()>& happened) {
+  return changed_.wait_for(lock, options_.patience, happened);
+}
+
+void Devices::use(const net::Key& key, const bool controls) {
+  std::unique_lock lock{mutex_};
+  const auto id = idOf(key);
+  const auto name = find(id).name;
+  if (find(id).stage != Stage::connected) {
+    throw Problem{name + " is not connected. It may be asleep, off or without a network."};
+  }
+  told_.erase(key);
+  usedAt_[key] = net::Clock::now();
+  if (!find(id).use) {
+    seen_.erase(key);
+    node_.tell([key](app::Node& node) {
+      node.use(key);
+      node.changeUse(key, [](app::Use& use) {
+        use.clipboard = false;
+        use.listen = false;
+      });
+    });
+  }
+  const auto isRefused = [&] {
+    const auto told = told_.find(key);
+    return told != told_.end() &&
+           (told->second == Notice::What::refused || told->second == Notice::What::ended);
+  };
+  const auto isReady = [&] {
+    const auto& computer = find(id);
+    return controls ? computer.mayControl == true
+                    : seen_.contains(key) && computer.dark == session::Dark::no;
+  };
+  if (waitFor(lock, [&] { return isRefused() || isReady(); }) && !isRefused()) {
+    return;
+  }
+  const auto& computer = find(id);
+  if (isRefused()) {
+    throw Problem{"The person at " + name + " did not allow it, or stopped it."};
+  }
+  if (computer.ours != Access::allowed || controls || computer.dark == session::Dark::notAllowed) {
+    throw Problem{std::string{controls ? "The mouse and the keyboard of " : "The screen of "} +
+                  name +
+                  " cannot be used yet. Someone there has to answer the question on it, and then "
+                  "allow it in the system. Ask them, and try again."};
+  }
+  throw Problem{"There is no picture of " + name +
+                " yet. Its screen may be off or locked, or the network is slow. Try again."};
+}
+
+video::Picture Devices::look(const std::string& device, const std::optional<std::uint32_t> screen) {
+  const auto key = keyOf(device);
+  use(key, false);
+  if (screen) {
+    std::unique_lock lock{mutex_};
+    if (find(idOf(key)).watched != *screen) {
+      seen_.erase(key);
+      node_.tell([key, screen](app::Node& node) {
+        node.changeUse(key, [&](app::Use& use) { use.screen = screen; });
+      });
+      if (!waitFor(lock,
+                   [&] { return find(idOf(key)).watched == *screen && seen_.contains(key); })) {
+        throw Problem{device + " has no such screen."};
+      }
+    }
+  }
+  std::unique_lock lock{mutex_};
+  for (const auto end = net::Clock::now() + options_.patience / 10; net::Clock::now() < end;) {
+    const auto calmAt = seen_[key].at + options_.calm;
+    if (net::Clock::now() >= calmAt) {
+      break;
+    }
+    changed_.wait_until(lock, std::min(calmAt, end));
+  }
+  if (!seen_[key].picture) {
+    throw Problem{"There is no picture of " + device + " any more. Try again."};
+  }
+  return *seen_[key].picture;
+}
+
+void Devices::control(const std::string& device,
+                      std::function<void(session::Controller&, net::Link&, std::uint32_t)> what) {
+  const auto key = keyOf(device);
+  use(key, true);
+  std::unique_lock lock{mutex_};
+  const auto screen = find(idOf(key)).watched;
+  bool isDone = false;
+  node_.tell([&](app::Node& node) {
+    node.control(key, [&](auto& controller, auto& link) { what(controller, link, screen); });
+    const std::lock_guard inner{mutex_};
+    isDone = true;
+    changed_.notify_all();
+  });
+  changed_.wait(lock, [&] { return isDone; });
+  // What it does to the screen comes later, so no picture from before is the newest.
+  seen_[key].at = net::Clock::now();
+}
+
+void Devices::move(const std::string& device, const Point& to) {
+  control(device, [&](auto& controller, auto& link, const auto screen) {
+    controller.move({screen, to.x, to.y}, link);
+  });
+}
+
+void Devices::click(const std::string& device, const Point& at, const input::Button button,
+                    const int times) {
+  move(device, at);
+  std::this_thread::sleep_for(kHold); // Some programs only then see what is below.
+  for (int time = 1; time <= times; ++time) {
+    for (const bool down : {true, false}) {
+      control(device, [&](auto& controller, auto& link, auto) {
+        controller.button(button, down, time, link);
+      });
+      std::this_thread::sleep_for(kHold);
+    }
+  }
+}
+
+void Devices::drag(const std::string& device, const Point& from, const Point& to) {
+  const auto hold = [&](const bool down) {
+    control(device, [&](auto& controller, auto& link, auto) {
+      controller.button(input::Button::left, down, 1, link);
+    });
+    std::this_thread::sleep_for(kHold);
+  };
+  move(device, from);
+  std::this_thread::sleep_for(kHold);
+  hold(true);
+  for (int step = 1; step <= kDragSteps; ++step) {
+    const double part = static_cast<double>(step) / kDragSteps;
+    move(device, {from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part});
+    std::this_thread::sleep_for(kHold / 2);
+  }
+  hold(false);
+}
+
+void Devices::scroll(const std::string& device, const Point& at, const int right, const int down) {
+  move(device, at);
+  std::this_thread::sleep_for(kHold);
+  control(device, [&](auto& controller, auto& link, auto) {
+    controller.scroll(right * input::kScrollStep, down * input::kScrollStep, false, link);
+  });
+}
+
+void Devices::write(const std::string& device, const std::string& text) {
+  control(device, [&](auto& controller, auto& link, auto) { controller.write(text, link); });
+}
+
+void Devices::press(const std::string& device, const std::vector<input::Key>& keys) {
+  const auto set = [&](const input::Key key, const bool down) {
+    control(device, [&](auto& controller, auto& link, auto) { controller.key(key, down, link); });
+  };
+  for (const auto key : keys) {
+    set(key, true);
+  }
+  std::this_thread::sleep_for(kHold);
+  for (auto key = keys.rbegin(); key != keys.rend(); ++key) {
+    set(*key, false);
+  }
+}
+
+void Devices::stop(const std::string& device) {
+  const auto key = keyOf(device);
+  node_.tell([key](app::Node& node) { node.stopUsing(key); });
+  const std::lock_guard lock{mutex_};
+  seen_.erase(key);
+  usedAt_.erase(key);
+}
+
+void Devices::stopIdle() {
+  std::vector<net::Key> idle;
+  {
+    const std::lock_guard lock{mutex_};
+    for (const auto& [key, at] : usedAt_) {
+      if (net::Clock::now() - at > kIdleFor) {
+        idle.push_back(key);
+      }
+    }
+  }
+  for (const auto& key : idle) {
+    stop(idOf(key));
+  }
+}
+
+} // namespace agent
