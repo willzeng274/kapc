@@ -58,11 +58,11 @@ json tool(const char* const name, const char* const description, const std::vect
           {"inputSchema", {{"type", "object"}, {"properties", properties}, {"required", needed}}}};
 }
 
-json tools() {
+json tools(const bool withPorts) {
   const Field device{"device", "string", "Its name or id, from devices"};
   const Field x{"x", "number", "Pixels from the left of the last picture"};
   const Field y{"y", "number", "Pixels from the top of the last picture"};
-  return json::array(
+  auto all = json::array(
       {tool("devices",
             "Lists the devices: whether each is online or when it last was, its address, delay, "
             "system, battery, whether it is locked, and what it allows. Costs nothing, so look "
@@ -127,6 +127,23 @@ json tools() {
        tool("end_command", "Stops a command and everything that it started.",
             {device, {"id", "string", "From run"}}),
        tool("stop", "Stops using a device now. This happens by itself after a minute.", {device})});
+  if (withPorts) {
+    all.push_back(
+        tool("open_port",
+             "Makes a port on the localhost of the device lead to the same port on your own "
+             "localhost. Use it to show the person something that you run, or when a sign-in in "
+             "their browser comes back to localhost or 127.0.0.1 and a program of yours waits for "
+             "it. The program has to be running already. Someone there is asked once for each "
+             "port. It closes when nobody uses it for a while.",
+             {device,
+              {"port", "integer", "On your localhost, from 1024"},
+              {"port_there", "integer", "On the device. The same if left out", false},
+              {"what", "string", "What it is for, in a few words that the person understands"},
+              {"minutes", "integer", "Closes after so long without use. 10 if left out", false}}));
+    all.push_back(tool("close_port", "Closes a port that you opened there.",
+                       {device, {"port_there", "integer", "On the device"}}));
+  }
+  return all;
 }
 
 json success(const json& id, json result) {
@@ -214,6 +231,16 @@ std::string toText(const session::Order& order) {
   return {};
 }
 
+std::uint16_t portIn(const json& given, const char* const name) {
+  constexpr int kFirst = 1024; // The ones before that belong to the system.
+  constexpr int kLast = 65'535;
+  const int port = numberIn(given, name, 0);
+  if (port < kFirst || port > kLast) {
+    throw Problem{std::string{name} + " has to be a port from 1024 to 65535."};
+  }
+  return static_cast<std::uint16_t>(port);
+}
+
 input::Button buttonIn(const json& given) {
   const auto name = given.contains("button") ? stringIn(given, "button") : "left";
   constexpr std::array kButtons{std::pair{"left", input::Button::left},
@@ -277,6 +304,11 @@ json describe(const app::Computer& device) {
                         {"share", toText(about->share)},
                         {"commands", toText(about->shell)}};
   }
+  for (const auto& [port, about] : device.portsThere) {
+    if (about.state == session::PortGuest::State::open) {
+      result["open_ports"].push_back(port);
+    }
+  }
   if (device.use) {
     result["in_use_by_you"] = true;
     for (const auto& screen : device.screens) {
@@ -291,8 +323,8 @@ json describe(const app::Computer& device) {
 
 } // namespace
 
-Server::Server(Devices& devices, std::vector<std::string> addresses)
-    : devices_{devices}, addresses_{std::move(addresses)} {}
+Server::Server(Devices& devices, std::vector<std::string> addresses, const Ports ports)
+    : devices_{devices}, addresses_{std::move(addresses)}, ports_{ports} {}
 
 std::optional<std::string> Server::handle(const std::string& message) {
   const auto request = json::parse(message, nullptr, false);
@@ -319,7 +351,7 @@ std::optional<std::string> Server::handle(const std::string& message) {
     return write(success(id, json::object()));
   }
   if (method == "tools/list") {
-    return write(success(id, {{"tools", tools()}}));
+    return write(success(id, {{"tools", tools(ports_ != Ports::none)}}));
   }
   if (method != "tools/call") {
     return write(failure(id, kNoSuchMethod, "There is no method called " + method + "."));
@@ -346,6 +378,13 @@ json Server::call(const std::string& tool, const json& given) {
   }
   if (tool == "run") {
     return run(device, given);
+  }
+  if (tool == "open_port" && ports_ != Ports::none) {
+    return openPort(device, given);
+  }
+  if (tool == "close_port" && ports_ != Ports::none) {
+    devices_.closePort(device, portIn(given, "port_there"));
+    return json::array({text("Closed.")});
   }
   if (tool == "end_command") {
     devices_.stopCommand(device, commandIn(given));
@@ -402,6 +441,36 @@ json Server::invite() {
             "\n\nWith kapc installed there, they paste it below Add a device. In a terminal it is "
             "kaplet join and then this text. It works for one device and for an hour. Whoever has "
             "it can add a device, so it should only go to them.")});
+}
+
+json Server::openPort(const std::string& device, const json& given) {
+  using State = session::PortGuest::State;
+  const auto port = portIn(given, "port");
+  if (ports_ == Ports::given && !given.contains("target")) {
+    throw Problem{"Nothing says where this port leads to."};
+  }
+  const auto target = ports_ == Ports::given ? portIn(given, "target") : port;
+  const auto there = given.contains("port_there") ? portIn(given, "port_there") : port;
+  constexpr int kLongest = 24 * 60;
+  const std::chrono::minutes idle{std::clamp(numberIn(given, "minutes", 10), 1, kLongest)};
+  const auto where = "localhost:" + std::to_string(there) + " on " + device;
+  switch (devices_.openPort(device, there,
+                            {.target = target, .what = stringIn(given, "what"), .idle = idle})) {
+  case State::open:
+    return json::array(
+        {text("Open. " + where + " leads to your port " + std::to_string(port) + " now.")});
+  case State::waits:
+    return json::array({text("Waiting. Someone at the device is asked whether you may open this "
+                             "port. It opens by itself after a yes. Tell the person.")});
+  case State::taken:
+    throw Problem{"Another program has " + where + ". Choose another port_there."};
+  case State::refused:
+    throw Problem{"Someone there said no to this port."};
+  case State::asked:
+  case State::closed:
+    break;
+  }
+  throw Problem{"The device did not answer. It may have an older kapc."};
 }
 
 json Server::run(const std::string& device, const json& given) {

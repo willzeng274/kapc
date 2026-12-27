@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstring>
 #include <optional>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 
@@ -51,6 +52,14 @@ std::vector<std::string> split(std::string_view lines) {
 
 std::chrono::system_clock::time_point toTime(const std::uint64_t seconds) {
   return std::chrono::system_clock::time_point{std::chrono::seconds{seconds}};
+}
+std::vector<std::uint16_t> toPorts(const std::string_view text) {
+  std::vector<std::uint16_t> ports;
+  std::istringstream words{std::string{text}};
+  for (std::uint16_t port{}; words >> port;) {
+    ports.push_back(port);
+  }
+  return ports;
 }
 std::uint64_t toSeconds(const std::chrono::system_clock::time_point time) {
   return static_cast<std::uint64_t>(
@@ -126,6 +135,7 @@ Loaded load(const fs::path& file) {
                    .clipboard = !known->keeps_clipboard.value_or(false),
                    .share = known->may_share.value_or(false),
                    .shell = known->may_shell.value_or(false)},
+           .ports = toPorts(known->ports.value_or("")),
            .lastSeen = toTime(known->last_seen.value_or(0)),
            .sharedBy = known->shared_by ? copy<net::Key>(*known->shared_by) : net::Key{},
            .until = toTime(known->until.value_or(0))});
@@ -160,6 +170,10 @@ bool save(const Settings& settings, const fs::path& file) {
     for (const auto& address : known.addresses) {
       addresses += address + "\n";
     }
+    std::string ports;
+    for (const auto port : known.ports) {
+      ports += std::to_string(port) + " ";
+    }
     addRecord(records,
               stored::Known{.key = copy<WireKey>(known.key),
                             .name = known.name,
@@ -179,7 +193,8 @@ bool save(const Settings& settings, const fs::path& file) {
                             .may_share = known.may.share,
                             .shared_by = copy<WireKey>(known.sharedBy),
                             .until = toSeconds(known.until),
-                            .may_shell = known.may.shell});
+                            .may_shell = known.may.shell,
+                            .ports = ports});
   }
   return writeRecords(file, records);
 }

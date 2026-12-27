@@ -15,8 +15,16 @@ namespace agent {
 // (https://modelcontextprotocol.io), which most of them know.
 class Server {
 public:
+  // Which ports of this computer a device may lead to.
+  enum class Ports {
+    none,
+    // Whoever passes the calls on names them in `target`, and lets no agent do that. For a
+    // computer that several people share.
+    given,
+    any,
+  };
   // The addresses at which devices can reach this computer.
-  Server(Devices& devices, std::vector<std::string> addresses);
+  Server(Devices& devices, std::vector<std::string> addresses, Ports ports = Ports::none);
 
   // Takes one message and gives the answer, if there is one.
   [[nodiscard]] std::optional<std::string> handle(const std::string& message);
@@ -25,6 +33,7 @@ private:
   [[nodiscard]] nlohmann::json call(const std::string& tool, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json list();
   [[nodiscard]] nlohmann::json invite();
+  [[nodiscard]] nlohmann::json openPort(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json run(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json share(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json look(const std::string& device, const nlohmann::json& given);
@@ -34,6 +43,7 @@ private:
 
   Devices& devices_;
   const std::vector<std::string> addresses_;
+  const Ports ports_;
   std::map<std::string, video::Size> sizes_;
 };
 

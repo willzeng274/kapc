@@ -154,6 +154,7 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
       followIntroduction(*peer);
     }
   }
+  allowPorts();
   allowCommands();
   changed_ = true;
 }
@@ -268,6 +269,75 @@ void Node::refuseShell(const net::Key& key) {
   }
 }
 
+session::PortHost& Node::portsOf(const net::Key& key) {
+  auto& ports = ports_[key];
+  if (!ports) {
+    ports = std::make_unique<session::PortHost>([this] { endpoint_.wake(); });
+  }
+  return *ports;
+}
+
+void Node::allowPorts() {
+  for (const auto& [key, ports] : ports_) {
+    const auto* const known = settings_.find(key);
+    ports->allow(known == nullptr || isClosed_ ? std::vector<std::uint16_t>{} : known->ports);
+    if (isClosed_) {
+      ports->refuse();
+    }
+  }
+}
+
+Time Node::updatePorts(const Time now) {
+  auto next = Time::max();
+  for (const auto& [key, ports] : ports_) {
+    auto* const link = linkTo(key);
+    if (link == nullptr) {
+      ports->close();
+      continue;
+    }
+    const auto before = ports->open();
+    next = std::min(next, ports->update(*link, now));
+    changed_ = changed_ || ports->open() != before;
+    for (const auto port : ports->opened()) {
+      const auto* const known = settings_.find(key);
+      parts_.onNotice({.what = Notice::What::opened,
+                       .key = key,
+                       .computer = known == nullptr ? "" : known->name,
+                       .port = port});
+    }
+  }
+  for (const auto& [key, doors] : doors_) {
+    if (auto* const link = linkTo(key)) {
+      doors->update(*link);
+    }
+  }
+  return next;
+}
+
+void Node::openPort(const net::Key& key, const std::uint16_t number,
+                    const session::PortGuest::Port& port) {
+  auto& doors = doors_[key];
+  if (!doors) {
+    doors = std::make_unique<session::PortGuest>([this] { endpoint_.wake(); });
+  }
+  doors->open(number, port, linkTo(key));
+  changed_ = true;
+}
+
+void Node::closePort(const net::Key& key, const std::uint16_t number) {
+  if (const auto doors = doors_.find(key); doors != doors_.end()) {
+    doors->second->close(number, linkTo(key));
+    changed_ = true;
+  }
+}
+
+void Node::refusePort(const net::Key& key) {
+  if (const auto ports = ports_.find(key); ports != ports_.end()) {
+    ports->second->refuse();
+    changed_ = true;
+  }
+}
+
 void Node::findDirectWays() {
   using Outside = net::Wire::Outside;
   auto outside = Outside::off;
@@ -338,6 +408,8 @@ void Node::forget(const net::Key key) {
   files_.erase(key);
   commands_.erase(key); // Ends them.
   orders_.erase(key);
+  ports_.erase(key);
+  doors_.erase(key);
   parts_.onTalk(key, {});
   std::erase_if(settings_.known, [&](const Known& known) { return known.key == key; });
   parts_.onSettings(settings_);
@@ -416,6 +488,7 @@ void Node::stopUsing(const net::Key& key) {
 void Node::close(const bool on) {
   isClosed_ = on;
   allowCommands();
+  allowPorts();
   if (on) {
     allowed_.clear();
     for (const auto& [id, peer] : peers_) {
@@ -560,10 +633,11 @@ void Node::run() {
   forgetEnded();
   findDirectWays();
   updateCommands();
+  const auto portsAt = updatePorts(now);
   if (now >= lookAgainAt_) {
     look();
   }
-  auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now)});
+  auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now), portsAt});
   std::erase_if(calls_, [&](const auto& call) {
     if (!call->links.empty() || call->lookingUp > 0) {
       return false;
@@ -671,6 +745,18 @@ void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, cons
   if (message != nullptr &&
       (message->stream == net::Stream::control || message->stream == net::Stream::bulk)) {
     if (commandsOf(peer.key).on(message->message)) {
+      changed_ = true;
+      return;
+    }
+    if (const auto doors = doors_.find(peer.key); doors != doors_.end()) {
+      const auto [isOurs, isNews] = doors->second->on(message->message, link);
+      changed_ = changed_ || isNews;
+      if (isOurs) {
+        return;
+      }
+    }
+    if (portsOf(peer.key).on(message->message, now)) {
+      allowPorts();
       changed_ = true;
       return;
     }
@@ -1062,6 +1148,12 @@ void Node::startSession(Peer& peer) {
     orders_[peer.key].reconnect(*link);
     commandsOf(peer.key).reconnect();
     allowCommands();
+    if (const auto ports = ports_.find(peer.key); ports != ports_.end()) {
+      ports->second->close();
+    }
+    if (const auto doors = doors_.find(peer.key); doors != doors_.end()) {
+      doors->second->reconnect(*link);
+    }
     peer.session->setMay(known->may, *link);
     tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
@@ -1203,6 +1295,13 @@ std::vector<Computer> Node::describe() {
     if (const auto commands = commands_.find(peer->key); commands != commands_.end()) {
       computer.wantsShell = commands->second->waiting().value_or("");
       computer.commands = commands->second->running();
+    }
+    if (const auto ports = ports_.find(peer->key); ports != ports_.end()) {
+      computer.wantsPort = ports->second->waiting();
+      computer.openPorts = ports->second->open();
+    }
+    if (const auto doors = doors_.find(peer->key); doors != doors_.end()) {
+      computer.portsThere = doors->second->ports();
     }
     computer.staysAwake = session.staysAwake();
     computer.about = session.about();

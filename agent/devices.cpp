@@ -123,6 +123,33 @@ void Devices::stopCommand(const std::string& device, const session::CommandId& i
   node_.tell([key = keyOf(device), id](app::Node& node) { node.stopCommand(key, id); });
 }
 
+session::PortGuest::State Devices::openPort(const std::string& device, const std::uint16_t port,
+                                            const session::PortGuest::Port& wanted) {
+  using State = session::PortGuest::State;
+  std::unique_lock lock{mutex_};
+  const auto& there = find(device);
+  const auto key = there.key;
+  if (there.stage != Stage::connected) {
+    throw Problem{device + " is not online."};
+  }
+  auto state = State::asked;
+  node_.tell([key, port, wanted](app::Node& node) { node.openPort(key, port, wanted); });
+  waitFor(lock, [&] {
+    const auto found = std::ranges::find(view_.computers, key, &app::Computer::key);
+    const auto known =
+        found == view_.computers.end() ? decltype(found->portsThere){} : found->portsThere;
+    const auto at = known.find(port);
+    state =
+        at == known.end() || at->second.target != wanted.target ? State::asked : at->second.state;
+    return state != State::asked;
+  });
+  return state;
+}
+
+void Devices::closePort(const std::string& device, const std::uint16_t port) {
+  node_.tell([key = keyOf(device), port](app::Node& node) { node.closePort(key, port); });
+}
+
 session::Invitation Devices::invite(std::vector<std::string> addresses) {
   const auto end = net::Clock::now() + (options_.usesRelay ? kRelayPatience : 0s);
   auto relay = node_.relayAddress();

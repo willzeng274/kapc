@@ -12,11 +12,14 @@ std::optional<Question> Questions::next(const View& view) {
           std::pair{What::screen, isConnected && computer.wantsScreen},
           std::pair{What::input, isConnected && computer.wantsInput},
           std::pair{What::share, isConnected && computer.wantsShare},
-          std::pair{What::shell, isConnected && !computer.wantsShell.empty()}}) {
+          std::pair{What::shell, isConnected && !computer.wantsShell.empty()},
+          std::pair{What::port, isConnected && computer.wantsPort.has_value()}}) {
       if (!isWanted) {
         declined_.erase({computer.key, what});
       } else if (!found && !declined_.contains({computer.key, what})) {
-        found = {.what = what, .key = computer.key};
+        found = {.what = what,
+                 .key = computer.key,
+                 .port = what == What::port ? computer.wantsPort->port : std::uint16_t{}};
       }
     }
   }
@@ -31,6 +34,9 @@ void Questions::allow(Node& node, const Question& question, const bool always) {
       known->may.input |= question.what == Question::What::input;
       known->may.share |= question.what == Question::What::share;
       known->may.shell |= question.what == Question::What::shell;
+      if (question.what == Question::What::port) {
+        known->ports.push_back(question.port);
+      }
     }
   });
   if (question.what == Question::What::use) {
@@ -45,6 +51,8 @@ void Questions::refuse(Node& node, const Question& question) {
     node.refuseShare(question.key);
   } else if (question.what == Question::What::shell) {
     node.refuseShell(question.key);
+  } else if (question.what == Question::What::port) {
+    node.refusePort(question.key);
   }
 }
 

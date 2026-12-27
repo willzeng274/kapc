@@ -51,6 +51,8 @@ Its tool `devices` tells at once which devices are online, or when they last wer
 
 With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone.
 
+With `open_port`, a port on the localhost of a device leads to the same port of the agent, for example to show a website that it runs, or for a sign-in in the browser there that comes back to `127.0.0.1`. Someone there allows each port once, and it closes when nobody uses it. Only programs on the two computers themselves reach it, and never anything else on their networks. It is off unless `kapc-agent` is started with `--ports any`. Where several people share the computer of the agent, `--ports given` leaves the choice to the program that passes its calls on.
+
 With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, may end after some hours, and goes when that one is removed.
 
 ## Build

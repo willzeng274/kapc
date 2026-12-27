@@ -58,6 +58,11 @@ public:
   [[nodiscard]] session::Order run(const std::string& device, const session::CommandId& id,
                                    const shell::Wish& wish, std::chrono::seconds patience);
   void stopCommand(const std::string& device, const session::CommandId& id);
+  // Opens a port on its localhost that leads to one here. Returns once someone there has to
+  // allow it, or it is open or never will be.
+  [[nodiscard]] session::PortGuest::State openPort(const std::string& device, std::uint16_t port,
+                                                   const session::PortGuest::Port& wanted);
+  void closePort(const std::string& device, std::uint16_t port);
   // Good for one device and an hour.
   [[nodiscard]] session::Invitation invite(std::vector<std::string> addresses);
   void forget(const std::string& device);

@@ -13,11 +13,13 @@
 namespace {
 
 constexpr std::string_view kUsage =
-    "kapc-agent <folder> [--name <name>] [--port <port>] [--address <host>]\n\n"
+    "kapc-agent <folder> [--name <name>] [--port <port>] [--address <host>]\n"
+    "           [--ports none|given|any]\n\n"
     "An MCP server on its standard input and output. Each folder is one agent with its own\n"
-    "devices. Devices see it by its name. On the same network they find it, and elsewhere at the "
-    "address\n"
-    "and the UDP port, or through a relay.\n";
+    "devices. Devices see it by its name. They find it on the same network, and elsewhere at the\n"
+    "address and the UDP port, or through a relay.\n\n"
+    "With any, the agent can make a port on a device lead to each port of this computer. With\n"
+    "given, only where whoever passes its calls on says, in `target`. The usual is none.\n";
 
 // Next to the one of kapc, so that both can run here.
 constexpr std::uint16_t kPort = app::kPort + 1;
@@ -27,6 +29,7 @@ struct Wish {
   std::string name;
   std::uint16_t port{kPort};
   std::vector<std::string> addresses;
+  agent::Server::Ports ports{};
 };
 
 std::optional<Wish> toWish(const std::vector<std::string>& given) {
@@ -40,6 +43,9 @@ std::optional<Wish> toWish(const std::vector<std::string>& given) {
       wish.name = value;
     } else if (given[at] == "--address") {
       wish.addresses.push_back(value);
+    } else if (given[at] == "--ports" && (value == "none" || value == "given" || value == "any")) {
+      using Ports = agent::Server::Ports;
+      wish.ports = value == "none" ? Ports::none : value == "given" ? Ports::given : Ports::any;
     } else if (const auto port = net::split("host:" + value).port; given[at] == "--port" && port) {
       wish.port = *port;
     } else {
@@ -72,7 +78,7 @@ void run(const Wish& wish) {
       address = (isIpv6 ? "[" + address + "]" : address) + ":" + std::to_string(wish.port);
     }
   }
-  agent::Server server{devices, addresses};
+  agent::Server server{devices, addresses, wish.ports};
 
   std::atomic<bool> isOver{};
   std::thread idle{[&] {

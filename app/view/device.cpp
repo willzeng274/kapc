@@ -267,6 +267,9 @@ void Device::setMayShare(const bool on) {
 void Device::setMayRunCommands(const bool on) {
   changeKnown([on](app::Known& known) { known.may.shell = on; });
 }
+void Device::removePort(const int port) {
+  changeKnown([port](app::Known& known) { std::erase(known.ports, port); });
+}
 void Device::setStaysAwake(const bool on) {
   tell_([key = key_, on](app::Node& node) { node.keepAwake(key, on); });
 }

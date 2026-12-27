@@ -18,6 +18,8 @@ Device::Question toQuestion(const app::Question::What what) {
     return Device::Question::Share;
   case app::Question::What::shell:
     return Device::Question::Shell;
+  case app::Question::What::port:
+    return Device::Question::Port;
   }
   return Device::Question::Nothing;
 }
@@ -52,6 +54,8 @@ QString toText(const app::Notice& notice) {
         .arg(name);
   case app::Notice::What::runs:
     return Program::tr("%1 runs: %2").arg(name, QString::fromStdString(notice.command));
+  case app::Notice::What::opened:
+    return Program::tr("Port %1 leads to %2 now").arg(notice.port).arg(name);
   }
   return {};
 }

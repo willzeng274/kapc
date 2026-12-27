@@ -345,3 +345,80 @@ TEST_CASE("an agent runs commands on a device") {
   CHECK(status(large).find("next: 300000") != std::string::npos);
 }
 #endif
+
+TEST_CASE("a port on a device leads to a program here") {
+  using What = net::Loopback::Event::What;
+  Pair pair;
+  pair.join();
+  agent::Server server{pair.devices, {}, agent::Server::Ports::given};
+  const auto call = [&](const std::string& tool, const json& given) {
+    const json params{{"name", tool}, {"arguments", given}};
+    const json message{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", params}};
+    return json::parse(*server.handle(message.dump()))["result"];
+  };
+  const auto change = [&](const std::vector<std::uint16_t>& ports) {
+    pair.laptop.node.tell([ports](app::Node& node) {
+      node.changeSettings([&](app::Settings& settings) { settings.known.front().ports = ports; });
+    });
+  };
+  const auto eventually = [](const auto& happened) {
+    const auto end = net::Clock::now() + 5s;
+    while (!happened() && net::Clock::now() < end) {
+      std::this_thread::sleep_for(5ms);
+    }
+    return happened();
+  };
+
+  // Answers everyone with a lot, and then ends.
+  constexpr std::size_t kAnswer = 3'000'000;
+  net::Loopback program{[] {}};
+  const auto target = static_cast<std::uint16_t>(pair.port + 10);
+  const auto there = static_cast<std::uint16_t>(pair.port + 11);
+  REQUIRE(program.listen(target));
+  // How much a program on the device gets when it asks.
+  const auto ask = [&] {
+    net::Loopback browser{[] {}};
+    browser.connect(1, there);
+    browser.mayRead(1, 2 * kAnswer);
+    browser.write(1, net::Bytes(5));
+    std::size_t got = 0;
+    bool isGone = false;
+    static_cast<void>(eventually([&] {
+      for (const auto& event : program.takeEvents()) {
+        if (event.what == What::came) {
+          program.mayRead(event.id, 100);
+        } else if (event.what == What::arrived) {
+          program.write(event.id, net::Bytes(kAnswer));
+          program.end(event.id);
+        }
+      }
+      for (const auto& event : browser.takeEvents()) {
+        got += event.data.size();
+        isGone = isGone || event.what == What::gone || event.what == What::ended;
+      }
+      return isGone;
+    }));
+    return got;
+  };
+
+  json wish{{"device", "Laptop"}, {"port", 3000}, {"port_there", there}, {"what", "your shop"}};
+  CHECK(call("open_port", wish)["isError"] == true); // Nobody said where to.
+  wish["target"] = target;
+  CHECK(pair.call("open_port", wish)["isError"] == true); // This one never may.
+  CHECK(Pair::textOf(call("open_port", wish)).starts_with("Waiting."));
+  CHECK(ask() == 0);
+  change({there});
+  CHECK(eventually([&] { return ask() == kAnswer; }));
+  CHECK(Pair::textOf(call("open_port", wish)).starts_with("Open."));
+
+  SUBCASE("until the agent closes it") {
+    static_cast<void>(call("close_port", {{"device", "Laptop"}, {"port_there", there}}));
+  }
+  SUBCASE("until someone there takes it back") {
+    change({});
+  }
+  SUBCASE("until someone there presses the keys") {
+    pair.laptop.node.tell([](app::Node& node) { node.close(true); });
+  }
+  CHECK(eventually([&] { return ask() == 0; }));
+}

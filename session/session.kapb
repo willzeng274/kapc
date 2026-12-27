@@ -366,6 +366,62 @@ message CommandWaits = 76 {
   id: u8[16]
 }
 
+# ---- ports ----
+
+# Asks the other computer for a port on its localhost that leads here.
+message OpenPort = 77 {
+  port: u16
+  what: string<200>        # What it is for, for the person there.
+  idle: u32                # Seconds without any connection, after which it closes.
+}
+
+enum PortIs : u8 {
+  waits = 1                # Someone there has to allow it first.
+  open = 2
+  refused = 3
+  taken = 4                # By another program.
+  closed = 5
+}
+
+message PortState = 78 {
+  port: u16
+  state: PortIs
+}
+
+message ClosePort = 79 {
+  port: u16
+}
+
+# A program connected to the port. The computer that has it numbers them.
+message PortConnect = 80 {
+  id: u32
+  port: u16
+}
+
+message PortData = 81 {
+  id: u32
+  ours: bool               # Whether the sender has the port, and so gave the number.
+  data: bytes<16384>
+}
+
+# So much was passed on to the program, so as much more may come. At first 256 kB.
+message PortRead = 82 {
+  id: u32
+  ours: bool
+  more: u32
+}
+
+# Nothing follows from this side.
+message PortEnd = 83 {
+  id: u32
+  ours: bool
+}
+
+message PortGone = 84 {
+  id: u32
+  ours: bool
+}
+
 # Where the other computer may reach this one without the relay between them. Replaces what
 # was said before. One on each line, and each of them only a guess.
 message Reach = 70 {

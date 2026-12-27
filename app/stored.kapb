@@ -34,6 +34,7 @@ message Known = 2 {
   added shared_by: u8[32]  # The computer that brought it. Zeros if nobody did.
   added until: u64         # Forgotten then. 0 for never.
   added may_shell: bool    # Run commands.
+  added ports: string<2048> # That may lead there. With spaces between them.
 }
 
 # Only for one that is not as it was at first.

@@ -47,6 +47,8 @@ std::string textOf(const Notice::What what) {
     return "did not get the file";
   case Notice::What::runs:
     return "runs";
+  case Notice::What::opened:
+    return "can be reached at a port here";
   }
   return {};
 }
@@ -70,7 +72,10 @@ void Conversation::set(const app::View& view) {
 
 void Conversation::on(const Notice& notice) {
   write_((notice.computer.empty() ? "The other computer" : notice.computer) + " " +
-         textOf(notice.what) + (notice.command.empty() ? "." : ": " + notice.command));
+         textOf(notice.what) +
+         (!notice.command.empty() ? ": " + notice.command
+          : notice.port != 0      ? ": localhost:" + std::to_string(notice.port)
+                                  : "."));
 }
 
 void Conversation::answer(const std::string& line) {
@@ -129,6 +134,11 @@ std::optional<Conversation::Asked> Conversation::questionIn(const app::View& vie
                 computer->wantsShell +
                 "\n\nCommands can read, change and delete everything that you can, and nothing of "
                 "it shows on the screen. Allow them from now on? (y/n)"
+      : question->what == What::port
+          ? " wants to open port " + std::to_string(question->port) + " on this computer, for " +
+                computer->wantsPort->what +
+                ". Programs here can then reach something on its computer at localhost:" +
+                std::to_string(question->port) + ". Allow this port from now on? (y/n)"
           : " wants to share this computer. Others can then do as much here as it may itself. "
             "Allow it from now on? (y/n)";
   return Asked{Asked::What::use, question->key, name + text, question};
