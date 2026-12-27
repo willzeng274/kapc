@@ -695,3 +695,40 @@ TEST_CASE("a computer can be shared, with no more than one may do itself") {
     CHECK(two.desk.settings.find(friends.key()) == nullptr);
   }
 }
+
+TEST_CASE("two computers behind routers leave the relay as soon as they can") {
+  using app::Path;
+  Two two;
+  two.world.moveIn(two.desk.host(), 1);
+  two.world.moveIn(two.laptop.host(), 2);
+  const auto pathIs = [&](const Path path) {
+    return two.areConnected() && two.laptop.sees(two.desk).path == path &&
+           two.desk.sees(two.laptop).path == path;
+  };
+  const auto pair = [&] {
+    session::Invitation invitation;
+    const auto address = net::toString(two.world.relayAddress(two.desk.host()));
+    two.desk.node().invite({address}, 60s, [&](const auto& made) { invitation = made; });
+    two.laptop.node().join(invitation);
+    REQUIRE(two.eventually([&] { return two.areConnected(); }));
+  };
+
+  SUBCASE("and come back to it when they have to") {
+    pair();
+    CHECK(two.eventually([&] { return pathIs(Path::direct); }));
+    two.world.setRouter(1, {.lets = false});
+    CHECK(two.eventually([&] { return pathIs(Path::relay); }));
+    two.world.setRouter(1, {});
+    CHECK(two.eventually([&] { return pathIs(Path::direct); }));
+    // With other addresses, as after a move to another network.
+    two.world.moveIn(two.laptop.host(), 3);
+    CHECK(two.eventually([&] { return pathIs(Path::direct); }));
+  }
+  SUBCASE("but stay where no router lets them through") {
+    two.world.setRouter(1, {.changesPorts = true});
+    two.world.setRouter(2, {.changesPorts = true});
+    pair();
+    two.world.run(1min);
+    CHECK(pathIs(Path::relay));
+  }
+}

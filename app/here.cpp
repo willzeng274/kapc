@@ -1,7 +1,10 @@
 #include "here.hpp"
 
+#include <net/outside_wire.hpp>
+
 #include <array>
 #include <cstdlib>
+#include <sstream>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -35,6 +38,19 @@ fs::path folder() {
 std::string relay() {
   const char* const other = std::getenv("KAPC_RELAY");
   return other == nullptr ? "https://relay.awz.run/" : other;
+}
+
+std::vector<std::string> stunServers() {
+  const char* const others = std::getenv("KAPC_STUN");
+  if (others == nullptr) {
+    return net::OutsideWire::usualServers();
+  }
+  std::vector<std::string> result;
+  std::istringstream words{others};
+  for (std::string word; words >> word;) {
+    result.push_back(word);
+  }
+  return result;
 }
 
 std::string computerName() {

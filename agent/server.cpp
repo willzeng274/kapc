@@ -188,6 +188,7 @@ json describe(const app::Computer& device) {
   result["address"] = device.address;
   result["route"] = device.path == app::Path::relay       ? "relay"
                     : device.path == app::Path::tailscale ? "tailscale"
+                    : device.path == app::Path::direct    ? "direct"
                                                           : "local network";
   result["round_trip_ms"] = std::round(static_cast<double>(device.roundTrip.count()) / 100) / 10;
   if (const auto& about = device.about) {

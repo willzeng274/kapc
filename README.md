@@ -10,6 +10,8 @@ A computer that is somewhere else can be added by its name or address, for examp
 
 Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation from an agent has an address there, and kapc connects to `relay.awz.run` only for those. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
 
+From there they look for a direct way, which is faster. Each asks public servers how it looks from outside (STUN) and its router for a port (PCP, NAT-PMP or UPnP), and tells the other one through the encrypted connection. Then both try all addresses at the same time. The first that answers is used, and the relay takes over again when it ends. This only happens while there is nothing but the relay. It works with most routers at home. Where one gives a new port for each destination, as in many companies and mobile networks, it needs the other side to open one, and otherwise the relay stays. `KAPC_STUN` names other servers.
+
 On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
 
 Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.

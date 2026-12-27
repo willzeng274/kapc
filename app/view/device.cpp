@@ -95,6 +95,7 @@ QString Device::connection() const {
   return tr("%1 · %2 ms")
       .arg(computer_.path == app::Path::relay       ? tr("Relay")
            : computer_.path == app::Path::tailscale ? tr("Tailscale")
+           : computer_.path == app::Path::direct    ? tr("Direct")
                                                     : tr("LAN"))
       .arg(std::lround(milliseconds(computer_.roundTrip)));
 }

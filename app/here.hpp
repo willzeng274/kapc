@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace app {
 
@@ -12,5 +13,8 @@ namespace app {
 [[nodiscard]] std::string computerName();
 // What brings computers together that cannot reach each other. KAPC_RELAY names another one.
 [[nodiscard]] std::string relay();
+// What tells this computer how others on the internet see it. KAPC_STUN names others, with
+// spaces between them.
+[[nodiscard]] std::vector<std::string> stunServers();
 
 } // namespace app
