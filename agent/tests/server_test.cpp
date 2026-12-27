@@ -115,6 +115,7 @@ struct Pair {
        .settings = {.secret = net::makeKeyPair().secret, .name = "Kap", .known = {}},
        .onSettings = [](const auto&) {},
        .portOfOthers = other,
+       .usesRelay = false,
        .patience = 3s,
        .calm = 50ms}};
   agent::Server server{devices, {"localhost:" + std::to_string(port)}};

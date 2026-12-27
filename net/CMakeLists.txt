@@ -14,15 +14,20 @@ add_library(
   link.cpp
   pairing.cpp
   ranges.cpp
+  relay_wire.cpp
   rate.cpp
   socket.cpp
   stream.cpp
   tailnet_wire.cpp
+  $<IF:$<BOOL:${WIN32}>,tunnel_windows.cpp,tunnel_curl.cpp>
 )
 target_include_directories(net PUBLIC include)
 target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema monocypher Threads::Threads warnings)
 if(WIN32)
-  target_link_libraries(net PRIVATE bcrypt iphlpapi ws2_32)
+  target_link_libraries(net PRIVATE bcrypt iphlpapi winhttp ws2_32)
+else()
+  find_package(CURL REQUIRED)
+  target_link_libraries(net PRIVATE CURL::libcurl)
 endif()
 
 if(BUILD_TESTING)

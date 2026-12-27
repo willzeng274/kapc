@@ -32,6 +32,11 @@ fs::path folder() {
 #endif
 }
 
+std::string relay() {
+  const char* const other = std::getenv("KAPC_RELAY");
+  return other == nullptr ? "https://relay.awz.run/" : other;
+}
+
 std::string computerName() {
   std::array<char, 256> name{};
 #ifdef _WIN32

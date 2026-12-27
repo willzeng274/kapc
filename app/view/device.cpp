@@ -93,7 +93,9 @@ QString Device::connection() const {
     return tr("Offline");
   }
   return tr("%1 · %2 ms")
-      .arg(computer_.inTailnet ? tr("Tailscale") : tr("LAN"))
+      .arg(computer_.path == app::Path::relay       ? tr("Relay")
+           : computer_.path == app::Path::tailscale ? tr("Tailscale")
+                                                    : tr("LAN"))
       .arg(std::lround(milliseconds(computer_.roundTrip)));
 }
 

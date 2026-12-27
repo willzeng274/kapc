@@ -2,9 +2,13 @@
 
 #include "node.hpp"
 
+#include <net/relay_wire.hpp>
+
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 #include <thread>
 
 namespace app {
@@ -12,18 +16,23 @@ namespace app {
 // Runs a node on its own thread. That is where it calls everything in its parts.
 class NodeThread {
 public:
-  // Throws if another program uses the port.
-  NodeThread(std::uint16_t port, Settings settings, Node::Talks talks, Node::Parts parts);
+  // Throws if another program uses the port. With isCalled, others can reach it through the
+  // relay at any time, and not only while it reaches them.
+  NodeThread(std::uint16_t port, Settings settings, Node::Talks talks, Node::Parts parts,
+             bool isCalled = false);
   ~NodeThread();
   NodeThread(const NodeThread&) = delete;
   NodeThread& operator=(const NodeThread&) = delete;
 
   // Calls it there soon, in the same order. From any thread.
   void tell(std::function<void(Node&)> task);
+  // Its address at the relay, while it is connected there. From any thread.
+  [[nodiscard]] std::optional<std::string> relayAddress() const;
 
 private:
   struct Inbox;
   std::shared_ptr<Inbox> inbox_;
+  const net::RelayWire* relay_{}; // Belongs to the node.
   std::unique_ptr<Node> node_;
   std::atomic<bool> stopping_{};
   std::thread thread_;

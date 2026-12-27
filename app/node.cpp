@@ -1,5 +1,6 @@
 #include "node.hpp"
 
+#include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
@@ -63,9 +64,11 @@ std::string hostOf(const net::Address& address) {
   return net::split(net::toString(address)).host;
 }
 
-// What Tailscale receives without a network interface comes from this computer.
-bool isThroughTailscale(const net::Address& address) {
-  return net::isInTailnet(address) || net::isLoopback(address);
+Path pathTo(const net::Address& address) {
+  // What Tailscale receives without a network interface comes from this computer.
+  return net::isAtRelay(address)                                 ? Path::relay
+         : net::isInTailnet(address) || net::isLoopback(address) ? Path::tailscale
+                                                                 : Path::direct;
 }
 
 } // namespace
@@ -687,14 +690,14 @@ bool Node::shouldMove(const Peer& peer) const {
   if (known == nullptr || !peer.session) {
     return false;
   }
-  const bool inTailnet = isThroughTailscale(peer.address);
+  const auto path = pathTo(peer.address);
   switch (known->route) {
   case Route::either:
-    return inTailnet && peer.weCalled; // Otherwise the other computer chose it.
+    return path != Path::direct && peer.weCalled; // Otherwise the other computer chose it.
   case Route::local:
-    return inTailnet;
+    return path != Path::direct;
   case Route::tailnet:
-    return !inTailnet;
+    return path != Path::tailscale;
   }
   return false;
 }
@@ -709,12 +712,14 @@ bool Node::mayCall(const net::Key& key, const net::Address& address) {
     return true;
   }
   switch (known->route) {
-  case Route::either: // While it is connected, only something better is worth it.
-    return find(key) == nullptr || !isThroughTailscale(address);
+  case Route::either: { // While it is connected, only something better is worth it.
+    const auto* const peer = find(key);
+    return peer == nullptr || pathTo(address) < pathTo(peer->address);
+  }
   case Route::local:
-    return !isThroughTailscale(address);
+    return pathTo(address) == Path::direct;
   case Route::tailnet:
-    return isThroughTailscale(address);
+    return pathTo(address) == Path::tailscale;
   }
   return true;
 }
@@ -972,7 +977,7 @@ std::vector<Computer> Node::describe() {
     }
     auto& computer = add(peer->key, peer->meeting.name());
     computer.address = hostOf(peer->address);
-    computer.inTailnet = isThroughTailscale(peer->address);
+    computer.path = pathTo(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();
       computer.stage = stage == Meet::typeCode        ? Stage::typeCode

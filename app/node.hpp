@@ -31,6 +31,9 @@ enum class Stage : std::uint8_t {
   connected,
 };
 
+// What leads to another computer. The first is the best.
+enum class Path : std::uint8_t { direct, tailscale, relay };
+
 // How we want to use another computer. Goes on after the connection was lost.
 struct Use {
   std::optional<std::uint32_t> screen{}; // The main one if empty.
@@ -49,7 +52,7 @@ struct Computer {
   net::Key key{}; // Empty while an address is called that nobody answered yet.
   std::string name{};
   std::string address{}; // Where it is now.
-  bool inTailnet{};      // Reached through Tailscale.
+  Path path{};
   bool known{};
   std::chrono::system_clock::time_point lastSeen{}; // When it was connected. Zero for never.
   bool nearby{};

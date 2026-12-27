@@ -8,6 +8,8 @@ Open kapc on two computers that are on the same network. On one of them press Ad
 
 A computer that is somewhere else can be added by its name or address, for example one from a VPN. kapc needs UDP port 48650.
 
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation from an agent has an address there, and kapc connects to `relay.awz.run` only for those. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+
 On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
 
 Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.

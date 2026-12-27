@@ -36,6 +36,7 @@ public:
     app::Settings settings{};
     std::function<void(const app::Settings&)> onSettings;
     std::uint16_t portOfOthers{app::kPort};
+    bool usesRelay{true};
     // How long to wait for a person or a slow network.
     std::chrono::milliseconds patience{20'000};
     // A screen that did not change for so long is done with what happened before.

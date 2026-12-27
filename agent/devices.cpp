@@ -19,6 +19,9 @@ constexpr auto kIdleFor = 60s;
 // Programs do not notice a click that is over at once.
 constexpr auto kHold = 30ms;
 constexpr int kDragSteps = 12;
+// Only just after the start is there no connection to the relay yet.
+constexpr auto kRelayPatience = 5s;
+constexpr auto kLookAtRelayEvery = 50ms;
 
 std::string lower(std::string text) {
   std::ranges::transform(text, text.begin(), [](const unsigned char each) {
@@ -67,7 +70,8 @@ Devices::Devices(Options options)
                    told_[notice.key] = notice.what;
                    changed_.notify_all();
                  },
-             .portOfOthers = options_.portOfOthers}} {}
+             .portOfOthers = options_.portOfOthers},
+            options_.usesRelay} {}
 
 std::vector<app::Computer> Devices::list() {
   const std::lock_guard lock{mutex_};
@@ -77,6 +81,14 @@ std::vector<app::Computer> Devices::list() {
 }
 
 session::Invitation Devices::invite(std::vector<std::string> addresses) {
+  const auto end = net::Clock::now() + (options_.usesRelay ? kRelayPatience : 0s);
+  auto relay = node_.relayAddress();
+  for (; !relay && net::Clock::now() < end; relay = node_.relayAddress()) {
+    std::this_thread::sleep_for(kLookAtRelayEvery);
+  }
+  if (relay) {
+    addresses.push_back(*relay);
+  }
   std::optional<session::Invitation> invitation;
   node_.tell([&, addresses = std::move(addresses)](app::Node& node) {
     node.invite(addresses, kInvitedFor, [&](const auto& made) {

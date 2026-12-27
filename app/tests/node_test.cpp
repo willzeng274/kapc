@@ -116,8 +116,9 @@ TEST_CASE("the local network is used when it is there, and Tailscale when it is 
   Two two;
   two.pair();
   const auto isInTailnet = [&](const bool expected) {
-    return two.areConnected() && two.laptop.sees(two.desk).inTailnet == expected &&
-           two.desk.sees(two.laptop).inTailnet == expected;
+    return two.areConnected() &&
+           (two.laptop.sees(two.desk).path == app::Path::tailscale) == expected &&
+           (two.desk.sees(two.laptop).path == app::Path::tailscale) == expected;
   };
   const auto setRoute = [&](Machine& at, const Machine& to, const app::Route route) {
     at.node().changeSettings([&](Settings& settings) { settings.find(to.key())->route = route; });
