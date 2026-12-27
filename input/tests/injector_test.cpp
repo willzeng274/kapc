@@ -33,6 +33,7 @@ public:
   void key(int, const input::Key key, const bool down, const bool repeats) override {
     log_.push_back(std::to_string(key & 0xFF) + (repeats ? " again" : down ? " down" : " up"));
   }
+  void write(const std::string& text) override { log_.push_back("write " + text); }
   void pinch(const Phase phase, double) override {
     log_.push_back("pinch " + std::to_string(static_cast<int>(phase)));
   }
@@ -127,3 +128,11 @@ TEST_CASE("the desktop does what it is told" *
 }
 
 #endif
+
+TEST_CASE("text is written in order, with keys for lines and tabs") {
+  Log log;
+  Injector injector{std::make_unique<Paper>(log)};
+  injector.write("one\ntwo\r\n\tthree \xF0\x9F\x8E\x89");
+  CHECK(log == Log{"write one", "40 down", "40 up", "write two", "40 down", "40 up", "43 down",
+                   "43 up", "write three \xF0\x9F\x8E\x89"});
+}

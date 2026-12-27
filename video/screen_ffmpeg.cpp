@@ -10,6 +10,11 @@ extern "C" {
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include "capture_pipewire.hpp"
+
+#include <desktop/permission.hpp>
+#include <desktop/portal.hpp>
+
 #include <X11/extensions/Xrandr.h>
 #endif
 
@@ -23,7 +28,11 @@ namespace video {
 // ---- which screens there are ----
 
 bool maySeeScreens() {
-  return true; // Neither system asks.
+#ifdef _WIN32
+  return true; // It does not ask.
+#else
+  return desktop::isAllowed(desktop::Permission::seeScreen);
+#endif
 }
 
 #ifdef _WIN32
@@ -79,6 +88,9 @@ constexpr const char* kTop = "grab_y";
 } // namespace
 
 std::vector<Screen> screens() {
+  if (desktop::usesWayland()) {
+    return screensOfPortal();
+  }
   std::vector<Screen> result;
   const std::unique_ptr<Display, int (*)(Display*)> display{XOpenDisplay(nullptr), &XCloseDisplay};
   if (!display) {
@@ -152,6 +164,11 @@ struct Capture::State {
   // Until it is no longer wanted, or fails.
   void grab(const std::uint32_t id, const bool withPointer, const int mostPerSecond,
             const OnPicture& onPicture) const {
+#ifndef _WIN32
+    if (desktop::usesWayland()) {
+      return captureFromPortal(id, mostPerSecond, wanted, onPicture);
+    }
+#endif
     const auto all = screens();
     const auto screen = std::ranges::find(all, id, &Screen::id);
     if (screen == all.end()) {

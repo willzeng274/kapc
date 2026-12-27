@@ -1,4 +1,6 @@
-#include "native.hpp"
+#include "native_wayland.hpp"
+
+#include <desktop/portal.hpp>
 
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
@@ -52,11 +54,7 @@ public:
 
   void write(const std::string& text) override {
     for (std::size_t at = 0; at < text.size();) {
-      const auto letter = take(text, at);
-      // Latin 1 has the same numbers, and the rest starts here.
-      constexpr KeySym kUnicode = 0x01000000;
-      constexpr KeySym kLatin = 0x100;
-      const KeySym symbol = letter < kLatin ? letter : kUnicode | letter;
+      const KeySym symbol = takeSymbol(text, at);
       const auto code = XKeysymToKeycode(display_, symbol);
       if (code != 0 && XkbKeycodeToKeysym(display_, code, 0, 0) == symbol) {
         tap(code);
@@ -73,17 +71,6 @@ public:
   }
 
 private:
-  // One letter of UTF-8.
-  static KeySym take(const std::string& text, std::size_t& at) {
-    const auto first = static_cast<unsigned char>(text[at++]);
-    const int more = first >= 0xF0 ? 3 : first >= 0xE0 ? 2 : first >= 0xC0 ? 1 : 0;
-    KeySym letter = more == 0 ? first : first & (0x3FU >> more);
-    for (int rest = 0; rest < more && at < text.size(); ++rest) {
-      letter = letter << 6 | (static_cast<unsigned char>(text[at++]) & 0x3FU);
-    }
-    return letter;
-  }
-
   void tap(const unsigned code) {
     XTestFakeKeyEvent(display_, code, True, CurrentTime);
     XTestFakeKeyEvent(display_, code, False, CurrentTime);
@@ -140,6 +127,9 @@ private:
 } // namespace
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
+  if (desktop::usesWayland()) {
+    return makeWayland();
+  }
   auto* const display = XOpenDisplay(nullptr);
   int ignored = 0;
   if (display == nullptr ||

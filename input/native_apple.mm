@@ -116,6 +116,17 @@ public:
     postKey(NX_FLAGSCHANGED, data);
   }
 
+  // The way of a real keyboard is not the one that letters take.
+  void tapWhileWriting(const int code, Key) override {
+    for (const bool down : {true, false}) {
+      const auto event = CGEventCreateKeyboardEvent(nullptr, static_cast<CGKeyCode>(code), down);
+      if (event != nullptr) {
+        CGEventSetFlags(event, static_cast<CGEventFlags>(0));
+        post(event);
+      }
+    }
+  }
+
   void write(const std::string& text) override {
     @autoreleasepool {
       constexpr NSUInteger kMostAtOnce = 20; // macOS leaves out the rest.

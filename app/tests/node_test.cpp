@@ -557,6 +557,7 @@ TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
   stranger.node().join(invitation);
   CHECK(two.eventually([&] { return stranger.wasTold(Notice::What::notPaired); }));
   CHECK(two.desk.settings.known.size() == 1);
+  CHECK(!two.desk.wasTold(Notice::What::notPaired)); // Nobody there did anything.
 
   // The one that invited can ask for the screen at once, and gets nothing until it may.
   two.desk.node().use(two.laptop.key());

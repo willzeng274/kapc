@@ -164,7 +164,7 @@ TEST_CASE("an address can come with a port") {
   CHECK(is("fd7a::1", "fd7a::1", {}));
   CHECK(is("[fd7a::1]", "fd7a::1", {}));
   CHECK(is("[fd7a::1]:5000", "fd7a::1", 5000));
-  for (const std::string& odd : {"mini:", "mini:0", "mini:70000", "mini:12x", ":", "", "["}) {
+  for (const std::string odd : {"mini:", "mini:0", "mini:70000", "mini:12x", ":", "", "["}) {
     CHECK(!net::split(odd).port);
   }
 }

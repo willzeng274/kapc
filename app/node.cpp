@@ -598,8 +598,10 @@ void Node::onClosed(const net::LinkId id, const Time now) {
     remember(*closed);
     callAgainAt_[closed->key] = now;
     // One that is paired already can close a connection that it does not need.
-    if (settings_.find(closed->key) == nullptr && closed->meeting.stage() != Meet::done &&
-        closed->meeting.stage() != Meet::forgotten) {
+    // Strangers can come and go, so only if one of the two people began to pair.
+    const bool wasPairing = closed->weCalled || !closed->meeting.code().empty();
+    if (wasPairing && settings_.find(closed->key) == nullptr &&
+        closed->meeting.stage() != Meet::done && closed->meeting.stage() != Meet::forgotten) {
       parts_.onNotice({Notice::What::notPaired, closed->key, closed->meeting.name()});
     } else if (auto* const other = find(closed->key);
                other != nullptr && !other->session && other->meeting.stage() == Meet::done) {

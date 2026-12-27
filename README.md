@@ -12,7 +12,9 @@ On macOS, the settings of kapc show what the system still has to allow. Control,
 
 Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings.
 
-On Linux it needs X11. On Windows it has only been tested in Wine, where the screen cannot be captured.
+Someone who has an invitation can paste it in place of an address, or open it as a link on macOS.
+
+On Linux it works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. There, letters that the keyboard does not have may be left out when a program writes text. On Windows it asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.
 
 ### Without a window
 
@@ -27,11 +29,23 @@ kaplet join <invitation>  # pair with the one that made it, without a code
 
 An invitation works once and for an hour. A computer that comes with one may do nothing at first. kaplet asks in the terminal the first time that it wants to see the screen or use the mouse and keyboard, and only then asks the system, one thing at a time. Without a terminal, everything new is refused.
 
+Control, Option, Command and Escape together stop everyone who uses the computer, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+
 kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
+
+### For agents
+
+`kapc-agent` lets an AI agent see and use devices. It is an [MCP](https://modelcontextprotocol.io) server on its standard input and output.
+
+```sh
+kapc-agent <folder> --name "My agent" --address <host>
+```
+
+The folder keeps its key and its devices, so each folder is one agent. The host is where devices reach it, at UDP port 48651 unless `--port` says otherwise. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
 
 ## Build
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, and PulseAudio. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test

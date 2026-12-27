@@ -2,6 +2,7 @@
 
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
+#include <desktop/portal.hpp>
 #include <desktop/power.hpp>
 #include <desktop/virtual_screen.hpp>
 
@@ -15,6 +16,8 @@
 #include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 namespace desktop {
 namespace {
@@ -108,39 +111,52 @@ StayAwake::~StayAwake() = default;
 
 namespace {
 
-// Why X11 cannot be used here. Empty if it can.
-std::string whyNoScreen() {
-  const char* const wayland = std::getenv("WAYLAND_DISPLAY");
-  if (wayland != nullptr && *wayland != '\0') {
-    // X11 programs run here too, but they only see each other.
-    return "This desktop uses Wayland, which does not work yet. Pick an Xorg session when you "
-           "log in.";
-  }
-  return open() ? "" : "There is no desktop here, or DISPLAY is not set.";
+Need needFor(const Permission permission, const State state, std::string help) {
+  const bool isScreen = permission == Permission::seeScreen;
+  return {.permission = permission,
+          .state = state,
+          .name = isScreen ? "Screen" : "Mouse and keyboard",
+          .why = isScreen ? "Lets other devices see this one" : "Lets other devices use them",
+          .help = std::move(help)};
 }
 
 } // namespace
 
 std::vector<Need> needs() {
-  const auto why = whyNoScreen();
-  if (why.empty()) {
-    return {}; // X11 lets every program do all of it.
+  constexpr Permission kBoth[]{Permission::seeScreen, Permission::useInput};
+  std::vector<Need> all;
+  if (usesWayland()) {
+    const auto state =
+        Portal::shared().state() == Portal::State::open ? State::allowed : State::missing;
+    for (const auto permission : kBoth) {
+      all.push_back(needFor(permission, state,
+                            "Say yes to the question of the desktop. After a no, start this again "
+                            "to be asked again."));
+    }
+  } else if (!open()) {
+    for (const auto permission : kBoth) {
+      all.push_back(needFor(permission, State::impossible,
+                            "There is no desktop here, or DISPLAY is not set."));
+    }
   }
-  return {
-      {Permission::seeScreen, State::impossible, "Screen", "Lets other devices see this one", why},
-      {Permission::useInput, State::impossible, "Mouse and keyboard", "Lets other devices use them",
-       why}};
+  return all; // X11 lets every program do all of it.
 }
 
 bool isAllowed(const Permission permission) {
-  return (permission != Permission::seeScreen && permission != Permission::useInput) ||
-         whyNoScreen().empty();
+  if (permission != Permission::seeScreen && permission != Permission::useInput) {
+    return true;
+  }
+  return usesWayland() ? Portal::shared().state() == Portal::State::open : open() != nullptr;
 }
 bool startAsAdministrator() {
   return false;
 }
 
-void ask(Permission) {}
+void ask(const Permission permission) {
+  if (usesWayland() && !isAllowed(permission)) {
+    Portal::shared().ask();
+  }
+}
 void openSettings(Permission) {}
 void onActivate(std::function<void()>) {}
 bool hasMicrophoneDevice() {

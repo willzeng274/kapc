@@ -13,6 +13,11 @@ struct Injector::Native {
   virtual void key(int code, Key key, bool down, bool repeats) = 0;
   // Neither lines nor tabs, and never empty.
   virtual void write(const std::string&) {}
+  // A key between two of these, so it must not overtake any letters.
+  virtual void tapWhileWriting(const int code, const Key key) {
+    this->key(code, key, true, false);
+    this->key(code, key, false, false);
+  }
   virtual void pinch(Phase, double) {}
   [[nodiscard]] virtual bool isAllowed() const { return true; }
 

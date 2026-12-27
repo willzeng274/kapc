@@ -57,8 +57,10 @@ void Injector::write(const std::string& text) {
   for (const char each : text) {
     if (each == '\n' || each == '\t') {
       finish();
-      key(each == '\n' ? kReturn : kTab, true);
-      key(each == '\n' ? kReturn : kTab, false);
+      const Key key = each == '\n' ? kReturn : kTab;
+      if (const auto code = toCode(key)) {
+        native_->tapWhileWriting(*code, key);
+      }
     } else if (each != '\r') {
       letters += each;
     }
