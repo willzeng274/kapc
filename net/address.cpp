@@ -31,6 +31,47 @@ bool isLoopback(const Address& address) {
          (IN6_IS_ADDR_V4MAPPED(&ip) && address.ip[kIpv4At] == kIpv4Loopback);
 }
 
+namespace {
+
+unsigned at(const Address& address, const std::size_t place) {
+  return std::to_integer<unsigned>(address.ip[place]);
+}
+
+bool isIpv4(const Address& address) {
+  in6_addr ip;
+  std::memcpy(&ip, address.ip.data(), sizeof(ip));
+  return IN6_IS_ADDR_V4MAPPED(&ip);
+}
+
+} // namespace
+
+bool isPrivate(const Address& address) {
+  if (!isIpv4(address)) {
+    return (at(address, 0) & 0xFE) == 0xFC || (at(address, 0) == 0xFE && at(address, 1) >= 0x80);
+  }
+  const auto first = at(address, 12);
+  const auto second = at(address, 13);
+  return first == 10 || (first == 172 && second >= 16 && second < 32) ||
+         (first == 192 && second == 168) || (first == 169 && second == 254);
+}
+
+bool isUsable(const Address& address) {
+  constexpr unsigned kFirstGroup = 224; // Groups and what is reserved, up to 255.255.255.255.
+  const bool isGroup = isIpv4(address) ? at(address, 12) >= kFirstGroup : at(address, 0) == 0xFF;
+  const bool isEmpty = isIpv4(address) ? at(address, 12) == 0 : address.ip == Address{}.ip;
+  return address.port != 0 && !isGroup && !isEmpty && !isLoopback(address);
+}
+
+std::optional<Address> toAddress(const std::string& text) {
+  const auto [host, port] = split(text);
+  Address address{.port = port.value_or(0)};
+  if (!port || (inet_pton(AF_INET6, host.c_str(), address.ip.data()) != 1 &&
+                inet_pton(AF_INET6, ("::ffff:" + host).c_str(), address.ip.data()) != 1)) {
+    return std::nullopt;
+  }
+  return address;
+}
+
 Place split(const std::string& text) {
   const auto colon = text.rfind(':');
   const bool isWrapped = text.starts_with('[');

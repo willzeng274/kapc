@@ -93,6 +93,7 @@ struct Node::Peer {
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
   std::optional<Introduced> introduced{};
+  std::vector<std::string> hosts{}; // Of the invitation.
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
@@ -116,6 +117,7 @@ struct Node::Call {
   std::optional<Introduced> introduced{};
   std::set<net::LinkId> links{};
   int lookingUp{};
+  std::vector<std::string> hosts{};   // As they were written.
   std::vector<net::Address> called{}; // The same one can be found in several ways.
 };
 
@@ -651,6 +653,7 @@ void Node::onConnected(const net::Connected& connected) {
   auto kind = session::Meeting::Call::fromThem;
   std::optional<net::Key> secret;
   std::optional<Introduced> introduced;
+  std::vector<std::string> hosts;
   if (connected.weCalled) {
     const auto call = std::ranges::find_if(
         calls_, [&](const auto& candidate) { return candidate->links.contains(connected.id); });
@@ -669,6 +672,7 @@ void Node::onConnected(const net::Connected& connected) {
                             : session::Meeting::Call::fromUs;
     secret = (*call)->secret;
     introduced = (*call)->introduced;
+    hosts = (*call)->hosts;
     calls_.erase(call);
   }
   auto* const link = endpoint_.link(connected.id);
@@ -679,6 +683,7 @@ void Node::onConnected(const net::Connected& connected) {
   if (secret) {
     peer->wasInvited = true;
     peer->introduced = introduced;
+    peer->hosts = std::move(hosts);
     peer->meeting.showInvitation(*secret);
   }
   peer->meeting.start(settings_.name, *link);
@@ -811,6 +816,7 @@ void Node::callHosts(const std::string& name, const std::optional<net::Key>& key
   calls_.push_back(std::make_unique<Call>(Call{.name = name, .key = key, .pairs = pairs}));
   auto* const call = calls_.back().get();
   call->lookingUp = static_cast<int>(hosts.size());
+  call->hosts = hosts;
   changed_ = true;
   for (const auto& written : hosts) {
     const auto [host, port] = net::split(written);
@@ -903,6 +909,7 @@ void Node::startSession(Peer& peer) {
     if (peer.wasInvited) {
       known->may = {.screen = false, .input = false, .clipboard = false};
       known->withoutAsking = peer.weCalled;
+      known->addresses = peer.hosts; // Another one may be better, or work when this one does not.
     }
     if (peer.introduced) {
       known->may = peer.introduced->may;
@@ -999,8 +1006,9 @@ Time Node::callAgain(const Time now) {
     if (now >= at) {
       at = now + (uses_.contains(known.key) ? Clock::duration{kCallUsedAfter} : kCallAfter);
       looks = true; // It may have another address now.
-      // To move to the local network, it has to be found there first.
-      if (peer == nullptr || known.route != Route::either) {
+      // To move to the local network, it has to be found there first. A relay is far away from
+      // everyone, so any other way is worth a try.
+      if (peer == nullptr || known.route != Route::either || pathTo(peer->address) == Path::relay) {
         call(known.key, false);
       }
     }

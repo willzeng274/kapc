@@ -545,13 +545,17 @@ TEST_CASE("a computer that may not use the clipboard does not get what is copied
 TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
   Two two;
   session::Invitation invitation;
-  two.desk.node().invite({two.desk.address()}, 60s, [&](const auto& made) { invitation = made; });
+  two.desk.node().invite({two.desk.address(), two.desk.tailnetAddress()}, 60s,
+                         [&](const auto& made) { invitation = made; });
   two.laptop.node().join(invitation);
   REQUIRE(two.eventually([&] { return two.areConnected(); }));
   for (const auto* const machine : {&two.desk, &two.laptop}) {
     const auto& known = machine->settings.known.front();
     CHECK(known.may == session::May{.screen = false, .input = false, .clipboard = false});
   }
+
+  // Every address of it is kept, because the first that worked may not always be there.
+  CHECK(two.laptop.settings.known.front().addresses.size() == 2);
 
   // Someone else who sees it later is too late.
   Machine stranger{two.world, "Stranger"};

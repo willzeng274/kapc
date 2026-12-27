@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace net {
 
@@ -38,7 +39,12 @@ struct Found {
   std::string name;
   Address address;
 };
-using EndpointEvent = std::variant<Connected, Received, Closed, Found>;
+// The link takes another way now, without a break.
+struct Moved {
+  LinkId id{};
+  Address address;
+};
+using EndpointEvent = std::variant<Connected, Received, Closed, Found, Moved>;
 
 // Every connection of this computer, on one wire. For one thread, except wake.
 class Endpoint {
@@ -56,6 +62,12 @@ public:
   // Uses another address from now on, for example another network of the same
   // computer. Only for a link that we called. The other side follows by itself.
   void moveTo(LinkId id, const Address& address);
+
+  // Where the other computer may be reached too. It has to do the same with ours, at about
+  // the same time. The link takes the best way that works, and another one when that ends.
+  void offer(LinkId id, const std::vector<Address>& addresses);
+  void setOutside(Wire::Outside outside) { wire_->setOutside(outside); }
+  [[nodiscard]] std::vector<Address> outside() { return wire_->outside(); }
 
   // Answers other computers on the local network that look for some. Not with an
   // empty name.
@@ -85,6 +97,7 @@ private:
   void open(LinkId ours, LinkId theirs, const Handshake& handshake, const Address& address,
             bool weCalled, Bytes confirm, Time now);
   [[nodiscard]] std::optional<EndpointEvent> takeEvent();
+  void send(const Open& open, const Address& to, ByteView packet);
   // Returns when to come back.
   [[nodiscard]] Time send(Time now);
 

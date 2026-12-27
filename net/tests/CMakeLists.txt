@@ -13,6 +13,7 @@ add_executable(
   link_test.cpp
   network.cpp
   pairing_test.cpp
+  paths_test.cpp
   rate_test.cpp
   relay_wire_test.cpp
   stream_test.cpp

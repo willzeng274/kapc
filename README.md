@@ -40,10 +40,10 @@ kaplet and kapc are the same computer for others, with the same pairings, so onl
 `kapc-agent` lets an AI agent see and use devices. It is an [MCP](https://modelcontextprotocol.io) server on its standard input and output.
 
 ```sh
-kapc-agent <folder> --name "My agent" --address <host>
+kapc-agent <folder> --name "My agent" [--address <host>]
 ```
 
-The folder keeps its key and its devices, so each folder is one agent. The host is where devices reach it, at UDP port 48651 unless `--port` says otherwise. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
+The folder keeps its key and its devices, so each folder is one agent. Devices on the same network find it, and the host is where others reach it, for example over a VPN, at UDP port 48651 unless `--port` says otherwise. Without one, they use the relay. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
 
 Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
 

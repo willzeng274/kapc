@@ -36,6 +36,8 @@ public:
   bool sendToAll(std::uint16_t port, ByteView packet) override {
     return wire_->sendToAll(port, packet);
   }
+  void setOutside(Outside outside) override { wire_->setOutside(outside); }
+  [[nodiscard]] std::vector<Address> outside() override { return wire_->outside(); }
   bool wait(Time until) override;
   void wake() override;
   [[nodiscard]] Time now() const override { return wire_->now(); }

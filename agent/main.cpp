@@ -15,7 +15,9 @@ namespace {
 constexpr std::string_view kUsage =
     "kapc-agent <folder> [--name <name>] [--port <port>] [--address <host>]\n\n"
     "An MCP server on its standard input and output. Each folder is one agent with its own\n"
-    "devices. Devices see it by its name, and reach it at the address and the UDP port.\n";
+    "devices. Devices see it by its name. On the same network they find it, and elsewhere at the "
+    "address\n"
+    "and the UDP port, or through a relay.\n";
 
 // Next to the one of kapc, so that both can run here.
 constexpr std::uint16_t kPort = app::kPort + 1;
@@ -63,9 +65,7 @@ void run(const Wish& wish) {
                           .settings = settings,
                           .onSettings = [&](const auto& changed) { app::save(changed, file); }}};
   auto addresses = wish.addresses;
-  if (addresses.empty()) {
-    addresses.push_back(app::computerName() + ".local");
-  }
+  addresses.push_back(app::computerName() + ".local"); // On the same network.
   for (auto& address : addresses) {
     if (!net::split(address).port) {
       const bool isIpv6 = address.find(':') != std::string::npos;

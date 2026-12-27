@@ -57,12 +57,28 @@ public:
   // A packet from the network. False if it is not from the other side, or is a
   // copy of one that already arrived.
   [[nodiscard]] bool receive(ByteView packet, Time now);
+  // About the last one that receive took.
+  struct Arrival {
+    bool isNewest{}; // None that was sent later arrived before it.
+    std::optional<std::uint64_t> question{};
+    std::optional<std::uint64_t> answer{};
+    [[nodiscard]] bool isProbe() const { return question || answer; }
+  };
+  [[nodiscard]] const Arrival& arrival() const;
+  // Packets that find out whether an address works. They go around everything that waits,
+  // and only to that address.
+  [[nodiscard]] Bytes probe(std::uint64_t number);
+  [[nodiscard]] Bytes answerProbe(std::uint64_t number);
   // The next packet for the network, if one should go now.
   [[nodiscard]] std::optional<Bytes> takePacket(Time now);
   // When to call takePacket again if nothing else happens.
   [[nodiscard]] Time wakeAt() const;
   [[nodiscard]] std::optional<Event> takeEvent();
 
+  // Sends something soon, also if there is nothing to say.
+  void ask();
+  // Something that was sent is not confirmed yet.
+  [[nodiscard]] bool isWaiting() const;
   // The other side said goodbye, broke the rules or was silent for too long.
   [[nodiscard]] bool isClosed() const;
 

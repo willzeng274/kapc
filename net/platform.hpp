@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstring>
 #include <vector>
 
 // The same socket functions everywhere.
@@ -13,6 +14,7 @@
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -67,6 +69,26 @@ inline std::vector<unsigned> networks() {
   }
   return result;
 }
+// Every address of this computer, IPv4 and IPv6.
+inline std::vector<sockaddr_storage> ownAddresses() {
+  constexpr ULONG kSkip =
+      GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+  ULONG size = 0;
+  GetAdaptersAddresses(AF_UNSPEC, kSkip, nullptr, nullptr, &size);
+  std::vector<std::byte> memory(size);
+  auto* const all = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(memory.data());
+  std::vector<sockaddr_storage> result;
+  if (GetAdaptersAddresses(AF_UNSPEC, kSkip, nullptr, all, &size) == NO_ERROR) {
+    for (const auto* at = all; at != nullptr; at = at->Next) {
+      for (const auto* each = at->FirstUnicastAddress; at->OperStatus == IfOperStatusUp && each;
+           each = each->Next) {
+        std::memcpy(&result.emplace_back(), each->Address.lpSockaddr,
+                    static_cast<std::size_t>(each->Address.iSockaddrLength));
+      }
+    }
+  }
+  return result;
+}
 #else
 using Descriptor = int;
 using BufferSize = std::size_t;
@@ -92,6 +114,22 @@ inline std::vector<unsigned> networks() {
       result.push_back(at->if_index);
     }
     if_freenameindex(all);
+  }
+  return result;
+}
+// Every address of this computer, IPv4 and IPv6.
+inline std::vector<sockaddr_storage> ownAddresses() {
+  std::vector<sockaddr_storage> result;
+  ifaddrs* all = nullptr;
+  if (getifaddrs(&all) == 0) {
+    for (const auto* at = all; at != nullptr; at = at->ifa_next) {
+      const auto family = at->ifa_addr == nullptr ? AF_UNSPEC : at->ifa_addr->sa_family;
+      if ((at->ifa_flags & IFF_UP) != 0 && (family == AF_INET || family == AF_INET6)) {
+        std::memcpy(&result.emplace_back(), at->ifa_addr,
+                    family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6));
+      }
+    }
+    freeifaddrs(all);
   }
   return result;
 }

@@ -1,4 +1,5 @@
 include(Monocypher)
+include(Plum)
 find_package(Threads REQUIRED)
 
 kapb_schema_library(call_schema call.kapb)
@@ -12,7 +13,9 @@ add_library(
   endpoint.cpp
   handshake.cpp
   link.cpp
+  outside_wire.cpp
   pairing.cpp
+  paths.cpp
   ranges.cpp
   relay_wire.cpp
   rate.cpp
@@ -22,7 +25,7 @@ add_library(
   $<IF:$<BOOL:${WIN32}>,tunnel_windows.cpp,tunnel_curl.cpp>
 )
 target_include_directories(net PUBLIC include)
-target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema monocypher Threads::Threads warnings)
+target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema monocypher plum Threads::Threads warnings)
 if(WIN32)
   target_link_libraries(net PRIVATE bcrypt iphlpapi winhttp ws2_32)
 else()
