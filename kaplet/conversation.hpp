@@ -5,7 +5,9 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 
 namespace kaplet {
 
@@ -26,13 +28,15 @@ public:
 
 private:
   struct Question {
-    enum class What { code, pair, use };
+    enum class What { code, pair, use, screen, input };
     What what{};
     net::Key key{};
     std::string text{};
     bool operator==(const Question&) const = default;
   };
-  [[nodiscard]] static std::optional<Question> questionIn(const app::View& view);
+  [[nodiscard]] std::optional<Question> questionIn(const app::View& view);
+  // Asks again when it wants the same after it stopped wanting it.
+  void forgetDeclined(const app::Computer& computer);
   void describe(const app::Computer& computer);
   void ask();
   void decline(const Question& question);
@@ -41,6 +45,7 @@ private:
   Write write_;
   bool isAlone_{};
   std::optional<Question> question_;
+  std::set<std::pair<net::Key, Question::What>> declined_;
   std::map<net::Key, std::string> states_; // As they were described.
 };
 

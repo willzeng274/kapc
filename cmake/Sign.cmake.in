@@ -1,17 +1,9 @@
 set(SIGN "@SIGN@")
-set(APP "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/kapc.app")
+set(APP "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/@APP@")
 file(GLOB PARTS "${APP}/Contents/Frameworks/*" "${APP}/Contents/Resources/*.driver")
 file(GLOB_RECURSE PLUGINS "${APP}/Contents/PlugIns/*.dylib")
 foreach(PART ${PARTS} ${PLUGINS})
   execute_process(COMMAND ${SIGN} "${PART}" COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
-set(ENTITLEMENTS --entitlements "@CMAKE_SOURCE_DIR@/app/package/entitlements.plist")
-# With the identifier of the app, so that macOS lets it do what it lets the app do.
-execute_process(
-  COMMAND ${SIGN} --identifier @KAPC_IDENTIFIER@ ${ENTITLEMENTS} "${APP}/Contents/MacOS/kaplet"
-  COMMAND_ERROR_IS_FATAL ANY
-)
-execute_process(
-  COMMAND ${SIGN} ${ENTITLEMENTS} "${APP}"
-  COMMAND_ERROR_IS_FATAL ANY
-)
+set(ENTITLEMENTS "@ENTITLEMENTS@")
+execute_process(COMMAND ${SIGN} ${ENTITLEMENTS} "${APP}" COMMAND_ERROR_IS_FATAL ANY)

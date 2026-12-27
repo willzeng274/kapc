@@ -17,6 +17,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <dlfcn.h>
+
 #include <array>
 #include <atomic>
 
@@ -279,18 +281,83 @@ bool mayUseLocalNetwork() {
 
 } // namespace
 
+namespace {
+
+// Since macOS 27.3 someone can allow single apps only, and nothing appears if a program asks
+// without saying that it means all of them. The names are looked up, because older versions
+// do not have them.
+bool mayUseAllApps(const bool asks) {
+  NSMutableDictionary* const options = [@{
+    (__bridge NSString*)kAXTrustedCheckOptionPrompt : @(asks)
+  } mutableCopy];
+  const auto constant = [](const char* const name) -> NSString* {
+    const auto* const found = static_cast<const CFStringRef*>(dlsym(RTLD_DEFAULT, name));
+    return found == nullptr ? nil : (__bridge NSString*)*found;
+  };
+  NSString* const which = constant("kAXTrustedCheckOptionTargetBundleIdentifier");
+  NSString* const all = constant("kAXTrustedCheckTargetAllApplications");
+  if (which != nil && all != nil) {
+    options[which] = all;
+  }
+  return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
+
+std::string nameOfInput() {
+  if (@available(macOS 27.3, *)) {
+    return "System & App Protection Override";
+  }
+  return "Accessibility";
+}
+
+std::string helpFor(const Need& need) {
+  const auto page = "System Settings, Privacy & Security, " + need.name;
+  if (@available(macOS 27.3, *)) {
+    if (need.permission == Permission::useInput) {
+      NSString* const own = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"];
+      return "In " + page + ", press +, pick " + (own == nil ? "it" : own.UTF8String) +
+             " below Recently Requested, and then Override System Protections.";
+    }
+  }
+  return "Switch it on in " + page + ".";
+}
+
+} // namespace
+
 bool isAllowed(const Permission permission) {
   switch (permission) {
   case Permission::seeScreen:
     return CGPreflightScreenCaptureAccess();
   case Permission::useInput:
-    return AXIsProcessTrusted();
+    return mayUseAllApps(false);
   case Permission::microphone:
     return [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] ==
            AVAuthorizationStatusAuthorized;
   case Permission::localNetwork:
     return mayUseLocalNetwork();
+  case Permission::administrators:
+    return true;
   }
+}
+
+std::vector<Need> needs() {
+  std::vector<Need> all{
+      {Permission::useInput,
+       {},
+       nameOfInput(),
+       "Lets other devices use the mouse and keyboard of this Mac",
+       {}},
+      {Permission::seeScreen,
+       {},
+       "Screen Recording",
+       "Lets other devices see and hear this Mac",
+       {}},
+      {Permission::localNetwork, {}, "Local Network", "Lets it reach the devices around you", {}},
+      {Permission::microphone, {}, "Microphone", "Lets you speak on other devices", {}}};
+  for (auto& need : all) {
+    need.state = isAllowed(need.permission) ? State::allowed : State::missing;
+    need.help = helpFor(need);
+  }
+  return all;
 }
 
 void ask(const Permission permission) {
@@ -301,9 +368,10 @@ void ask(const Permission permission) {
     }
     return;
   case Permission::useInput:
-    // This shows a message with a button that opens the settings.
-    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)
-                                      @{(__bridge NSString*)kAXTrustedCheckOptionPrompt : @YES});
+    mayUseAllApps(true); // Shows a message with a button that opens the settings.
+    if (@available(macOS 27.3, *)) {
+      openSettings(@"Accessibility"); // Shows nothing, and only puts the program on a list there.
+    }
     return;
   case Permission::microphone:
     if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio] ==
@@ -318,6 +386,8 @@ void ask(const Permission permission) {
   case Permission::localNetwork:
     // macOS asked when kapc looked for other computers.
     return openSettings(@"LocalNetwork");
+  case Permission::administrators:
+    return;
   }
 }
 
@@ -331,6 +401,8 @@ void openSettings(const Permission permission) {
     return openSettings(@"Microphone");
   case Permission::localNetwork:
     return openSettings(@"LocalNetwork");
+  case Permission::administrators:
+    return;
   }
 }
 

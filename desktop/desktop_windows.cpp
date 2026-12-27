@@ -119,8 +119,27 @@ StayAwake::~StayAwake() {
 
 // ---- permissions ----
 
-bool isAllowed(Permission) {
-  return true;
+bool isAllowed(const Permission permission) {
+  if (permission != Permission::administrators) {
+    return true;
+  }
+  HANDLE token = nullptr;
+  if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+    return false;
+  }
+  TOKEN_ELEVATION elevation{};
+  DWORD size = 0;
+  const bool isKnown =
+      GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) != 0;
+  CloseHandle(token);
+  return isKnown && elevation.TokenIsElevated != 0;
+}
+
+std::vector<Need> needs() {
+  return {{Permission::administrators,
+           isAllowed(Permission::administrators) ? State::allowed : State::missing, "Administrator",
+           "Lets other devices use windows of programs that run as administrator",
+           "Start it with Run as administrator. Everything else works without.", true}};
 }
 void ask(Permission) {}
 void openSettings(Permission) {}

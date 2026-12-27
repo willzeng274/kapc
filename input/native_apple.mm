@@ -1,6 +1,8 @@
 #include "apple.hpp"
 #include "native.hpp"
 
+#include <desktop/permission.hpp>
+
 #include <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
 #include <IOKit/hidsystem/IOHIDShared.h>
@@ -53,7 +55,9 @@ public:
                    kCGEventFlagMaskAlphaShift) != 0} {}
   ~Mac() override { IOServiceClose(connection_); }
 
-  [[nodiscard]] bool isAllowed() const override { return AXIsProcessTrusted(); }
+  [[nodiscard]] bool isAllowed() const override {
+    return desktop::isAllowed(desktop::Permission::useInput);
+  }
 
   void move(const double x, const double y, const std::set<Button>& held) override {
     // Nothing can be dragged with an ordinary move.
@@ -175,7 +179,7 @@ private:
 } // namespace
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
-  if (!AXIsProcessTrusted()) {
+  if (!desktop::isAllowed(desktop::Permission::useInput)) {
     return nullptr;
   }
   const auto service =

@@ -118,3 +118,42 @@ TEST_CASE("the terminal can pair with a computer that shows the code") {
   two.laptop.node().approve(two.server.machine.key());
   CHECK(two.eventually([&] { return two.server.shows("Laptop is connected."); }));
 }
+
+TEST_CASE("a computer that was invited is asked for each thing when the other one wants it") {
+  World world{1};
+  Machine agent{world, "Agent"};
+  Terminal server{world, "Server"};
+  const auto eventually = [&](const std::function<bool()>& happened) {
+    return world.runUntil(happened, std::chrono::minutes{2});
+  };
+  session::Invitation invitation;
+  agent.node().invite({agent.address()}, std::chrono::minutes{1},
+                      [&](const auto& made) { invitation = made; });
+  server.machine.node().join(invitation);
+  REQUIRE(eventually([&] { return server.shows("Agent is connected."); }));
+
+  agent.node().use(server.machine.key());
+  REQUIRE(eventually([&] { return server.shows("Agent wants to see this screen"); }));
+  CHECK(server.machine.watching == 0);
+  CHECK(!server.shows("mouse"));
+  server.conversation.answer("y");
+  REQUIRE(eventually([&] { return server.machine.watching == 1; }));
+
+  REQUIRE(eventually([&] { return server.shows("wants to use the mouse and the keyboard"); }));
+  server.conversation.answer("n");
+  CHECK(!world.runUntil([&] { return server.machine.controlled; }, std::chrono::seconds{10}));
+  CHECK(std::ranges::count_if(server.lines, [](const auto& line) {
+          return line.find("mouse") != std::string::npos;
+        }) == 1);
+  const auto& may = server.machine.settings.known.front().may;
+  CHECK(may == session::May{.screen = true, .input = false, .clipboard = false});
+
+  // It may ask for the same once more in a new session.
+  agent.node().stopUsing(server.machine.key());
+  REQUIRE(eventually([&] { return server.machine.watching == 0; }));
+  server.lines.clear();
+  agent.node().use(server.machine.key());
+  REQUIRE(eventually([&] { return server.shows("wants to use the mouse and the keyboard"); }));
+  server.conversation.answer("y");
+  CHECK(eventually([&] { return server.machine.controlled; }));
+}

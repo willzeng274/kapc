@@ -2,9 +2,13 @@
 
 #include "../view/rows.hpp"
 
+#include <desktop/permission.hpp>
+
 #include <QObject>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
+
+#include <optional>
 
 namespace ui {
 
@@ -38,6 +42,7 @@ private:
     QString name;
     QString why;
     bool isAllowed{};
+    std::optional<desktop::Permission> permission{}; // Nothing for the microphone device.
     bool operator==(const Row&) const = default;
   };
   void look();

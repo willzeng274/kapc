@@ -55,6 +55,7 @@ Conversation::Conversation(Tell tell, Write write)
 
 void Conversation::set(const app::View& view) {
   for (const auto& computer : view.computers) {
+    forgetDeclined(computer);
     if (computer.known) {
       describe(computer);
     }
@@ -89,14 +90,16 @@ void Conversation::answer(const std::string& line) {
       node.approve(question.key);
       return;
     }
-    if (always) {
-      node.changeSettings([&question](app::Settings& settings) {
-        if (auto* const known = settings.find(question.key)) {
-          known->withoutAsking = true;
-        }
-      });
+    node.changeSettings([&](app::Settings& settings) {
+      if (auto* const known = settings.find(question.key)) {
+        known->withoutAsking |= always;
+        known->may.screen |= question.what == Question::What::screen;
+        known->may.input |= question.what == Question::What::input;
+      }
+    });
+    if (question.what == Question::What::use) {
+      node.answer(question.key, true);
     }
-    node.answer(question.key, true);
   });
 }
 
@@ -121,6 +124,16 @@ std::optional<Conversation::Question> Conversation::questionIn(const app::View& 
     if (computer.stage == Stage::connected && computer.theirs == Access::asked) {
       return Question{Question::What::use, computer.key,
                       computer.name + " wants to use this computer. Allow it? (y/n/always)"};
+    }
+    if (computer.wantsScreen && !declined_.contains({computer.key, Question::What::screen})) {
+      return Question{Question::What::screen, computer.key,
+                      computer.name + " wants to see this screen, and hear what plays. Allow it "
+                                      "from now on? (y/n)"};
+    }
+    if (computer.wantsInput && !declined_.contains({computer.key, Question::What::input})) {
+      return Question{Question::What::input, computer.key,
+                      computer.name + " wants to use the mouse and the keyboard. Allow it from "
+                                      "now on? (y/n)"};
     }
   }
   return {};
@@ -148,10 +161,26 @@ void Conversation::ask() {
 }
 
 void Conversation::decline(const Question& question) {
-  tell_([question](app::Node& node) {
-    question.what == Question::What::use ? node.answer(question.key, false)
-                                         : node.cancel(question.key);
-  });
+  switch (question.what) {
+  case Question::What::screen:
+  case Question::What::input:
+    declined_.insert({question.key, question.what});
+    return; // It may not do that anyway.
+  case Question::What::use:
+    return tell_([key = question.key](app::Node& node) { node.answer(key, false); });
+  case Question::What::code:
+  case Question::What::pair:
+    return tell_([key = question.key](app::Node& node) { node.cancel(key); });
+  }
+}
+
+void Conversation::forgetDeclined(const app::Computer& computer) {
+  if (!computer.wantsScreen) {
+    declined_.erase({computer.key, Question::What::screen});
+  }
+  if (!computer.wantsInput) {
+    declined_.erase({computer.key, Question::What::input});
+  }
 }
 
 } // namespace kaplet

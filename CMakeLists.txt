@@ -46,6 +46,7 @@ option(KAPC_BENCHMARKS "Build the benchmarks, which download what they compare w
 # Its own identifier. It must stay the same, because macOS remembers by it what the
 # program may do.
 set(KAPC_IDENTIFIER dev.wzeng.kapc)
+set(KAPLET_IDENTIFIER dev.wzeng.kaplet)
 
 if(APPLE)
   # Only a real one lets macOS remember, over updates, what the program may do.
