@@ -37,6 +37,8 @@ public:
   void tellScreens(const std::vector<video::Screen>& screens, net::Link& link);
   void stop();
   [[nodiscard]] bool isWatched() const { return watched_ != nullptr; }
+  // Whoever watches hears if it may not.
+  void allow(bool on);
   // Whoever watches keeps the last picture.
   void pause(bool on);
   // Whoever uses the mouse of this computer from another one sees the pointer
@@ -54,6 +56,7 @@ private:
   std::function<void()> wake_;
   Take take_;
   bool withPointer_{true};
+  bool isAllowed_{true};
   bool isPaused_{};
   bool inHurry_{};
   std::unique_ptr<Watched> watched_;

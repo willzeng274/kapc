@@ -121,6 +121,15 @@ void ScreenHost::stop() {
   watched_.reset();
 }
 
+void ScreenHost::allow(const bool on) {
+  if (std::exchange(isAllowed_, on) != on && watched_) {
+    watched_->pictures.reset();
+    watched_->failed = 0;
+    watched_->toldDark = false;
+    watched_->startAgain();
+  }
+}
+
 void ScreenHost::pause(const bool on) {
   if (std::exchange(isPaused_, on) != on && watched_) {
     watched_->pictures.reset();
@@ -182,7 +191,10 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     return net::Time::max();
   }
   auto& watched = *watched_;
-  if (isPaused_) {
+  if (!isAllowed_ && !std::exchange(watched.toldDark, true)) {
+    send(StaysDark{.why = WhyDark::not_allowed}, net::Stream::control, link);
+  }
+  if (!isAllowed_ || isPaused_) {
     static_cast<void>(watched.sender.take()); // It may just have finished one.
     return net::Time::max();
   }

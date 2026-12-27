@@ -60,6 +60,9 @@ class Device final : public QObject {
 
   // What is set for it.
   Q_PROPERTY(bool withoutAsking READ withoutAsking WRITE setWithoutAsking NOTIFY changed)
+  Q_PROPERTY(bool maySeeScreen READ maySeeScreen WRITE setMaySeeScreen NOTIFY changed)
+  Q_PROPERTY(bool mayUseInput READ mayUseInput WRITE setMayUseInput NOTIFY changed)
+  Q_PROPERTY(bool mayUseClipboard READ mayUseClipboard WRITE setMayUseClipboard NOTIFY changed)
   Q_PROPERTY(bool staysAwake READ staysAwake WRITE setStaysAwake NOTIFY changed)
   // These are 0 for what is in the settings.
   Q_PROPERTY(int quality READ quality WRITE setQuality NOTIFY changed)
@@ -134,6 +137,9 @@ public:
   [[nodiscard]] bool pausedItself() const { return computer_.pausedForThem.byThem; }
 
   [[nodiscard]] bool withoutAsking() const { return known_.withoutAsking; }
+  [[nodiscard]] bool maySeeScreen() const { return known_.may.screen; }
+  [[nodiscard]] bool mayUseInput() const { return known_.may.input; }
+  [[nodiscard]] bool mayUseClipboard() const { return known_.may.clipboard; }
   [[nodiscard]] bool staysAwake() const { return computer_.staysAwake.value_or(false); }
   [[nodiscard]] int quality() const {
     return known_.quality ? static_cast<int>(*known_.quality) : 0;
@@ -164,6 +170,9 @@ public:
   void setScreen(int index);
   void setHeldBack(bool on);
   void setWithoutAsking(bool on);
+  void setMaySeeScreen(bool on);
+  void setMayUseInput(bool on);
+  void setMayUseClipboard(bool on);
   void setStaysAwake(bool on);
   void setQuality(int quality);
   void setPerSecond(int perSecond);

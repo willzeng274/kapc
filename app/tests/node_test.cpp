@@ -503,3 +503,83 @@ TEST_CASE("opening Add device before the local network is allowed still finds a 
   two.world.run(30s);
   CHECK_FALSE(two.laptop.sees(two.desk).nearby);
 }
+
+TEST_CASE("each thing that another computer may do can be switched off while it does it") {
+  Two two;
+  two.pair();
+  two.use();
+  const auto set = [&](const session::May& may) {
+    two.desk.node().changeSettings([&](Settings& settings) { settings.known.front().may = may; });
+  };
+
+  set({.input = false});
+  CHECK(two.eventually([&] { return !two.desk.controlled; }));
+  CHECK(two.desk.watching == 1);
+  CHECK(two.eventually([&] { return two.laptop.sees(two.desk).mayControl == false; }));
+  CHECK(two.eventually([&] { return two.desk.sees(two.laptop).wantsInput; }));
+
+  set({.screen = false});
+  CHECK(two.eventually([&] { return two.desk.watching == 0 && two.desk.controlled; }));
+  CHECK(
+      two.eventually([&] { return two.laptop.sees(two.desk).dark == session::Dark::notAllowed; }));
+  CHECK(two.eventually([&] { return two.desk.sees(two.laptop).wantsScreen; }));
+
+  set({});
+  CHECK(two.eventually([&] { return two.isUsed(); }));
+  CHECK(two.eventually([&] { return !two.desk.sees(two.laptop).wantsScreen; }));
+}
+
+TEST_CASE("a computer that may not use the clipboard does not get what is copied") {
+  Two two;
+  two.pair();
+  two.desk.node().changeSettings(
+      [](Settings& settings) { settings.known.front().may.clipboard = false; });
+  two.use();
+  const clipboard::Content copied{{{.type = "text/plain", .bytes = {std::byte{'x'}}}}};
+  two.desk.node().sendCopied(copied);
+  two.laptop.node().sendCopied(copied);
+  CHECK(!two.world.runUntil([&] { return two.desk.copied || two.laptop.copied; }, 5s));
+}
+
+TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
+  Two two;
+  session::Invitation invitation;
+  two.desk.node().invite({two.desk.address()}, 60s, [&](const auto& made) { invitation = made; });
+  two.laptop.node().join(invitation);
+  REQUIRE(two.eventually([&] { return two.areConnected(); }));
+  for (const auto* const machine : {&two.desk, &two.laptop}) {
+    const auto& known = machine->settings.known.front();
+    CHECK(known.may == session::May{.screen = false, .input = false, .clipboard = false});
+  }
+
+  // Someone else who sees it later is too late.
+  Machine stranger{two.world, "Stranger"};
+  stranger.node().join(invitation);
+  CHECK(two.eventually([&] { return stranger.wasTold(Notice::What::notPaired); }));
+  CHECK(two.desk.settings.known.size() == 1);
+
+  // The one that invited can ask for the screen at once, and gets nothing until it may.
+  two.desk.node().use(two.laptop.key());
+  CHECK(two.eventually([&] { return two.laptop.sees(two.desk).wantsScreen; }));
+  CHECK(two.laptop.watching == 0);
+  CHECK(!two.laptop.controlled);
+}
+
+TEST_CASE("an invitation ends, and only works for who made it") {
+  Two two;
+  session::Invitation invitation;
+  two.desk.node().invite({two.desk.address()}, 10s, [&](const auto& made) { invitation = made; });
+  SUBCASE("too late") {
+    static_cast<void>(two.world.runUntil([] { return false; }, 11s));
+  }
+  SUBCASE("another secret") {
+    invitation.secret = net::makeKeyPair().secret;
+  }
+  SUBCASE("another computer at the same address") {
+    invitation.key = net::makeKeyPair().open;
+  }
+  two.laptop.node().join(invitation);
+  CHECK(!two.world.runUntil([&] { return two.areConnected(); }, 60s));
+  CHECK(two.desk.settings.known.empty());
+  CHECK(two.laptop.settings.known.empty());
+}

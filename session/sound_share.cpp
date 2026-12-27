@@ -91,8 +91,13 @@ void SoundShare::pauseForThem(const bool on) {
   }
 }
 
+void SoundShare::allowSystem(const bool on) {
+  allowsSystem_ = on;
+  applySystem();
+}
+
 void SoundShare::applySystem() {
-  if (const bool on = isWanted_ && !isPaused_; on != (system_ != nullptr)) {
+  if (const bool on = isWanted_ && allowsSystem_ && !isPaused_; on != (system_ != nullptr)) {
     system_ = on ? std::make_unique<Outgoing>(devices_.system, wake_) : nullptr;
   }
 }

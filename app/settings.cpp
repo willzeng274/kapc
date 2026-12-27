@@ -111,7 +111,10 @@ Loaded load(const fs::path& file) {
                                 .quality = toQuality(known->quality),
                                 .perSecond = orNothing(known->per_second),
                                 .leastPerSecond = orNothing(known->least_per_second),
-                                .route = toRoute(known->route)});
+                                .route = toRoute(known->route),
+                                .may = {.screen = !known->keeps_screen.value_or(false),
+                                        .input = !known->keeps_input.value_or(false),
+                                        .clipboard = !known->keeps_clipboard.value_or(false)}});
     }
   }
   return {.settings = std::move(settings)};
@@ -154,7 +157,10 @@ bool save(const Settings& settings, const fs::path& file) {
                             .per_second = static_cast<std::uint8_t>(known.perSecond.value_or(0)),
                             .least_per_second =
                                 static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
-                            .route = static_cast<std::uint8_t>(known.route)});
+                            .route = static_cast<std::uint8_t>(known.route),
+                            .keeps_screen = !known.may.screen,
+                            .keeps_input = !known.may.input,
+                            .keeps_clipboard = !known.may.clipboard});
   }
   return writeRecords(file, records);
 }

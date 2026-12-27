@@ -89,7 +89,35 @@ ColumnLayout {
         }
     }
 
+    SectionTitle {
+        text: qsTr("What it may do here")
+    }
     Card {
+        FormRow {
+            text: qsTr("See the screen")
+            Toggle {
+                name: qsTr("See the screen")
+                hint: qsTr("Also hear what plays here")
+                on: settings.device.maySeeScreen
+                onAsked: on => settings.device.maySeeScreen = on
+            }
+        }
+        FormRow {
+            text: qsTr("Use the mouse and keyboard")
+            Toggle {
+                name: qsTr("Use the mouse and keyboard")
+                on: settings.device.mayUseInput
+                onAsked: on => settings.device.mayUseInput = on
+            }
+        }
+        FormRow {
+            text: qsTr("Share the clipboard")
+            Toggle {
+                name: qsTr("Share the clipboard")
+                on: settings.device.mayUseClipboard
+                onAsked: on => settings.device.mayUseClipboard = on
+            }
+        }
         FormRow {
             text: qsTr("Allow sessions without asking")
             Toggle {

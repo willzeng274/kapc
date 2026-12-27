@@ -31,6 +31,8 @@ public:
   void stopForThem();
   // The same until it goes on.
   void pauseForThem(bool on);
+  // Whether it may hear what plays here.
+  void allowSystem(bool on);
   // Sends the microphone of this one.
   void speak(bool on);
 
@@ -51,6 +53,7 @@ private:
   bool listens_{};
   bool isWanted_{}; // What this one plays.
   bool isPaused_{};
+  bool allowsSystem_{true};
   std::unique_ptr<Outgoing> system_;
   std::unique_ptr<Outgoing> microphone_;
   std::unique_ptr<Incoming> fromSystem_;

@@ -22,6 +22,8 @@ public:
 
   void setScreens(std::vector<video::Screen> screens) { screens_ = std::move(screens); }
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
+  [[nodiscard]] bool isWanted() const { return isWanted_; }
+  void allow(bool on, net::Link& link);
   // Lets go of everything.
   void stop() {
     isWanted_ = false;
@@ -36,6 +38,10 @@ public:
 
 private:
   void start(net::Link& link);
+  // Nothing if this computer or its system does not allow it.
+  [[nodiscard]] std::optional<input::Injector> make() const {
+    return isAllowed_ ? make_() : std::nullopt;
+  }
   // Someone can allow it or take that back at any time.
   void checkPermission(net::Link& link);
 
@@ -54,6 +60,7 @@ private:
   net::Time lookAt_{};
   net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
+  bool isAllowed_{true};
   bool isWanted_{};
   bool isPaused_{};
   std::optional<input::Injector> injector_;

@@ -8,6 +8,7 @@ add_library(
   control_host.cpp
   controller.cpp
   file_share.cpp
+  invitation.cpp
   meeting.cpp
   screen_host.cpp
   screen_viewer.cpp

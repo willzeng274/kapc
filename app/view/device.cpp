@@ -248,6 +248,15 @@ void Device::setHeldBack(const bool on) {
 void Device::setWithoutAsking(const bool on) {
   changeKnown([on](app::Known& known) { known.withoutAsking = on; });
 }
+void Device::setMaySeeScreen(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.screen = on; });
+}
+void Device::setMayUseInput(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.input = on; });
+}
+void Device::setMayUseClipboard(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.clipboard = on; });
+}
 void Device::setStaysAwake(const bool on) {
   tell_([key = key_, on](app::Node& node) { node.keepAwake(key, on); });
 }

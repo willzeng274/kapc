@@ -1,3 +1,4 @@
+#include <session/invitation.hpp>
 #include <session/meeting.hpp>
 
 #include <meeting.hpp>
@@ -26,14 +27,28 @@ using WireNonce = decltype(meeting::CallerNonce::nonce);
 } // namespace
 
 void Meeting::start(const std::string& ourName, net::Link& link) {
+  if (call_ == Call::fromUsInvited) {
+    send(meeting::Invited{.proof = copy<decltype(meeting::Invited::proof)>(
+                              proofOf(secret_, transcript_))},
+         link);
+  }
   send(meeting::Meet{.name = ourName, .known = known_, .pair = call_ == Call::fromUsToPair}, link);
 }
 
 void Meeting::on(const net::ByteView message, net::Link& link) {
+  if (const auto invited = kapb::decode<meeting::Invited>(message);
+      invited && call_ == Call::fromThem && name_.empty()) {
+    proof_ = copy<net::Hash>(invited->proof);
+    return;
+  }
   if (const auto meet = kapb::decode<meeting::Meet>(message); meet && name_.empty()) {
     name_ = meet->name.empty() ? "Computer" : meet->name;
     if (known_ && meet->known) {
       stage_ = Stage::done;
+    } else if (proof_ != net::Hash{}) {
+      stage_ = Stage::invited;
+    } else if (call_ == Call::fromUsInvited) {
+      weAgree_ = true; // By using the invitation.
     } else if (call_ != Call::fromUsToPair && !meet->pair) {
       stage_ = Stage::forgotten;
     } else if (call_ == Call::fromUsToPair) {
@@ -67,7 +82,8 @@ void Meeting::on(const net::ByteView message, net::Link& link) {
     stage_ = Stage::showCode;
     return;
   }
-  if (kapb::decode<meeting::Same>(message) && !code_.empty() && stage_ != Stage::failed) {
+  if (kapb::decode<meeting::Same>(message) && (!code_.empty() || call_ == Call::fromUsInvited) &&
+      stage_ != Stage::failed) {
     theyAgree_ = true;
     if (weAgree_) {
       stage_ = Stage::done;
@@ -88,6 +104,13 @@ void Meeting::enter(const std::string& code, net::Link& link) {
 
 void Meeting::approve(net::Link& link) {
   if (stage_ == Stage::showCode) {
+    agree(link);
+  }
+}
+
+void Meeting::welcome(net::Link& link) {
+  if (stage_ == Stage::invited) {
+    theyAgree_ = true;
     agree(link);
   }
 }

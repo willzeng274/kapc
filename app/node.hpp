@@ -5,6 +5,7 @@
 #include <net/endpoint.hpp>
 #include <session/chat.hpp>
 #include <session/file_share.hpp>
+#include <session/invitation.hpp>
 #include <session/meeting.hpp>
 #include <session/session.hpp>
 
@@ -66,6 +67,9 @@ struct Computer {
   session::Pause pausedForThem{};
   bool watchesUs{};
   bool controlsUs{};
+  // What it waits for, because it may not do it.
+  bool wantsScreen{};
+  bool wantsInput{};
   std::optional<bool> staysAwake{};
   std::vector<video::Screen> screens{};
   std::uint32_t watched{};
@@ -142,6 +146,12 @@ public:
   // By name or address, or one that is nearby.
   void pair(const std::string& host);
   void pair(const net::Key& key);
+  // Lets one other computer pair without a code until then. It may do nothing here yet.
+  using Invited = std::function<void(const session::Invitation&)>;
+  void invite(std::vector<std::string> addresses, std::chrono::seconds time, const Invited& done);
+  // The one that invited may do nothing here either, but does not have to ask before it asks
+  // for something.
+  void join(const session::Invitation& invitation);
   // While pairing. An empty key is for a computer that did not answer yet.
   void enter(const net::Key& key, const std::string& code);
   void approve(const net::Key& key);
@@ -211,6 +221,8 @@ private:
   void remember(const Peer& peer);
   [[nodiscard]] std::string nameOf(const Peer& peer);
   [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
+  // Whether it has one that is good. Then it is used up.
+  [[nodiscard]] bool isInvited(const Peer& peer);
   void onReceived(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
   void onSession(Peer& peer, const net::Event& event, net::Link& link, net::Time now);
   void applyUse(Peer& peer);
@@ -234,6 +246,7 @@ private:
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
+  std::map<net::Key, net::Time> invitations_; // By their secret, and until when.
   std::map<net::Key, Nearby> found_;
   net::Time lookAgainAt_{net::Time::max()};
   std::map<net::Key, session::Chat> chats_;

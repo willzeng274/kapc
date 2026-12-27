@@ -25,3 +25,16 @@ message CallerNonce = 4 {
 # Someone made sure that the code is the same.
 message Same = 5 {
 }
+
+# Before Meet, from the one that calls. It has an invitation, which takes the place of
+# the code.
+message Invited = 6 {
+  proof: u8[64]
+}
+
+# Never sent by kapc. People pass it on as a text, through something they trust.
+message Invitation = 7 {
+  key: u8[32]              # Of the computer that invites.
+  secret: u8[32]
+  addresses: string<1024>  # One on each line.
+}
