@@ -10,7 +10,8 @@ std::optional<Question> Questions::next(const View& view) {
     for (const auto& [what, isWanted] :
          {std::pair{What::use, isConnected && computer.theirs == session::Access::asked},
           std::pair{What::screen, isConnected && computer.wantsScreen},
-          std::pair{What::input, isConnected && computer.wantsInput}}) {
+          std::pair{What::input, isConnected && computer.wantsInput},
+          std::pair{What::share, isConnected && computer.wantsShare}}) {
       if (!isWanted) {
         declined_.erase({computer.key, what});
       } else if (!found && !declined_.contains({computer.key, what})) {
@@ -27,6 +28,7 @@ void Questions::allow(Node& node, const Question& question, const bool always) {
       known->withoutAsking |= always;
       known->may.screen |= question.what == Question::What::screen;
       known->may.input |= question.what == Question::What::input;
+      known->may.share |= question.what == Question::What::share;
     }
   });
   if (question.what == Question::What::use) {
@@ -37,6 +39,8 @@ void Questions::allow(Node& node, const Question& question, const bool always) {
 void Questions::refuse(Node& node, const Question& question) {
   if (question.what == Question::What::use) {
     node.answer(question.key, false);
+  } else if (question.what == Question::What::share) {
+    node.refuseShare(question.key);
   }
 }
 

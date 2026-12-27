@@ -119,6 +119,14 @@ ColumnLayout {
             }
         }
         FormRow {
+            text: qsTr("Share this computer with others")
+            Toggle {
+                name: qsTr("Share this computer with others")
+                on: settings.device.mayShare
+                onAsked: on => settings.device.mayShare = on
+            }
+        }
+        FormRow {
             text: qsTr("Allow sessions without asking")
             Toggle {
                 name: qsTr("Allow sessions without asking")

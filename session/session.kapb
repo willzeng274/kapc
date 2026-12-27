@@ -318,4 +318,15 @@ message Report = 68 {
   locked: bool
   battery: u8              # Up to 100. 255 if there is none.
   charging: bool
+  added share: Reported
+}
+
+# From one computer about a third one, which made the invitation and should be able to use this
+# computer too. Only counts from one that may share it.
+message Introduce = 69 {
+  invitation: string<8192>
+  screen: bool
+  input: bool
+  clipboard: bool
+  until: u64               # Seconds since 1970. 0 if it does not end.
 }

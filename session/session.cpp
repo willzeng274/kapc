@@ -89,7 +89,20 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .closed = about.isClosed,
               .locked = status.isLocked,
               .battery = static_cast<std::uint8_t>(status.battery.value_or(kNoBattery)),
-              .charging = status.isCharging},
+              .charging = status.isCharging,
+              .share = static_cast<Reported>(about.share)},
+       net::Stream::control, link);
+}
+
+void Session::introduce(const Introduction& introduction, net::Link& link) {
+  const auto until =
+      std::chrono::duration_cast<std::chrono::seconds>(introduction.until.time_since_epoch());
+  const auto& may = introduction.may;
+  send(Introduce{.invitation = toText(introduction.invitation),
+                 .screen = may.screen,
+                 .input = may.input,
+                 .clipboard = may.clipboard,
+                 .until = static_cast<std::uint64_t>(until.count())},
        net::Stream::control, link);
 }
 
@@ -162,7 +175,19 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .screen = static_cast<Allows>(about->screen),
               .input = static_cast<Allows>(about->input),
               .clipboard = static_cast<Allows>(about->clipboard),
+              .share = static_cast<Allows>(about->share.value_or(Reported::no)),
               .isClosed = about->closed};
+    return true;
+  }
+  if (const auto introduce = kapb::decode<Introduce>(message)) {
+    if (auto invitation = toInvitation(introduce->invitation)) {
+      introduction_ = {
+          .invitation = std::move(*invitation),
+          .may = {.screen = introduce->screen,
+                  .input = introduce->input,
+                  .clipboard = introduce->clipboard},
+          .until = std::chrono::system_clock::time_point{std::chrono::seconds{introduce->until}}};
+    }
     return true;
   }
   if (const auto keep = kapb::decode<KeepAwake>(message)) {

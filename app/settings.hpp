@@ -46,6 +46,8 @@ struct Known {
   Route route{Route::either};
   session::May may{};
   std::chrono::system_clock::time_point lastSeen{};
+  net::Key sharedBy{};                           // Who brought it. Zeros if it was paired here.
+  std::chrono::system_clock::time_point until{}; // Forgotten then. Zero for never.
   bool operator==(const Known&) const = default;
 };
 

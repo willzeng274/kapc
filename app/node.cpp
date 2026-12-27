@@ -73,6 +73,13 @@ Path pathTo(const net::Address& address) {
 
 } // namespace
 
+// What someone who may share this computer said about a new one.
+struct Introduced {
+  net::Key by{};
+  session::May may{};
+  std::chrono::system_clock::time_point until{};
+};
+
 // A connection, from the first message on.
 struct Node::Peer {
   Peer(const net::Connected& connected, const session::Meeting::Call call, const bool known)
@@ -85,6 +92,7 @@ struct Node::Peer {
   bool weCalled;
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
+  std::optional<Introduced> introduced{};
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
@@ -105,6 +113,7 @@ struct Node::Call {
   std::optional<net::Key> key;
   bool pairs{};
   std::optional<net::Key> secret{}; // Of an invitation.
+  std::optional<Introduced> introduced{};
   std::set<net::LinkId> links{};
   int lookingUp{};
   std::vector<net::Address> called{}; // The same one can be found in several ways.
@@ -133,6 +142,7 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
       peer->session->setMay(known == nullptr ? session::May{} : known->may, *link);
       tellAbout(*peer, *link);
       applyUse(*peer); // Some of them say how.
+      followIntroduction(*peer);
     }
   }
   changed_ = true;
@@ -163,6 +173,47 @@ void Node::invite(std::vector<std::string> addresses, const std::chrono::seconds
 void Node::join(const session::Invitation& invitation) {
   callHosts({}, invitation.key, invitation.addresses, true);
   calls_.back()->secret = invitation.secret;
+}
+
+void Node::share(const net::Key& key, const session::Introduction& introduction) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->introduce(introduction, *link);
+  }
+}
+
+void Node::refuseShare(const net::Key& key) {
+  if (linkTo(key) != nullptr) {
+    find(key)->session->refuseIntroduction();
+    changed_ = true;
+  }
+}
+
+void Node::followIntroduction(Peer& peer) {
+  const auto* const known = settings_.find(peer.key);
+  auto introduction = peer.session->takeIntroduction();
+  if (!introduction || known == nullptr || introduction->invitation.key == own_ ||
+      settings_.find(introduction->invitation.key) != nullptr) {
+    return;
+  }
+  const auto& own = known->may; // Nobody can give more than they have.
+  const auto& may = introduction->may;
+  join(introduction->invitation);
+  calls_.back()->introduced = {.by = peer.key,
+                               .may = {.screen = may.screen && own.screen,
+                                       .input = may.input && own.input,
+                                       .clipboard = may.clipboard && own.clipboard},
+                               .until = introduction->until};
+}
+
+void Node::forgetEnded() {
+  const auto time = std::chrono::system_clock::now();
+  std::vector<net::Key> ended;
+  for (const auto& known : settings_.known) {
+    if (known.until != std::chrono::system_clock::time_point{} && time >= known.until) {
+      ended.push_back(known.key);
+    }
+  }
+  std::ranges::for_each(ended, [&](const auto& key) { forget(key); });
 }
 
 bool Node::isInvited(const Peer& peer) {
@@ -204,6 +255,14 @@ void Node::forget(const net::Key key) {
     return true;
   });
   changed_ = true;
+  // Whoever it brought was only here because of it.
+  std::vector<net::Key> brought;
+  for (const auto& known : settings_.known) {
+    if (known.sharedBy == key) {
+      brought.push_back(known.key);
+    }
+  }
+  std::ranges::for_each(brought, [&](const auto& each) { forget(each); });
 }
 
 void Node::refresh(const net::Key& key) {
@@ -377,6 +436,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
                            .screen = combine(known->may.screen, seesScreen_),
                            .input = combine(known->may.input, usesInput_),
                            .clipboard = combine(known->may.clipboard, true),
+                           .share = combine(known->may.share, true),
                            .isClosed = isClosed_},
                           link);
 }
@@ -401,6 +461,7 @@ void Node::sendCopied(const clipboard::Content& content) {
 
 void Node::run() {
   const auto now = endpoint_.now();
+  forgetEnded();
   if (now >= lookAgainAt_) {
     look();
   }
@@ -533,6 +594,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   const auto theirsBefore = session.theirs();
   session.on(event, link, now);
 
+  followIntroduction(peer);
   auto* const known = settings_.find(peer.key);
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
     known->wantsUsAwake = *wants;
@@ -588,6 +650,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
 void Node::onConnected(const net::Connected& connected) {
   auto kind = session::Meeting::Call::fromThem;
   std::optional<net::Key> secret;
+  std::optional<Introduced> introduced;
   if (connected.weCalled) {
     const auto call = std::ranges::find_if(
         calls_, [&](const auto& candidate) { return candidate->links.contains(connected.id); });
@@ -605,6 +668,7 @@ void Node::onConnected(const net::Connected& connected) {
            : (*call)->pairs ? session::Meeting::Call::fromUsToPair
                             : session::Meeting::Call::fromUs;
     secret = (*call)->secret;
+    introduced = (*call)->introduced;
     calls_.erase(call);
   }
   auto* const link = endpoint_.link(connected.id);
@@ -614,6 +678,7 @@ void Node::onConnected(const net::Connected& connected) {
   auto peer = std::make_unique<Peer>(connected, kind, settings_.find(connected.other) != nullptr);
   if (secret) {
     peer->wasInvited = true;
+    peer->introduced = introduced;
     peer->meeting.showInvitation(*secret);
   }
   peer->meeting.start(settings_.name, *link);
@@ -839,6 +904,11 @@ void Node::startSession(Peer& peer) {
       known->may = {.screen = false, .input = false, .clipboard = false};
       known->withoutAsking = peer.weCalled;
     }
+    if (peer.introduced) {
+      known->may = peer.introduced->may;
+      known->sharedBy = peer.introduced->by;
+      known->until = peer.introduced->until;
+    }
   }
   const auto host = hostOf(peer.address);
   // One that only works on one network interface has to be found again each time.
@@ -999,6 +1069,7 @@ std::vector<Computer> Node::describe() {
     computer.controlsUs = session.isControlled();
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
+    computer.wantsShare = session.wantsShare();
     computer.staysAwake = session.staysAwake();
     computer.about = session.about();
     computer.screens = session.viewer().screens();

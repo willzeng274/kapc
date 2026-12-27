@@ -1,6 +1,6 @@
 # kapc
 
-Use one computer from another. See its screen, use your own keyboard and mouse on it, and share the clipboard, files and sound. It works between macOS, Windows and Linux, over your own network, with no account and no server in between.
+Use one computer from another. See its screen, use your own keyboard and mouse on it, and share the clipboard, files and sound. It works between macOS, Windows and Linux, over your own network, with no account.
 
 ## Use
 
@@ -47,9 +47,11 @@ The folder keeps its key and its devices, so each folder is one agent. The host 
 
 Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
 
+With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, may end after some hours, and goes when that one is removed.
+
 ## Build
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of curl, FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test

@@ -74,6 +74,7 @@ struct Computer {
   // What it waits for, because it may not do it.
   bool wantsScreen{};
   bool wantsInput{};
+  bool wantsShare{};
   std::optional<bool> staysAwake{};
   std::optional<session::About> about{}; // Nothing until it told, or if it is too old for that.
   std::vector<video::Screen> screens{};
@@ -158,6 +159,10 @@ public:
   // The one that invited may do nothing here either, but does not have to ask before it asks
   // for something.
   void join(const session::Invitation& invitation);
+  // Lets the computer that made the invitation use another one too, as much as this one may
+  // there. Does nothing while that one is away.
+  void share(const net::Key& key, const session::Introduction& introduction);
+  void refuseShare(const net::Key& key);
   // While pairing. An empty key is for a computer that did not answer yet.
   void enter(const net::Key& key, const std::string& code);
   void approve(const net::Key& key);
@@ -230,6 +235,9 @@ private:
   void progress(Peer& peer);
   void startSession(Peer& peer);
   void remember(const Peer& peer);
+  // Pairs with whom it brought, if it may do that.
+  void followIntroduction(Peer& peer);
+  void forgetEnded();
   [[nodiscard]] std::string nameOf(const Peer& peer);
   [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
   // Whether it has one that is good. Then it is used up.

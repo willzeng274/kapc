@@ -45,6 +45,14 @@ public:
   explicit Devices(Options options);
 
   [[nodiscard]] std::vector<app::Computer> list();
+  // Lets the agent that made the invitation use a device too. Nothing for as long as this one.
+  struct Share {
+    session::Invitation invitation;
+    session::May may;
+    std::optional<std::chrono::hours> time;
+  };
+  // False if the person there is asked first.
+  bool share(const std::string& device, const Share& share);
   // Good for one device and an hour.
   [[nodiscard]] session::Invitation invite(std::vector<std::string> addresses);
   void forget(const std::string& device);

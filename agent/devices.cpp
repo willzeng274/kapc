@@ -80,6 +80,20 @@ std::vector<app::Computer> Devices::list() {
   return known;
 }
 
+bool Devices::share(const std::string& device, const Share& share) {
+  std::unique_lock lock{mutex_};
+  const auto& there = find(device);
+  if (there.stage != Stage::connected || !there.about) {
+    throw Problem{device + " has to be online for this."};
+  }
+  const bool isAllowed = there.about->share == session::Allows::yes;
+  const auto until = share.time ? std::chrono::system_clock::now() + *share.time
+                                : std::chrono::system_clock::time_point{};
+  const session::Introduction introduction{share.invitation, share.may, until};
+  node_.tell([key = there.key, introduction](app::Node& node) { node.share(key, introduction); });
+  return isAllowed;
+}
+
 session::Invitation Devices::invite(std::vector<std::string> addresses) {
   const auto end = net::Clock::now() + (options_.usesRelay ? kRelayPatience : 0s);
   auto relay = node_.relayAddress();

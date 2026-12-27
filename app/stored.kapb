@@ -30,6 +30,9 @@ message Known = 2 {
   added keeps_input: bool
   added keeps_clipboard: bool
   added last_seen: u64     # Seconds since 1970.
+  added may_share: bool
+  added shared_by: u8[32]  # The computer that brought it. Zeros if nobody did.
+  added until: u64         # Forgotten then. 0 for never.
 }
 
 # Only for one that is not as it was at first.

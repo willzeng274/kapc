@@ -164,7 +164,7 @@ TEST_CASE("an agent finds out what it can do") {
   CHECK(start["capabilities"].contains("tools"));
   CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
   const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
-  CHECK(tools.size() == 11);
+  CHECK(tools.size() == 12);
   CHECK(pair.ask("nothing", json::object())["error"]["code"] == -32601);
   CHECK(json::parse(*pair.server.handle("not json"))["error"]["code"] == -32700);
   CHECK(pair.call("devices")["content"][0]["text"] ==
@@ -260,4 +260,49 @@ TEST_CASE("large pictures get smaller, and small ones stay") {
   CHECK(agent::toBase64("Man") == "TWFu");
   CHECK(agent::toBase64("Ma") == "TWE=");
   CHECK(agent::toBase64("M") == "TQ==");
+}
+
+TEST_CASE("an agent lets another one use a device") {
+  Pair pair;
+  const auto join = [&](agent::Server& with) {
+    const auto text = Pair::textOf(json::parse(*with.handle(
+        R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"invite"}})"))["result"]);
+    const auto at = text.find(session::kInvitationStart);
+    return text.substr(at, text.find_first_of(" \n", at) - at);
+  };
+  const auto invitation = session::toInvitation(join(pair.server));
+  REQUIRE(invitation);
+  pair.laptop.node.tell([&](app::Node& node) { node.join(*invitation); });
+  const auto isOnline = [&](agent::Devices& devices) {
+    return std::ranges::any_of(
+        devices.list(), [](const auto& each) { return each.stage == app::Stage::connected; });
+  };
+  const auto eventually = [](const auto& happened) {
+    const auto end = net::Clock::now() + 5s;
+    while (!happened() && net::Clock::now() < end) {
+      std::this_thread::sleep_for(10ms);
+    }
+    return happened();
+  };
+  REQUIRE(eventually([&] { return isOnline(pair.devices); }));
+  pair.laptop.node.tell([](app::Node& node) { node.setStatus({.system = "Test 1"}, true, true); });
+  pair.laptop.allow({.share = true});
+  REQUIRE(eventually([&] {
+    return Pair::textOf(pair.call("devices")).find(R"("share": "yes")") != std::string::npos;
+  }));
+
+  const auto port = static_cast<std::uint16_t>(pair.port + 2);
+  agent::Devices friends{{.port = port,
+                          .settings = {.secret = net::makeKeyPair().secret, .name = "Friend"},
+                          .onSettings = [](const auto&) {},
+                          .portOfOthers = pair.other,
+                          .usesRelay = false,
+                          .patience = 3s,
+                          .calm = 50ms}};
+  agent::Server server{friends, {"localhost:" + std::to_string(port)}};
+  CHECK(pair.call("share", {{"device", "Laptop"}, {"invitation", "nonsense"}})["isError"] == true);
+  const auto shared =
+      pair.call("share", {{"device", "Laptop"}, {"invitation", join(server)}, {"input", false}});
+  CHECK(!shared.contains("isError"));
+  CHECK(eventually([&] { return isOnline(friends); }));
 }

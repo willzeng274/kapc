@@ -70,6 +70,15 @@ json tools() {
             "Adds a device. Gives a text that the person opens there. It works once and for an "
             "hour.",
             {}),
+       tool("share",
+            "Lets the agent of someone else use a device too. First that agent makes an "
+            "invitation. It can do at most what you may do there, and a person can allow less. "
+            "Using forget there, or here for the device itself, ends it.",
+            {device,
+             {"invitation", "string", "The text from invite of the other agent"},
+             {"screen", "boolean", "Let it see the screen. true if left out", false},
+             {"input", "boolean", "Let it use the mouse and keyboard. true if left out", false},
+             {"hours", "integer", "Ends after so many. Never if left out", false}}),
        tool("forget", "Removes a device. It has to be invited again after that.", {device}),
        tool("look", "Takes a picture of the screen.",
             {device,
@@ -124,6 +133,14 @@ int numberIn(const json& given, const char* const name, const int otherwise) {
     throw Problem{std::string{name} + " is not a number."};
   }
   return found->get<int>();
+}
+
+bool isIn(const json& given, const char* const name) {
+  const auto found = given.find(name);
+  if (found != given.end() && !found->is_boolean()) {
+    throw Problem{std::string{name} + " is neither true nor false."};
+  }
+  return found == given.end() || found->get<bool>();
 }
 
 input::Button buttonIn(const json& given) {
@@ -183,7 +200,9 @@ json describe(const app::Computer& device) {
     if (about->isClosed) {
       result["stopped"] = "Someone there pressed the stop key. Ask them before you try again.";
     }
-    result["allows"] = {{"screen", toText(about->screen)}, {"input", toText(about->input)}};
+    result["allows"] = {{"screen", toText(about->screen)},
+                        {"input", toText(about->input)},
+                        {"share", toText(about->share)}};
   }
   if (device.use) {
     result["in_use_by_you"] = true;
@@ -252,6 +271,9 @@ json Server::call(const std::string& tool, const json& given) {
     devices_.forget(device);
     return json::array({text("Removed.")});
   }
+  if (tool == "share") {
+    return share(device, given);
+  }
   if (tool == "stop") {
     devices_.stop(device);
     return json::array({text("Stopped.")});
@@ -300,6 +322,25 @@ json Server::invite() {
             "\n\nWith kapc installed there, they paste it below Add a device. In a terminal it is "
             "kaplet join and then this text. It works for one device and for an hour. Whoever has "
             "it can add a device, so it should only go to them.")});
+}
+
+json Server::share(const std::string& device, const json& given) {
+  const auto invitation = session::toInvitation(stringIn(given, "invitation"));
+  if (!invitation) {
+    throw Problem{"This is not an invitation."};
+  }
+  const bool sees = isIn(given, "screen");
+  std::optional<std::chrono::hours> time;
+  if (const int hours = numberIn(given, "hours", 0); hours > 0) {
+    time = std::chrono::hours{hours};
+  }
+  const bool isAllowed = devices_.share(
+      device,
+      {*invitation, {.screen = sees, .input = isIn(given, "input"), .clipboard = false}, time});
+  return json::array({text(isAllowed ? "Shared. The device connects to the other agent by itself."
+                                     : "The person at " + device +
+                                           " is asked whether you may share it. After a yes, it "
+                                           "connects to the other agent by itself.")});
 }
 
 json Server::look(const std::string& device, const json& given) {
