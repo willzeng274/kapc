@@ -7,6 +7,7 @@ if(APPLE)
     DESTINATION kapc.app/Contents/Resources
     COMPONENT kapc
   )
+  install(TARGETS kapc-commands BUNDLE DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
   # From the inside out, as codesign wants it.
   set(APP kapc.app)
   set(ENTITLEMENTS --entitlements "${CMAKE_SOURCE_DIR}/app/package/entitlements.plist")
@@ -16,6 +17,7 @@ if(APPLE)
   # On its own, for computers that only have to be used by others:
   # cmake --build --preset release --target package-kaplet
   install(TARGETS kaplet BUNDLE DESTINATION . COMPONENT kaplet)
+  install(TARGETS kapc-commands BUNDLE DESTINATION kaplet.app/Contents/Helpers COMPONENT kaplet)
   set(APP kaplet.app)
   set(ENTITLEMENTS)
   configure_file(cmake/Sign.cmake.in "${CMAKE_BINARY_DIR}/SignKaplet.cmake" @ONLY)
@@ -25,7 +27,7 @@ if(APPLE)
     package-kaplet
     COMMAND "${CMAKE_COMMAND}" --install . --component kaplet --prefix "${KAPLET_FOLDER}"
     COMMAND ditto -c -k --keepParent "${KAPLET_FOLDER}/kaplet.app" "${KAPLET_FOLDER}.zip"
-    DEPENDS kaplet
+    DEPENDS kaplet kapc-commands
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     VERBATIM
   )

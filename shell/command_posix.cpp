@@ -15,6 +15,13 @@
 #include <cstring>
 #include <system_error>
 #include <thread>
+#include <vector>
+
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+
+#include <climits>
+#endif
 
 extern char** environ;
 
@@ -51,6 +58,47 @@ Person person() {
     result.home = found->pw_dir;
   }
   return result;
+}
+
+#ifdef __APPLE__
+namespace fs = std::filesystem;
+
+// The app that runs commands comes inside of this one. But there macOS takes both for the same,
+// and commands could see the screen because kapc may. So a copy of it is used, which has a name
+// and rights of its own. Empty if that did not work.
+fs::path placeHelper(const fs::path& home) {
+  const fs::path app{"kapc-commands.app"};
+  std::array<char, PATH_MAX> own{};
+  auto size = static_cast<std::uint32_t>(own.size());
+  if (_NSGetExecutablePath(own.data(), &size) != 0) {
+    return {};
+  }
+  const auto from = fs::path{own.data()}.parent_path().parent_path() / "Helpers" / app;
+  const auto folder = home / "Library" / "Application Support" / "kapc";
+  auto draft = folder / app;
+  draft += ".new";
+  std::error_code error;
+  fs::create_directories(folder, error);
+  fs::remove_all(draft, error);
+  fs::copy(from, draft, fs::copy_options::recursive | fs::copy_options::copy_symlinks, error);
+  if (error) {
+    return {};
+  }
+  // Never written over, because macOS ends programs whose file changed.
+  fs::remove_all(folder / app, error);
+  fs::rename(draft, folder / app, error);
+  return error ? fs::path{} : folder / app / "Contents" / "MacOS" / "kapc-commands";
+}
+#endif
+
+// What runs the shell, if something has to. Each version places its own once.
+std::string helper([[maybe_unused]] const std::string& home) {
+#ifdef __APPLE__
+  static const auto placed = placeHelper(home);
+  return placed.string();
+#else
+  return {};
+#endif
 }
 
 class PosixCommand final : public Command {
@@ -118,11 +166,17 @@ private:
     posix_spawnattr_setflags(&how, static_cast<short>(flags));
 
     // A login shell, so that it finds the same programs as in a terminal.
-    std::array<std::string, 4> words{who.shell, "-l", "-c", wish.command};
-    std::array<char*, 5> arguments{words[0].data(), words[1].data(), words[2].data(),
-                                   words[3].data(), nullptr};
+    std::vector<std::string> words{who.shell, "-l", "-c", wish.command};
+    if (const auto between = helper(who.home); !between.empty()) {
+      words.insert(words.begin(), between);
+    }
+    std::vector<char*> arguments;
+    for (auto& word : words) {
+      arguments.push_back(word.data());
+    }
+    arguments.push_back(nullptr);
     const int problem =
-        posix_spawn(&child_, who.shell.c_str(), &files, &how, arguments.data(), environ);
+        posix_spawn(&child_, arguments[0], &files, &how, arguments.data(), environ);
     posix_spawnattr_destroy(&how);
     posix_spawn_file_actions_destroy(&files);
     close(pipe[1]);
