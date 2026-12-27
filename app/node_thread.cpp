@@ -2,6 +2,7 @@
 
 #include "here.hpp"
 
+#include <net/outside_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
@@ -28,7 +29,10 @@ std::unique_ptr<net::Wire> open(const std::uint16_t port) {
     throw std::runtime_error{"port " + std::to_string(port) +
                              " is used by another program, maybe kapc or kaplet"};
   }
-  return std::make_unique<net::TailnetWire>(std::make_unique<net::Socket>(std::move(*socket)));
+  // Nearest to the socket, because what others see belongs to it.
+  auto outside = std::make_unique<net::OutsideWire>(
+      std::make_unique<net::Socket>(std::move(*socket)), stunServers(), true);
+  return std::make_unique<net::TailnetWire>(std::move(outside));
 }
 
 // Stays the same, so that others find this computer there again.

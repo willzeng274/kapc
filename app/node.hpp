@@ -32,7 +32,12 @@ enum class Stage : std::uint8_t {
 };
 
 // What leads to another computer. The first is the best.
-enum class Path : std::uint8_t { direct, tailscale, relay };
+enum class Path : std::uint8_t {
+  local,
+  direct, // Through the internet, and through the routers of both.
+  tailscale,
+  relay,
+};
 
 // How we want to use another computer. Goes on after the connection was lost.
 struct Use {
@@ -238,6 +243,8 @@ private:
   // Pairs with whom it brought, if it may do that.
   void followIntroduction(Peer& peer);
   void forgetEnded();
+  // While there is only the relay, both tell each other where else they may be reached.
+  void findDirectWays();
   [[nodiscard]] std::string nameOf(const Peer& peer);
   [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
   // Whether it has one that is good. Then it is used up.

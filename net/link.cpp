@@ -229,6 +229,12 @@ struct Link::State {
     return out;
   }
 
+  template <typename Message> Bytes alone(const Message& message) {
+    Bytes text;
+    add(text, message);
+    return seal(text);
+  }
+
   // ---- what became of sent packets ----
 
   // Nearly every packet that arrives is reported within this time.
@@ -376,6 +382,8 @@ struct Link::State {
       return false;
     }
     lastReceived = now;
+    arrival = {.isNewest = !newest || number > *newest};
+    newest = std::max(newest.value_or(number), number);
     bool wantsReport = false;
     ByteView rest{*text};
     while (!rest.empty()) {
@@ -405,6 +413,14 @@ struct Link::State {
     }
     if (kapb::decode<wire::Goodbye>(part)) {
       closed = true;
+      return true;
+    }
+    if (const auto probe = kapb::decode<wire::Probe>(part)) {
+      arrival.question = probe->number;
+      return true;
+    }
+    if (const auto answer = kapb::decode<wire::ProbeAnswer>(part)) {
+      arrival.answer = answer->number;
       return true;
     }
     wantsReport = true;
@@ -473,6 +489,8 @@ struct Link::State {
   bool closed{};
 
   Arrivals arrivals;
+  std::optional<Number> newest;
+  Arrival arrival;
   std::optional<Time> reportAt;
   std::size_t unreported{};
   std::size_t unconfirmed{};
@@ -505,6 +523,21 @@ void Link::close() {
 }
 bool Link::receive(const ByteView packet, const Time now) {
   return state_->receive(packet, now);
+}
+const Link::Arrival& Link::arrival() const {
+  return state_->arrival;
+}
+Bytes Link::probe(const std::uint64_t number) {
+  return state_->alone(wire::Probe{.number = number});
+}
+Bytes Link::answerProbe(const std::uint64_t number) {
+  return state_->alone(wire::ProbeAnswer{.number = number});
+}
+void Link::ask() {
+  state_->ping = true;
+}
+bool Link::isWaiting() const {
+  return state_->onTheWay > 0;
 }
 std::optional<Bytes> Link::takePacket(const Time now) {
   return state_->takePacket(now);

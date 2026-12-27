@@ -7,11 +7,25 @@
 #include <string>
 
 namespace kaplet {
+namespace {
+
+// A server has no desktop, and Qt ends the program when it finds none.
+char* withoutDesktop(char* const name) {
+#ifdef __linux__
+  if (!qEnvironmentVariableIsSet("DISPLAY") && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY") &&
+      !qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+  }
+#endif
+  return name;
+}
+
+} // namespace
 
 // Only the clipboard needs it here.
 struct Events::State {
   std::string name{"kaplet"};
-  char* arguments[2]{name.data(), nullptr};
+  char* arguments[2]{withoutDesktop(name.data()), nullptr};
   int count{1};
   QGuiApplication application{count, arguments};
 };

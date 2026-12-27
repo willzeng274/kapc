@@ -1,5 +1,7 @@
 #include "world.hpp"
 
+#include <net/relay_wire.hpp>
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -24,6 +26,20 @@ net::Address toTailnetAddress(const World::Host host) {
                          [](const int part) { return static_cast<std::byte>(part); });
   address.ip.back() = static_cast<std::byte>(host + 1);
   return address;
+}
+
+constexpr std::byte kOutside{0x20}; // Global addresses, see RFC 4291.
+constexpr std::byte kStun{0xFF};
+
+net::Address toOutsideAddress(const std::size_t home, const std::uint16_t port) {
+  net::Address address{.ip = {}, .scope = 0, .port = port};
+  address.ip[0] = kOutside;
+  address.ip[15] = static_cast<std::byte>(home);
+  return address;
+}
+
+bool isOutside(const net::Address& address) {
+  return address.ip[0] == kOutside;
 }
 
 std::string hostOf(const net::Address& address) {
@@ -62,6 +78,10 @@ public:
     }
     return true;
   }
+  void setOutside(const Outside outside) override {
+    world_.computers_[host_].looksOutside = outside == Outside::look;
+  }
+  std::vector<net::Address> outside() override { return world_.outside(host_); }
   bool wait(const net::Time until) override {
     if (!inbox.empty()) {
       return false;
@@ -113,6 +133,9 @@ std::vector<net::Address> World::lookUp(const std::string& name) const {
     if (name == hostOf(tailnetAddress(host))) {
       return {tailnetAddress(host)};
     }
+    if (name == hostOf(relayAddress(host))) {
+      return {relayAddress(host)};
+    }
   }
   return {};
 }
@@ -142,21 +165,125 @@ void World::cut(const Host host, const bool isCut) {
   computers_[host].isCut = isCut;
 }
 
+void World::moveIn(const Host host, const std::size_t home) {
+  computers_[host].home = home;
+  homes_.try_emplace(home);
+  move(host);
+}
+
+net::Address World::relayAddress(const Host host) const {
+  net::Address address{.ip = {}, .scope = 0, .port = 1};
+  constexpr std::array kRange{0xFD, int{'k'}, int{'a'}, int{'p'}};
+  std::ranges::transform(kRange, address.ip.begin(),
+                         [](const int part) { return static_cast<std::byte>(part); });
+  address.ip.back() = static_cast<std::byte>(host + 1);
+  return address;
+}
+
+net::Address World::goOut(const Host from, const net::Address& to) {
+  const auto number = *computers_[from].home;
+  auto& home = homes_[number];
+  std::erase_if(home.openings, [&](const auto& each) {
+    return !each.second.isForEveryone && now_ - each.second.usedAt > home.router.forgets;
+  });
+  const std::pair place{std::to_integer<Host>(to.ip[15]), to.port};
+  // What came in from there is answered through the same port.
+  auto found = std::ranges::find_if(home.openings, [&](const auto& each) {
+    return each.second.host == from && each.second.isForEveryone &&
+           each.second.sentTo.contains(place);
+  });
+  if (found == home.openings.end()) {
+    found = std::ranges::find_if(home.openings, [&](const auto& each) {
+      return each.second.host == from && !each.second.isForEveryone &&
+             (!home.router.changesPorts || each.second.to == to);
+    });
+  }
+  if (found == home.openings.end()) {
+    const auto only = home.router.changesPorts ? std::optional{to} : std::nullopt;
+    found = home.openings.emplace(++home.lastPort, Opening{.host = from, .to = only}).first;
+  }
+  found->second.usedAt = now_;
+  found->second.sentTo[place] = now_;
+  return toOutsideAddress(number, found->first);
+}
+
+std::optional<World::Host> World::comeIn(const net::Address& from, const net::Address& to) {
+  const auto home = homes_.find(std::to_integer<std::size_t>(to.ip[15]));
+  if (home == homes_.end() || !home->second.router.lets) {
+    return std::nullopt;
+  }
+  const auto opening = home->second.openings.find(to.port);
+  if (opening == home->second.openings.end()) {
+    return std::nullopt;
+  }
+  auto& [host, only, sentTo, usedAt, isForEveryone] = opening->second;
+  const auto sent = sentTo.find({std::to_integer<Host>(from.ip[15]), from.port});
+  if (!isForEveryone &&
+      (sent == sentTo.end() || now_ - sent->second > home->second.router.forgets)) {
+    return std::nullopt;
+  }
+  if (isForEveryone) {
+    sentTo[{std::to_integer<Host>(from.ip[15]), from.port}] = now_;
+  }
+  return host;
+}
+
+std::vector<net::Address> World::outside(const Host host) {
+  const auto& computer = computers_[host];
+  if (!computer.home || !computer.looksOutside) {
+    return {};
+  }
+  std::vector<net::Address> result{address(host)};
+  auto& home = homes_[*computer.home];
+  if (home.router.lets) {
+    result.push_back(goOut(host, toOutsideAddress(std::to_integer<std::size_t>(kStun), 1)));
+    if (home.router.opens) {
+      home.openings.try_emplace(World::kPort, Opening{.host = host, .isForEveryone = true});
+      result.push_back(toOutsideAddress(*computer.home, World::kPort));
+    }
+  }
+  return result;
+}
+
+void World::deliver(const Host from, const Host to, const net::Address& as,
+                    const net::ByteView packet, const std::chrono::microseconds longer) {
+  const auto sent = cables_[{from, to}].send(packet.size(), now_, options, random_);
+  for (const auto arrival : sent.arrivals) {
+    onTheWay_.emplace(arrival + longer, Packet{to, as, {packet.begin(), packet.end()}});
+  }
+}
+
 void World::send(const Host from, const net::Address& to, const net::ByteView packet) {
+  const auto& own = computers_[from];
+  if (own.isCut) {
+    return;
+  }
+  if (net::isAtRelay(to)) {
+    const auto host = std::to_integer<Host>(to.ip.back()) - 1;
+    constexpr auto kDetour = 60ms;
+    if (!isRelayCut_ && host < computers_.size() && !computers_[host].isCut) {
+      deliver(from, host, relayAddress(from), packet, kDetour);
+    }
+    return;
+  }
+  if (isOutside(to)) {
+    if (own.home && homes_[*own.home].router.lets) {
+      const auto as = goOut(from, to);
+      if (const auto host = comeIn(as, to); host && !computers_[*host].isCut) {
+        deliver(from, *host, as, packet, 0us);
+      }
+    }
+    return;
+  }
   const auto host = hostAt(to);
-  if (host == computers_.size() || computers_[host].isCut || computers_[from].isCut) {
+  if (host == computers_.size() || computers_[host].isCut) {
     return;
   }
   const bool inTailnet = to == tailnetAddress(host);
-  if (!inTailnet && (computers_[host].isAway || computers_[from].isAway)) {
+  if (!inTailnet && (computers_[host].isAway || own.isAway || computers_[host].home != own.home)) {
     return;
   }
-  const auto sent = cables_[{from, host}].send(packet.size(), now_, options, random_);
-  for (const auto arrival : sent.arrivals) {
-    onTheWay_.emplace(arrival, Packet{inTailnet ? tailnetAddress(from) : address(from),
-                                      to,
-                                      {packet.begin(), packet.end()}});
-  }
+  deliver(from, host, inTailnet ? tailnetAddress(from) : address(from), packet, 0us);
 }
 
 void World::step(const net::Time end) {
@@ -183,9 +310,8 @@ void World::step(const net::Time end) {
   while (!onTheWay_.empty() && onTheWay_.begin()->first <= now_) {
     auto packet = std::move(onTheWay_.begin()->second);
     onTheWay_.erase(onTheWay_.begin());
-    const auto host = hostAt(packet.to);
-    if (host < computers_.size() && computers_[host].plug != nullptr && computers_[host].run &&
-        !computers_[host].isCut) {
+    const auto host = packet.host;
+    if (computers_[host].plug != nullptr && computers_[host].run && !computers_[host].isCut) {
       computers_[host].plug->inbox.push_back({packet.from, std::move(packet.bytes)});
     }
   }

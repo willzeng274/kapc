@@ -32,6 +32,8 @@ constexpr auto kPublishEvery = 500ms;
 // Nobody watches those of a connection that is not used.
 constexpr auto kPublishIdleEvery = 5s;
 constexpr std::size_t kMostAddresses = 8;
+// What routers and servers answer. Both computers should know it at about the same time.
+constexpr auto kLookOutsideEvery = 100ms;
 
 video::Size toSize(const Quality quality) {
   switch (quality) {
@@ -65,10 +67,14 @@ std::string hostOf(const net::Address& address) {
 }
 
 Path pathTo(const net::Address& address) {
+  if (net::isAtRelay(address)) {
+    return Path::relay;
+  }
   // What Tailscale receives without a network interface comes from this computer.
-  return net::isAtRelay(address)                                 ? Path::relay
-         : net::isInTailnet(address) || net::isLoopback(address) ? Path::tailscale
-                                                                 : Path::direct;
+  if (net::isInTailnet(address) || net::isLoopback(address)) {
+    return Path::tailscale;
+  }
+  return net::isPrivate(address) ? Path::local : Path::direct;
 }
 
 } // namespace
@@ -93,6 +99,8 @@ struct Node::Peer {
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
   std::optional<Introduced> introduced{};
+  std::vector<std::string> hosts{}; // Of the invitation.
+  std::optional<std::vector<net::Address>> toldReach{};
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
@@ -116,6 +124,7 @@ struct Node::Call {
   std::optional<Introduced> introduced{};
   std::set<net::LinkId> links{};
   int lookingUp{};
+  std::vector<std::string> hosts{};   // As they were written.
   std::vector<net::Address> called{}; // The same one can be found in several ways.
 };
 
@@ -203,6 +212,35 @@ void Node::followIntroduction(Peer& peer) {
                                        .input = may.input && own.input,
                                        .clipboard = may.clipboard && own.clipboard},
                                .until = introduction->until};
+}
+
+void Node::findDirectWays() {
+  using Outside = net::Wire::Outside;
+  auto outside = Outside::off;
+  const auto needsOne = [&](const Peer& peer) {
+    const auto* const known = settings_.find(peer.key);
+    return peer.session && pathTo(peer.address) == Path::relay && known != nullptr &&
+           known->route == Route::either;
+  };
+  for (const auto& [id, peer] : peers_) {
+    if (needsOne(*peer)) {
+      outside = Outside::look;
+    } else if (pathTo(peer->address) == Path::direct) {
+      outside = std::max(outside, Outside::keep);
+    }
+  }
+  endpoint_.setOutside(outside);
+  if (outside != Outside::look) {
+    return;
+  }
+  const auto addresses = endpoint_.outside();
+  for (const auto& [id, peer] : peers_) {
+    auto* const link = endpoint_.link(id);
+    if (link != nullptr && needsOne(*peer) && !addresses.empty() && peer->toldReach != addresses) {
+      peer->session->tellReach(addresses, *link);
+      peer->toldReach = addresses;
+    }
+  }
 }
 
 void Node::forgetEnded() {
@@ -462,6 +500,7 @@ void Node::sendCopied(const clipboard::Content& content) {
 void Node::run() {
   const auto now = endpoint_.now();
   forgetEnded();
+  findDirectWays();
   if (now >= lookAgainAt_) {
     look();
   }
@@ -484,6 +523,10 @@ void Node::run() {
     }
   }
   until = std::min(until, publish(now));
+  if (std::ranges::any_of(
+          peers_, [](const auto& each) { return pathTo(each.second->address) == Path::relay; })) {
+    until = std::min(until, now + kLookOutsideEvery);
+  }
   if (auto event = endpoint_.run(until)) {
     handle(*event, endpoint_.now());
   }
@@ -526,6 +569,12 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
     onClosed(closed->id, now);
   } else if (const auto* const found = std::get_if<net::Found>(&event)) {
     onFound(*found, now);
+  } else if (const auto* const moved = std::get_if<net::Moved>(&event)) {
+    if (const auto peer = peers_.find(moved->id); peer != peers_.end()) {
+      peer->second->address = moved->address;
+      peer->second->toldReach.reset(); // Back at the relay, both have to begin again.
+      changed_ = true;
+    }
   } else if (const auto* const received = std::get_if<net::Received>(&event)) {
     const auto peer = peers_.find(received->id);
     auto* const link = endpoint_.link(received->id);
@@ -595,6 +644,9 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   session.on(event, link, now);
 
   followIntroduction(peer);
+  if (const auto reach = session.reach()) {
+    endpoint_.offer(peer.id, *reach);
+  }
   auto* const known = settings_.find(peer.key);
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
     known->wantsUsAwake = *wants;
@@ -651,6 +703,7 @@ void Node::onConnected(const net::Connected& connected) {
   auto kind = session::Meeting::Call::fromThem;
   std::optional<net::Key> secret;
   std::optional<Introduced> introduced;
+  std::vector<std::string> hosts;
   if (connected.weCalled) {
     const auto call = std::ranges::find_if(
         calls_, [&](const auto& candidate) { return candidate->links.contains(connected.id); });
@@ -669,6 +722,7 @@ void Node::onConnected(const net::Connected& connected) {
                             : session::Meeting::Call::fromUs;
     secret = (*call)->secret;
     introduced = (*call)->introduced;
+    hosts = (*call)->hosts;
     calls_.erase(call);
   }
   auto* const link = endpoint_.link(connected.id);
@@ -679,6 +733,7 @@ void Node::onConnected(const net::Connected& connected) {
   if (secret) {
     peer->wasInvited = true;
     peer->introduced = introduced;
+    peer->hosts = std::move(hosts);
     peer->meeting.showInvitation(*secret);
   }
   peer->meeting.start(settings_.name, *link);
@@ -758,9 +813,9 @@ bool Node::shouldMove(const Peer& peer) const {
   const auto path = pathTo(peer.address);
   switch (known->route) {
   case Route::either:
-    return path != Path::direct && peer.weCalled; // Otherwise the other computer chose it.
+    return path > Path::direct && peer.weCalled; // Otherwise the other computer chose it.
   case Route::local:
-    return path != Path::direct;
+    return path > Path::direct;
   case Route::tailnet:
     return path != Path::tailscale;
   }
@@ -782,7 +837,7 @@ bool Node::mayCall(const net::Key& key, const net::Address& address) {
     return peer == nullptr || pathTo(address) < pathTo(peer->address);
   }
   case Route::local:
-    return pathTo(address) == Path::direct;
+    return pathTo(address) <= Path::direct;
   case Route::tailnet:
     return pathTo(address) == Path::tailscale;
   }
@@ -811,6 +866,7 @@ void Node::callHosts(const std::string& name, const std::optional<net::Key>& key
   calls_.push_back(std::make_unique<Call>(Call{.name = name, .key = key, .pairs = pairs}));
   auto* const call = calls_.back().get();
   call->lookingUp = static_cast<int>(hosts.size());
+  call->hosts = hosts;
   changed_ = true;
   for (const auto& written : hosts) {
     const auto [host, port] = net::split(written);
@@ -903,6 +959,7 @@ void Node::startSession(Peer& peer) {
     if (peer.wasInvited) {
       known->may = {.screen = false, .input = false, .clipboard = false};
       known->withoutAsking = peer.weCalled;
+      known->addresses = peer.hosts; // Another one may be better, or work when this one does not.
     }
     if (peer.introduced) {
       known->may = peer.introduced->may;
@@ -999,8 +1056,9 @@ Time Node::callAgain(const Time now) {
     if (now >= at) {
       at = now + (uses_.contains(known.key) ? Clock::duration{kCallUsedAfter} : kCallAfter);
       looks = true; // It may have another address now.
-      // To move to the local network, it has to be found there first.
-      if (peer == nullptr || known.route != Route::either) {
+      // To move to the local network, it has to be found there first. A relay is far away from
+      // everyone, so any other way is worth a try.
+      if (peer == nullptr || known.route != Route::either || pathTo(peer->address) == Path::relay) {
         call(known.key, false);
       }
     }

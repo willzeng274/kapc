@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace net {
 
@@ -32,6 +33,16 @@ public:
   // To every computer on the local networks that listens to the same port. False
   // if no network can do that.
   virtual bool sendToAll(std::uint16_t port, ByteView packet) = 0;
+
+  // Where others may reach this computer: on its networks, and as the routers show it to the
+  // internet. Guesses, which change. Wakes when it learns something.
+  enum class Outside : std::uint8_t {
+    off,
+    keep, // What was opened for others stays open.
+    look,
+  };
+  virtual void setOutside(Outside /*outside*/) {}
+  [[nodiscard]] virtual std::vector<Address> outside() { return {}; }
 
   // Returns when a packet arrived, at the given time, or after wake. True if it
   // was wake.

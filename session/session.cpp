@@ -3,6 +3,8 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <variant>
 
 namespace session {
@@ -94,6 +96,14 @@ void Session::tellAbout(const About& about, net::Link& link) {
        net::Stream::control, link);
 }
 
+void Session::tellReach(const std::vector<net::Address>& addresses, net::Link& link) {
+  std::string lines;
+  for (const auto& address : addresses) {
+    lines += net::toString(address) + "\n";
+  }
+  send(Reach{.addresses = lines}, net::Stream::control, link);
+}
+
 void Session::introduce(const Introduction& introduction, net::Link& link) {
   const auto until =
       std::chrono::duration_cast<std::chrono::seconds>(introduction.until.time_since_epoch());
@@ -177,6 +187,18 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .clipboard = static_cast<Allows>(about->clipboard),
               .share = static_cast<Allows>(about->share.value_or(Reported::no)),
               .isClosed = about->closed};
+    return true;
+  }
+  if (const auto told = kapb::decode<Reach>(message)) {
+    reach_.emplace();
+    for (std::string_view rest = told->addresses; !rest.empty();) {
+      const auto end = std::min(rest.find('\n'), rest.size());
+      const auto address = net::toAddress(std::string{rest.substr(0, end)});
+      if (address && net::isUsable(*address)) {
+        reach_->push_back(*address);
+      }
+      rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
     return true;
   }
   if (const auto introduce = kapb::decode<Introduce>(message)) {

@@ -1,3 +1,5 @@
+#include "paths.hpp"
+
 #include <net/endpoint.hpp>
 
 #include <call.hpp>
@@ -60,7 +62,8 @@ struct Endpoint::Answering {
 struct Endpoint::Open {
   LinkId theirs{};
   bool weCalled{};
-  Address address;
+  Paths paths;
+  Address told; // The last one that the user of this knows.
   Link link;
   Bytes confirm; // Repeated if the answerer did not get it.
 };
@@ -97,7 +100,14 @@ void Endpoint::close(const LinkId id) {
 
 void Endpoint::moveTo(const LinkId id, const Address& address) {
   if (const auto found = open_.find(id); found != open_.end() && found->second.weCalled) {
-    found->second.address = address;
+    found->second.paths.use(address, now());
+    found->second.told = address;
+  }
+}
+
+void Endpoint::offer(const LinkId id, const std::vector<Address>& addresses) {
+  if (const auto found = open_.find(id); found != open_.end()) {
+    found->second.paths.offer(addresses, now());
   }
 }
 
@@ -155,17 +165,30 @@ Time Endpoint::send(const Time now) {
     return false;
   });
   for (auto& [id, open] : open_) {
+    next = std::min(next, open.paths.update(open.link.isWaiting(), now,
+                                            [&](const Address& to, const std::uint64_t number) {
+                                              send(open, to, open.link.probe(number));
+                                            }));
+    if (open.paths.current() != open.told) {
+      open.told = open.paths.current();
+      events_.emplace_back(Moved{id, open.told});
+      open.link.ask(); // The other side follows what arrives.
+    }
     while (const auto packet = open.link.takePacket(now)) {
-      Bytes addressed(1 + sizeof(LinkId));
-      addressed.reserve(addressed.size() + packet->size());
-      addressed[0] = kDataPacket;
-      kapb::store(addressed.data() + 1, open.theirs);
-      addressed.insert(addressed.end(), packet->begin(), packet->end());
-      wire_->send(open.address, addressed);
+      send(open, open.told, *packet);
     }
     next = std::min(next, open.link.wakeAt());
   }
   return next;
+}
+
+void Endpoint::send(const Open& open, const Address& to, const ByteView packet) {
+  Bytes addressed(1 + sizeof(LinkId));
+  addressed.reserve(addressed.size() + packet.size());
+  addressed[0] = kDataPacket;
+  kapb::store(addressed.data() + 1, open.theirs);
+  addressed.insert(addressed.end(), packet.begin(), packet.end());
+  wire_->send(to, addressed);
 }
 
 std::optional<EndpointEvent> Endpoint::takeEvent() {
@@ -302,7 +325,8 @@ void Endpoint::open(const LinkId ours, const LinkId theirs, const Handshake& han
                     const Address& address, const bool weCalled, Bytes confirm, const Time now) {
   open_.emplace(ours, Open{.theirs = theirs,
                            .weCalled = weCalled,
-                           .address = address,
+                           .paths = Paths{address, weCalled, now},
+                           .told = address,
                            .link = Link{handshake.ciphers(), now},
                            .confirm = std::move(confirm)});
   events_.emplace_back(Connected{.id = ours,
@@ -321,8 +345,13 @@ void Endpoint::onData(const ByteView packet, const Address& from, const Time now
     return;
   }
   auto& open = found->second;
-  if (open.link.receive(packet.subspan(sizeof(LinkId)), now) && !open.weCalled) {
-    open.address = from; // The caller may have moved to another network.
+  if (!open.link.receive(packet.subspan(sizeof(LinkId)), now)) {
+    return;
+  }
+  const auto& arrival = open.link.arrival();
+  open.paths.arrived(from, arrival, now);
+  if (arrival.question) {
+    send(open, from, open.link.answerProbe(*arrival.question));
   }
 }
 

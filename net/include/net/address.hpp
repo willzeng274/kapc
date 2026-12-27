@@ -22,6 +22,11 @@ struct Address {
 [[nodiscard]] std::string toString(const Address& address);
 // Whether it is the address of a computer for itself.
 [[nodiscard]] bool isLoopback(const Address& address);
+// Whether it only means something on one network, such as 192.168.1.7 (RFC 1918, 3927, 4193
+// and 4291).
+[[nodiscard]] bool isPrivate(const Address& address);
+// Whether a packet to it can reach a single computer.
+[[nodiscard]] bool isUsable(const Address& address);
 
 // What people write, like mini.local, mini.local:5000, 10.0.0.7:5000 or [fd7a::1]:5000.
 struct Place {
@@ -29,6 +34,9 @@ struct Place {
   std::optional<std::uint16_t> port{}; // Nothing if it is not there.
 };
 [[nodiscard]] Place split(const std::string& text);
+
+// What toString wrote. Never looks anything up.
+[[nodiscard]] std::optional<Address> toAddress(const std::string& text);
 
 // Every address of a host, which may be a name or an address. This can take
 // seconds.

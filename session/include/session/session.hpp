@@ -1,6 +1,7 @@
 #pragma once
 
 #include <desktop/status.hpp>
+#include <net/address.hpp>
 #include <session/chat.hpp>
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
@@ -117,6 +118,14 @@ public:
   // Nothing until the other computer told.
   [[nodiscard]] const std::optional<About>& about() const { return about_; }
 
+  // ---- finding a direct way ----
+
+  void tellReach(const std::vector<net::Address>& addresses, net::Link& link);
+  // What the other computer told since the last call.
+  [[nodiscard]] std::optional<std::vector<net::Address>> reach() {
+    return std::exchange(reach_, {});
+  }
+
   // ---- sharing them ----
 
   void introduce(const Introduction& introduction, net::Link& link);
@@ -171,6 +180,7 @@ private:
   std::optional<About> about_;
   std::optional<About> told_;
   std::optional<Introduction> introduction_;
+  std::optional<std::vector<net::Address>> reach_;
   Pause paused_;
   Pause pausedForThem_;
   std::optional<bool> wantsUsAwake_;

@@ -321,6 +321,12 @@ message Report = 68 {
   added share: Reported
 }
 
+# Where the other computer may reach this one without the relay between them. Replaces what
+# was said before. One on each line, and each of them only a guess.
+message Reach = 70 {
+  addresses: string<2048>
+}
+
 # From one computer about a third one, which made the invitation and should be able to use this
 # computer too. Only counts from one that may share it.
 message Introduce = 69 {
