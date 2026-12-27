@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QMimeData>
 #include <QObject>
+#include <QUrl>
 
 #include <algorithm>
 #include <ranges>

@@ -35,6 +35,10 @@ int main(int count, char** arguments) {
   }
   try {
     const ui::Application program{std::move(options)};
+#ifndef Q_OS_MACOS
+    // On macOS, opening a program activates it, and that shows the window.
+    program.window()->show();
+#endif
     return QGuiApplication::exec();
   } catch (const std::exception& error) {
     std::cerr << "kapc cannot start: " << error.what() << '\n';
