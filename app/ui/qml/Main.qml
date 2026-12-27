@@ -198,7 +198,7 @@ MainWindow {
         device: window.program.pairing
     }
     RequestDialog {
-        device: window.program.asking
+        program: window.program
     }
 
     ViewerBar {

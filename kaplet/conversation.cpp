@@ -1,5 +1,6 @@
 #include "conversation.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace kaplet {
@@ -55,13 +56,12 @@ Conversation::Conversation(Tell tell, Write write)
 
 void Conversation::set(const app::View& view) {
   for (const auto& computer : view.computers) {
-    forgetDeclined(computer);
     if (computer.known) {
       describe(computer);
     }
   }
-  if (auto question = questionIn(view); question != question_) {
-    question_ = std::move(question);
+  if (auto next = questionIn(view); next != asked_) {
+    asked_ = std::move(next);
     ask();
   }
 }
@@ -72,71 +72,55 @@ void Conversation::on(const Notice& notice) {
 }
 
 void Conversation::answer(const std::string& line) {
-  if (!question_) {
+  if (!asked_) {
     return;
   }
-  const auto question = *std::exchange(question_, {});
-  if (question.what == Question::What::code) {
-    tell_([key = question.key, line](app::Node& node) { node.enter(key, line); });
+  const auto asked = *std::exchange(asked_, {});
+  if (asked.what == Asked::What::code) {
+    tell_([key = asked.key, line](app::Node& node) { node.enter(key, line); });
     return;
   }
-  const bool always = question.what == Question::What::use && line == "always";
+  const bool always = line == "always";
   if (line != "y" && line != "yes" && !always) {
-    decline(question);
+    decline(asked);
     return;
   }
-  tell_([question, always](app::Node& node) {
-    if (question.what == Question::What::pair) {
-      node.approve(question.key);
-      return;
-    }
-    node.changeSettings([&](app::Settings& settings) {
-      if (auto* const known = settings.find(question.key)) {
-        known->withoutAsking |= always;
-        known->may.screen |= question.what == Question::What::screen;
-        known->may.input |= question.what == Question::What::input;
-      }
-    });
-    if (question.what == Question::What::use) {
-      node.answer(question.key, true);
-    }
+  tell_([asked, always](app::Node& node) {
+    asked.question ? app::Questions::allow(node, *asked.question, always) : node.approve(asked.key);
   });
 }
 
 void Conversation::leave() {
   isAlone_ = true;
-  if (question_) {
-    decline(*std::exchange(question_, {}));
+  if (asked_) {
+    decline(*std::exchange(asked_, {}));
   }
 }
 
-std::optional<Conversation::Question> Conversation::questionIn(const app::View& view) {
+std::optional<Conversation::Asked> Conversation::questionIn(const app::View& view) {
+  using What = app::Question::What;
   for (const auto& computer : view.computers) {
     if (computer.stage == Stage::typeCode) {
-      return Question{Question::What::code, computer.key,
-                      "Type the code that " + computer.name + " shows:"};
+      return Asked{Asked::What::code, computer.key,
+                   "Type the code that " + computer.name + " shows:"};
     }
     if (computer.stage == Stage::showCode) {
-      return Question{Question::What::pair, computer.key,
-                      computer.name + " wants to pair. Type this code there: " + computer.code +
-                          "\nPair with it? (y/n)"};
-    }
-    if (computer.stage == Stage::connected && computer.theirs == Access::asked) {
-      return Question{Question::What::use, computer.key,
-                      computer.name + " wants to use this computer. Allow it? (y/n/always)"};
-    }
-    if (computer.wantsScreen && !declined_.contains({computer.key, Question::What::screen})) {
-      return Question{Question::What::screen, computer.key,
-                      computer.name + " wants to see this screen, and hear what plays. Allow it "
-                                      "from now on? (y/n)"};
-    }
-    if (computer.wantsInput && !declined_.contains({computer.key, Question::What::input})) {
-      return Question{Question::What::input, computer.key,
-                      computer.name + " wants to use the mouse and the keyboard. Allow it from "
-                                      "now on? (y/n)"};
+      return Asked{Asked::What::pair, computer.key,
+                   computer.name + " wants to pair. Type this code there: " + computer.code +
+                       "\nPair with it? (y/n)"};
     }
   }
-  return {};
+  const auto question = questions_.next(view);
+  if (!question) {
+    return std::nullopt;
+  }
+  const auto name = std::ranges::find(view.computers, question->key, &app::Computer::key)->name;
+  const auto text =
+      question->what == What::use ? " wants to use this computer. Allow it? (y/n/always)"
+      : question->what == What::screen
+          ? " wants to see this screen, and hear what plays. Allow it from now on? (y/n)"
+          : " wants to use the mouse and the keyboard. Allow it from now on? (y/n)";
+  return Asked{Asked::What::use, question->key, name + text, question};
 }
 
 void Conversation::describe(const app::Computer& computer) {
@@ -150,37 +134,23 @@ void Conversation::describe(const app::Computer& computer) {
 }
 
 void Conversation::ask() {
-  if (!question_) {
+  if (!asked_) {
     return;
   }
-  write_(question_->text);
+  write_(asked_->text);
   if (isAlone_) {
     write_("Nobody is here to answer, so the answer is no.");
-    decline(*question_);
+    decline(*asked_);
   }
 }
 
-void Conversation::decline(const Question& question) {
-  switch (question.what) {
-  case Question::What::screen:
-  case Question::What::input:
-    declined_.insert({question.key, question.what});
-    return; // It may not do that anyway.
-  case Question::What::use:
-    return tell_([key = question.key](app::Node& node) { node.answer(key, false); });
-  case Question::What::code:
-  case Question::What::pair:
-    return tell_([key = question.key](app::Node& node) { node.cancel(key); });
+void Conversation::decline(const Asked& asked) {
+  if (asked.question) {
+    questions_.decline(*asked.question);
   }
-}
-
-void Conversation::forgetDeclined(const app::Computer& computer) {
-  if (!computer.wantsScreen) {
-    declined_.erase({computer.key, Question::What::screen});
-  }
-  if (!computer.wantsInput) {
-    declined_.erase({computer.key, Question::What::input});
-  }
+  tell_([asked](app::Node& node) {
+    asked.question ? app::Questions::refuse(node, *asked.question) : node.cancel(asked.key);
+  });
 }
 
 } // namespace kaplet

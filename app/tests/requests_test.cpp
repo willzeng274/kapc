@@ -19,20 +19,20 @@ struct System {
   std::vector<Permission> asked;
   std::vector<std::string> lines;
   bool isOptional{};
-  kaplet::Requests requests{[this] {
-                              std::vector<desktop::Need> needs;
-                              for (const auto& [permission, state] : states) {
-                                needs.push_back({.permission = permission,
-                                                 .state = state,
-                                                 .name = "It",
-                                                 .why = "Because",
-                                                 .help = "Do this.",
-                                                 .isOptional = isOptional});
-                              }
-                              return needs;
-                            },
-                            [this](const auto permission) { asked.push_back(permission); },
-                            [this](const std::string& line) { lines.push_back(line); }};
+  app::Requests requests{[this] {
+                           std::vector<desktop::Need> needs;
+                           for (const auto& [permission, state] : states) {
+                             needs.push_back({.permission = permission,
+                                              .state = state,
+                                              .name = "It",
+                                              .why = "Because",
+                                              .help = "Do this.",
+                                              .isOptional = isOptional});
+                           }
+                           return needs;
+                         },
+                         [this](const auto permission) { asked.push_back(permission); },
+                         [this](const std::string& line) { lines.push_back(line); }};
 };
 
 const std::vector kBoth{Permission::seeScreen, Permission::useInput};

@@ -100,7 +100,8 @@ QString Device::connection() const {
 QString Device::localAddress() const {
   // Computers find the IPv6 ones by themselves, and nobody can read them.
   const auto found = std::ranges::find_if(known_.addresses, [](const auto& address) {
-    return !net::isInTailnet(address) && address.find(':') == std::string::npos;
+    const auto host = net::split(address).host;
+    return !net::isInTailnet(host) && host.find(':') == std::string::npos;
   });
   return found == known_.addresses.end() ? QString{} : QString::fromStdString(*found);
 }
@@ -108,7 +109,7 @@ QString Device::localAddress() const {
 QStringList Device::tailnetAddresses() const {
   QStringList result;
   for (const auto& address : known_.addresses) {
-    if (net::isInTailnet(address)) {
+    if (net::isInTailnet(net::split(address).host)) {
       result.append(QString::fromStdString(address));
     }
   }
@@ -290,8 +291,10 @@ void Device::end() {
     isUsed ? node.stopUsing(key) : node.answer(key, false);
   });
 }
-void Device::allow(const bool allowed) {
-  tell_([key = key_, allowed](app::Node& node) { node.answer(key, allowed); });
+void Device::setQuestion(const Question question) {
+  if (std::exchange(question_, question) != question) {
+    emit changed();
+  }
 }
 void Device::stopShowing() {
   tell_([key = key_](app::Node& node) { node.stopShowing(key); });

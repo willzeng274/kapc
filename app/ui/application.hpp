@@ -2,6 +2,7 @@
 
 #include "../desk.hpp"
 #include "../node_thread.hpp"
+#include "../requests.hpp"
 #include "../view/program.hpp"
 
 #include <QObject>
@@ -29,6 +30,7 @@ public:
     // Replaced in tests.
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
     std::function<std::vector<video::Screen>()> screens = video::screens;
+    app::Requests::Needs needs = desktop::needs;
   };
   explicit Application(Options options);
   ~Application() override;
@@ -54,6 +56,8 @@ private:
 
   std::unique_ptr<app::NodeThread> node_;
   std::unique_ptr<app::Desk> desk_;
+  app::Requests requests_;
+  std::vector<desktop::Permission> needed_;
   QTimer lookTimer_;
   QQmlApplicationEngine engine_;
   QQuickWindow* window_{};

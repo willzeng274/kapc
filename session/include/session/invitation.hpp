@@ -19,6 +19,8 @@ struct Invitation {
   bool operator==(const Invitation&) const = default;
 };
 
+// Every text of one starts with this, also as a link.
+inline constexpr std::string_view kInvitationStart = "kaplet:";
 [[nodiscard]] std::string toText(const Invitation& invitation);
 // Nothing if it is not one. Spaces and lines around it do not matter.
 [[nodiscard]] std::optional<Invitation> toInvitation(std::string_view text);

@@ -128,15 +128,15 @@ SidePanel {
         Field {
             id: address
             Layout.fillWidth: true
-            name: qsTr("Name or IP address")
+            name: qsTr("Address or invitation")
             placeholderText: name
             onAccepted: pair.triggered()
         }
         ActionButton {
             id: pair
             text: qsTr("Pair")
-            hint: qsTr("Pair with the device at this address")
-            whyNot: address.text.trim() ? add.whyNot : qsTr("Enter an address first")
+            hint: qsTr("Pair with the device at this address, or the one that invited you")
+            whyNot: address.text.trim() ? add.whyNot : qsTr("Enter an address or an invitation first")
             onTriggered: {
                 add.program.pair(address.text);
                 address.clear();

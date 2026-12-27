@@ -1,5 +1,7 @@
 #pragma once
 
+#include "node.hpp"
+
 #include <desktop/permission.hpp>
 
 #include <functional>
@@ -7,7 +9,11 @@
 #include <string>
 #include <vector>
 
-namespace kaplet {
+namespace app {
+
+// What the system has to allow for those who use this computer now, the most important
+// first. With early, also for those who may do it at any time.
+[[nodiscard]] std::vector<desktop::Permission> neededFor(const View& view, bool early);
 
 // Asks the system for what other computers may do here, once it is needed, and for one
 // thing at a time. Otherwise someone finds several windows on top of each other.
@@ -35,4 +41,4 @@ private:
   std::set<desktop::Permission> waiting_; // One at most.
 };
 
-} // namespace kaplet
+} // namespace app

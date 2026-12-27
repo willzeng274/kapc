@@ -1,5 +1,5 @@
 # Lets others use this computer, without any windows of its own.
-add_library(kaplet_core STATIC conversation.cpp requests.cpp)
+add_library(kaplet_core STATIC conversation.cpp)
 target_include_directories(kaplet_core PUBLIC .)
 target_link_libraries(kaplet_core PUBLIC core PRIVATE warnings)
 

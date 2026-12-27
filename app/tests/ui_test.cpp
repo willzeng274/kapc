@@ -89,7 +89,8 @@ struct Computer {
                    .pixels = {640, 360},
                    .left = 640,
                    .place = {640, 360}}};
-            }});
+            },
+        .needs = [] { return std::vector<desktop::Need>{}; }});
     program->window()->show();
   }
   session::Session::Parts parts() {
@@ -148,7 +149,7 @@ struct Two {
     CHECK(waitFor([&] { return atLaptop.sees("Tailscale device") && atLaptop.sees("tower"); }));
     atLaptop.takePicture("add tailscale");
     atLaptop.press("Add manually: LAN");
-    atLaptop.type("Name or IP address", "127.0.0.1");
+    atLaptop.type("Address or invitation", "127.0.0.1");
     atLaptop.hold(Qt::Key_Return);
     REQUIRE(waitFor([&] { return atDesk.sees("Approve") && atLaptop.sees("Pairing code"); }));
     atDesk.takePicture("approve");
@@ -330,4 +331,69 @@ TEST_CASE("everything can be reached in a small window") {
   atLaptop.press("Control screen");
   two.desk.person().press("Allow");
   CHECK(waitFor([&] { return two.laptop.atBar().sees("End"); }));
+}
+
+TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") {
+  const auto port = static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000);
+  const auto others = static_cast<std::uint16_t>(port + 1);
+  Computer laptop{"Laptop", port, others};
+  // Another program that made an invitation, like an agent on a server.
+  std::mutex mutex;
+  std::string invitation;
+  net::Key found{};
+  app::NodeThread agent{others,
+                        {.secret = net::makeKeyPair().secret, .name = "Agent", .known = {}},
+                        {},
+                        {.onView =
+                             [&](const app::View& view) {
+                               const std::lock_guard lock{mutex};
+                               found =
+                                   view.computers.empty() ? net::Key{} : view.computers.front().key;
+                             },
+                         .onPicture = [](const auto&, const auto&) {},
+                         .onCopied = [](const auto&) {},
+                         .onSettings = [](const auto&) {},
+                         .onTalk = [](const auto&, const auto&) {},
+                         .onNotice = [](const auto&) {},
+                         .portOfOthers = port,
+                         .session = [&] { return laptop.parts(); }}};
+  agent.tell([&](app::Node& node) {
+    node.invite({"localhost"}, std::chrono::minutes{1}, [&](const auto& made) {
+      const std::lock_guard lock{mutex};
+      invitation = session::toText(made);
+    });
+  });
+  const auto locked = [&](const auto& what) {
+    const std::lock_guard lock{mutex};
+    return what();
+  };
+  REQUIRE(waitFor([&] { return locked([&] { return !invitation.empty(); }); }));
+
+  auto atLaptop = laptop.person();
+  atLaptop.press("Add a device");
+  SUBCASE("half of one is explained") {
+    atLaptop.type("Address or invitation", QString::fromStdString(invitation.substr(0, 60)));
+    atLaptop.press("Pair");
+    CHECK(
+        waitFor([&] { return atLaptop.sees("This invitation is not complete. Copy all of it."); }));
+  }
+  SUBCASE("all of it works") {
+    atLaptop.type("Address or invitation", QString::fromStdString(invitation));
+    atLaptop.press("Pair");
+    REQUIRE(waitFor([&] { return atLaptop.sees("Agent"); }));
+    REQUIRE(waitFor([&] { return locked([&] { return found != net::Key{}; }); }));
+    agent.tell([&](app::Node& node) { node.use(locked([&] { return found; })); });
+
+    REQUIRE(waitFor([&] { return atLaptop.sees("Allow Agent to see this screen?"); }));
+    atLaptop.takePicture("question");
+    atLaptop.press("Allow");
+    REQUIRE(waitFor([&] { return atLaptop.sees("Allow Agent to use the mouse and keyboard?"); }));
+    CHECK(!laptop.hands.isThere);
+    atLaptop.press("Decline");
+    CHECK(waitFor([&] { return !atLaptop.sees("Allow Agent to use the mouse and keyboard?"); }));
+    CHECK(!laptop.hands.isThere);
+    const auto& known = laptop.program->program().preferences()->settings().known;
+    REQUIRE(known.size() == 1);
+    CHECK(known.front().may == session::May{.input = false, .clipboard = false});
+  }
 }

@@ -6,6 +6,18 @@
 namespace view {
 namespace {
 
+Device::Question toQuestion(const app::Question::What what) {
+  switch (what) {
+  case app::Question::What::use:
+    return Device::Question::Use;
+  case app::Question::What::screen:
+    return Device::Question::Screen;
+  case app::Question::What::input:
+    return Device::Question::Input;
+  }
+  return Device::Question::Nothing;
+}
+
 const std::vector<Rows<Device*>::Role> kDevice{
     {"device", [](Device* const device) { return QVariant::fromValue(device); }}};
 
@@ -55,6 +67,7 @@ void Program::set(const app::View& view) {
   std::vector<Device*> devices;
   std::vector<Device*> users;
   strangers_.clear();
+  question_ = questions_.next(view);
   Device* used = nullptr;
   Device* asking = nullptr;
   Device* pairing = nullptr;
@@ -75,7 +88,9 @@ void Program::set(const app::View& view) {
       users.push_back(device);
     }
     used = computer.use && used == nullptr ? device : used;
-    asking = device->asks() && asking == nullptr ? device : asking;
+    const bool asks = question_ && question_->key == computer.key;
+    device->setQuestion(asks ? toQuestion(question_->what) : Device::Question::Nothing);
+    asking = asks ? device : asking;
     pairing = device->pairing() != Device::Pairing::None && pairing == nullptr ? device : pairing;
   }
   devices_.set(devices);
@@ -232,10 +247,31 @@ void Program::look(const bool active) {
   }
 }
 
-void Program::pair(const QString& address) {
-  if (const auto text = address.trimmed().toStdString(); !text.empty()) {
-    tell_([text](app::Node& node) { node.pair(text); });
+void Program::pair(const QString& text) {
+  const auto written = text.trimmed().toStdString();
+  if (const auto invitation = session::toInvitation(written)) {
+    tell_([invitation = *invitation](app::Node& node) { node.join(invitation); });
+  } else if (written.starts_with(session::kInvitationStart)) {
+    say(tr("This invitation is not complete. Copy all of it."), MessageKind::Problem);
+  } else if (!written.empty()) {
+    tell_([written](app::Node& node) { node.pair(written); });
   }
+}
+
+void Program::answer(const bool allowed) {
+  if (!question_) {
+    return;
+  }
+  const auto question = *std::exchange(question_, {});
+  if (!allowed) {
+    questions_.decline(question);
+  }
+  tell_([question, allowed](app::Node& node) {
+    allowed ? app::Questions::allow(node, question, false) : app::Questions::refuse(node, question);
+  });
+  asking_->setQuestion(Device::Question::Nothing);
+  asking_ = nullptr;
+  emit changed();
 }
 
 void Program::pairNearby(const int row) {

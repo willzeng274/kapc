@@ -14,6 +14,17 @@
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${PROJECT_VERSION}</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>Invitation</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>kaplet</string>
+      </array>
+    </dict>
+  </array>
   <key>CFBundleVersion</key>
   <string>${PROJECT_VERSION}</string>
   <key>LSApplicationCategoryType</key>

@@ -34,11 +34,14 @@ int main(int count, char** arguments) {
     options.port = given[2].toUShort();
   }
   try {
-    const ui::Application program{std::move(options)};
+    ui::Application program{std::move(options)};
 #ifndef Q_OS_MACOS
     // On macOS, opening a program activates it, and that shows the window.
     program.window()->show();
 #endif
+    if (const auto given = QGuiApplication::arguments(); given.size() == 2) {
+      program.program().pair(given[1]); // An invitation, where links are given like this.
+    }
     return QGuiApplication::exec();
   } catch (const std::exception& error) {
     std::cerr << "kapc cannot start: " << error.what() << '\n';

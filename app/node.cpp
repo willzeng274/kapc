@@ -59,10 +59,8 @@ session::Wish toWish(const std::uint32_t screen, const Stream& stream,
           .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0};
 }
 
-// Without the port, and without [] around IPv6.
-std::string hostOf(const std::string& address) {
-  const auto host = address.substr(0, address.rfind(':'));
-  return host.starts_with('[') ? host.substr(1, host.size() - 2) : host;
+std::string hostOf(const net::Address& address) {
+  return net::split(net::toString(address)).host;
 }
 
 // What Tailscale receives without a network interface comes from this computer.
@@ -708,8 +706,9 @@ void Node::callHosts(const std::string& name, const std::optional<net::Key>& key
   auto* const call = calls_.back().get();
   call->lookingUp = static_cast<int>(hosts.size());
   changed_ = true;
-  for (const auto& host : hosts) {
-    parts_.lookUp(host, parts_.portOfOthers, [this, call](const auto& addresses) {
+  for (const auto& written : hosts) {
+    const auto [host, port] = net::split(written);
+    parts_.lookUp(host, port.value_or(parts_.portOfOthers), [this, call](const auto& addresses) {
       const auto found = std::ranges::find(calls_, call, &std::unique_ptr<Call>::get);
       if (found != calls_.end()) {
         --call->lookingUp;
@@ -800,12 +799,15 @@ void Node::startSession(Peer& peer) {
       known->withoutAsking = peer.weCalled;
     }
   }
-  const auto host = hostOf(net::toString(peer.address));
+  const auto host = hostOf(peer.address);
   // One that only works on one network interface has to be found again each time.
   // Nobody else can be reached at the address of this computer for itself.
   if (!host.starts_with("fe80:") && (peer.weCalled || !net::isLoopback(peer.address))) {
-    std::erase(known->addresses, host);
-    known->addresses.insert(known->addresses.begin(), host);
+    // Only one that is not the usual port has to be remembered.
+    const auto place =
+        peer.address.port == parts_.portOfOthers ? host : net::toString(peer.address);
+    std::erase(known->addresses, place);
+    known->addresses.insert(known->addresses.begin(), place);
     known->addresses.resize(std::min(known->addresses.size(), kMostAddresses));
   }
   parts_.onSettings(settings_);
@@ -917,7 +919,7 @@ std::vector<Computer> Node::describe() {
   for (const auto& [key, found] : found_) {
     auto& computer = add(key, found.name);
     computer.nearby = true;
-    computer.address = hostOf(net::toString(found.address));
+    computer.address = hostOf(found.address);
   }
   for (const auto& call : calls_) {
     if (!call->pairs) {
@@ -930,7 +932,7 @@ std::vector<Computer> Node::describe() {
       continue;
     }
     auto& computer = add(peer->key, peer->meeting.name());
-    computer.address = hostOf(net::toString(peer->address));
+    computer.address = hostOf(peer->address);
     computer.inTailnet = isThroughTailscale(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();

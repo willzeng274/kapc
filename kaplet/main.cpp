@@ -1,12 +1,12 @@
 #include "conversation.hpp"
 #include "events.hpp"
 #include "itself.hpp"
-#include "requests.hpp"
 
 #include <desk.hpp>
 #include <desktop/permission.hpp>
 #include <here.hpp>
 #include <input/stop_key.hpp>
+#include <requests.hpp>
 #include <talks.hpp>
 
 #include <SDL3/SDL.h>
@@ -68,26 +68,6 @@ private:
 constexpr auto kInvitedFor = std::chrono::hours{1};
 constexpr auto kLookAtPermissionsEvery = std::chrono::seconds{1};
 
-// What the system has to allow for what other computers do here now, or may do at any time.
-std::vector<desktop::Permission> neededFor(const app::View& view) {
-  using desktop::Permission;
-  const auto may = [&](bool session::May::* const what) {
-    return std::ranges::any_of(view.computers, [&](const auto& computer) {
-      const auto* const known = view.settings.find(computer.key);
-      return known != nullptr && known->may.*what &&
-             (known->withoutAsking || computer.theirs == session::Access::allowed);
-    });
-  };
-  std::vector needed{Permission::localNetwork}; // Nothing else works without.
-  if (may(&session::May::screen)) {
-    needed.push_back(Permission::seeScreen);
-  }
-  if (may(&session::May::input)) {
-    needed.insert(needed.end(), {Permission::useInput, Permission::administrators});
-  }
-  return needed;
-}
-
 // macOS asks for the local network by itself, as soon as a program uses it. Whether to be
 // administrator was asked at the start.
 void ask(const desktop::Permission permission) {
@@ -123,7 +103,7 @@ bool run(const Wish& wish) {
   std::unique_ptr<app::Desk> desk;
   const auto write = [](const std::string& line) { std::cout << line << std::endl; };
   kaplet::Conversation conversation{[&node](auto task) { node->tell(std::move(task)); }, write};
-  kaplet::Requests requests{desktop::needs, ask, write};
+  app::Requests requests{desktop::needs, ask, write};
   std::vector<desktop::Permission> needed;
   node = std::make_unique<app::NodeThread>(
       app::kPort, loaded.settings, app::loadTalks(folder / "messages"),
@@ -132,7 +112,7 @@ bool run(const Wish& wish) {
                              tasks->add([&, view = std::move(view)] {
                                desk->set(view);
                                conversation.set(view);
-                               needed = neededFor(view);
+                               needed = app::neededFor(view, true);
                              });
                            },
                        .onPicture = [](const auto&, const auto&) {},

@@ -3,10 +3,28 @@
 #include <algorithm>
 #include <utility>
 
-namespace kaplet {
+namespace app {
 
 using desktop::Permission;
 using desktop::State;
+
+std::vector<Permission> neededFor(const View& view, const bool early) {
+  const auto may = [&](bool session::May::* const what) {
+    return std::ranges::any_of(view.computers, [&](const auto& computer) {
+      const auto* const known = view.settings.find(computer.key);
+      return known != nullptr && known->may.*what &&
+             (computer.theirs == session::Access::allowed || (early && known->withoutAsking));
+    });
+  };
+  std::vector needed{Permission::localNetwork}; // Nothing else works without.
+  if (may(&session::May::screen)) {
+    needed.push_back(Permission::seeScreen);
+  }
+  if (may(&session::May::input)) {
+    needed.insert(needed.end(), {Permission::useInput, Permission::administrators});
+  }
+  return needed;
+}
 
 Requests::Requests(Needs needs, Ask ask, Write write)
     : needs_{std::move(needs)}, ask_{std::move(ask)}, write_{std::move(write)} {}
@@ -41,4 +59,4 @@ void Requests::look(const std::vector<Permission>& wanted) {
   }
 }
 
-} // namespace kaplet
+} // namespace app

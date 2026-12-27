@@ -5,6 +5,7 @@
 #include "keys.hpp"
 #include "remote_screen.hpp"
 
+#include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QQuickWindow>
 
@@ -14,7 +15,14 @@
 namespace ui {
 
 Application::Application(Options options)
-    : options_{std::move(options)}, program_{[this](auto task) { node_->tell(std::move(task)); }} {
+    : options_{std::move(options)}, program_{[this](auto task) { node_->tell(std::move(task)); }},
+      requests_{options_.needs,
+                [](const auto permission) {
+                  if (permission != desktop::Permission::localNetwork) { // macOS asks by itself.
+                    desktop::ask(permission);
+                  }
+                },
+                [this](const std::string& line) { program_.say(QString::fromStdString(line)); }} {
   auto loaded = app::load(options_.folder / "settings");
   if (loaded.settings.name.empty()) {
     loaded.settings.name = app::computerName();
@@ -57,6 +65,7 @@ app::Node::Parts Application::parts() {
               [this](app::View view) {
                 QMetaObject::invokeMethod(this, [this, view = std::move(view)] {
                   desk_->set(view);
+                  needed_ = app::neededFor(view, false);
                   program_.set(view);
                 });
               },
@@ -99,12 +108,17 @@ void Application::showPictures() {
 }
 
 void Application::look() {
+  requests_.look(needed_);
   lookTimer_.start(desk_->look());
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {
   if (event->type() == QEvent::Quit) {
     window_->setProperty("isQuitting", true);
+  }
+  if (event->type() == QEvent::FileOpen) { // An invitation, as a link.
+    program_.pair(static_cast<QFileOpenEvent*>(event)->url().toString());
+    return true;
   }
   if (event->type() == QEvent::ApplicationActivate && !window_->isVisible()) {
     window_->show(); // A click on the icon, for example in the Dock.

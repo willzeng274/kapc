@@ -8,7 +8,6 @@
 namespace session {
 namespace {
 
-constexpr std::string_view kStart = "kaplet:";
 // Base 64 for addresses, from RFC 4648. Nothing in it has to be escaped anywhere.
 constexpr std::string_view kDigits =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -65,7 +64,7 @@ std::string toText(const Invitation& invitation) {
                     bytes)) {
     return {};
   }
-  std::string text{kStart};
+  std::string text{kInvitationStart};
   Regroup digits{kBitsInByte, kBitsInDigit, [&](const unsigned digit) { text += kDigits[digit]; }};
   for (const auto byte : bytes) {
     digits.take(std::to_integer<unsigned>(byte));
@@ -78,13 +77,13 @@ std::optional<Invitation> toInvitation(std::string_view text) {
   constexpr std::string_view kSpace = " \t\r\n";
   text.remove_prefix(std::min(text.find_first_not_of(kSpace), text.size()));
   text = text.substr(0, text.find_last_not_of(kSpace) + 1);
-  if (!text.starts_with(kStart)) {
+  if (!text.starts_with(kInvitationStart)) {
     return std::nullopt;
   }
   net::Bytes bytes;
   Regroup groups{kBitsInDigit, kBitsInByte,
                  [&](const unsigned byte) { bytes.push_back(static_cast<std::byte>(byte)); }};
-  for (const char each : text.substr(kStart.size())) {
+  for (const char each : text.substr(kInvitationStart.size())) {
     const auto digit = kDigits.find(each);
     if (digit == std::string_view::npos) {
       return std::nullopt;

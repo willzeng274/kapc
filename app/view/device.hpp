@@ -51,7 +51,8 @@ class Device final : public QObject {
   Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
 
   // While it uses us.
-  Q_PROPERTY(bool asks READ asks NOTIFY changed)
+  // What it asks for, and nobody answered yet.
+  Q_PROPERTY(Question question READ question NOTIFY changed)
   Q_PROPERTY(bool usesUs READ usesUs NOTIFY changed)
   Q_PROPERTY(bool watchesUs READ watchesUs NOTIFY changed)
   Q_PROPERTY(bool controlsUs READ controlsUs NOTIFY changed)
@@ -97,6 +98,9 @@ public:
   enum class Pairing { None, Calling, TypeCode, ShowCode, Waiting };
   Q_ENUM(Pairing)
 
+  enum class Question { Nothing, Use, Screen, Input };
+  Q_ENUM(Question)
+
   enum class File { Offered, Moving, Waiting, Done, Declined, Cancelled, Failed };
   Q_ENUM(File)
 
@@ -129,7 +133,8 @@ public:
   [[nodiscard]] QString whyDark() const;
   [[nodiscard]] QVariantMap statistics() const;
 
-  [[nodiscard]] bool asks() const { return computer_.theirs == session::Access::asked; }
+  [[nodiscard]] Question question() const { return question_; }
+  void setQuestion(Question question);
   [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
   [[nodiscard]] bool watchesUs() const { return computer_.watchesUs; }
   [[nodiscard]] bool controlsUs() const { return computer_.controlsUs; }
@@ -184,7 +189,6 @@ public slots:
   void stop();
   void end(); // Whichever of the two uses the other.
   void nextScreen();
-  void allow(bool allowed);
   void stopShowing();
   void takeBack();
 
@@ -212,6 +216,7 @@ private:
 
   const Tell tell_;
   const net::Key key_;
+  Question question_{Question::Nothing};
   app::Computer computer_;
   app::Known known_;
   app::Stream stream_;
