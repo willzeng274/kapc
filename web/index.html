@@ -4,39 +4,42 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>kapc</title>
-    <meta name="description" content="One computer, four hands. Use your computers from anywhere, and let an agent work next to you." />
-    <meta name="theme-color" content="#0c0f1a" />
+    <meta name="description" content="An AI agent can click and type on your computer while you keep working. kapc also lets you use one of your computers from another." />
+    <meta name="theme-color" content="#ffffff" />
     <meta property="og:title" content="kapc" />
-    <meta property="og:description" content="One computer, four hands." />
-    <meta property="og:image" content="https://kapc.awz.run/piano.jpeg?1" />
+    <meta property="og:description" content="Let an AI agent use your computer while you keep working." />
+    <meta property="og:image" content="https://kapc.awz.run/rowers.jpeg?2" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="icon.png?1" />
-    <link rel="preload" href="eb-garamond-latin-400-normal.woff2?1" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="page.css?1" />
-    <script type="module" src="desk.js?1"></script>
+    <link rel="preload" href="schibsted-grotesk.woff2?1" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="page.css?3" />
+    <script type="module" src="desk.js?3"></script>
   </head>
   <body>
     <header>
       <img
-        src="piano.webp?1"
-        width="1774"
-        height="887"
-        alt="A dark room with one lamp. A student and an old man in a robe sit on one bench and play the same piano, each on their own half of the keys. A blue hat hangs on its corner."
+        src="rowers.webp?2"
+        srcset="rowers-phone.webp?1 1100w, rowers.webp?2 2000w"
+        sizes="max(100vw, 110svh)"
+        width="2000"
+        height="1326"
+        alt="Two men with blue caps row one long red boat on a calm river, with trees and a cloudy sky behind them."
         fetchpriority="high"
       />
       <div>
         <h1>kapc</h1>
-        <p>One computer, four&nbsp;hands.</p>
+        <p>Let an AI agent use your computer while you keep&nbsp;working.</p>
         <nav>
-          <a class="main" href="https://github.com/willzeng274/kapc">Get it on GitHub</a>
           <a href="#desk">Try it here</a>
+          <a class="main" href="https://github.com/willzeng274/kapc">See it on GitHub</a>
         </nav>
       </div>
     </header>
 
     <main>
       <section id="desk" aria-labelledby="try">
-        <h2 id="try">Write something. Kap works behind&nbsp;you.</h2>
+        <h2 id="try">Write your letter while the agent looks for flights</h2>
+        <p class="lead">This agent is called Kap. It works in the window behind yours, with its own pointer, and leaves your mouse and keyboard alone.</p>
         <div class="desk">
           <div class="bar" role="status">
             <i></i><span data-says>Kap in Flights</span>
@@ -75,19 +78,53 @@
             <span>Kap</span>
           </div>
         </div>
-        <p class="next" data-next>Now touch Kap’s window.</p>
+        <p class="next" data-next>Now click in the agent’s window. It stops at once.</p>
       </section>
 
-      <section class="said">
-        <p><b>From anywhere.</b> Sit at one of your computers and use any other, with its screen, sound and files.</p>
-        <p><b>Next to you.</b> An agent like Kap gets a pointer of its own, and keeps its hands off yours.</p>
-        <p><b>You first.</b> What you touch is yours at once. It goes on when you give it back, or when you are gone.</p>
-        <p><b>Nobody in between.</b> The two computers find each other and encrypt everything between them.</p>
-        <p><b>Asked once.</b> For the screen, for the mouse, for commands. Four keys stop everyone.</p>
+      <section class="talk" aria-labelledby="agent">
+        <div>
+          <h2 id="agent">What the agent sends and gets back</h2>
+          <p>It asks what is in a window and gets text, with a number for each button and field. It uses those numbers to click and type.</p>
+          <p>This is the agent in the window above, as it happens. The tools are the same for Codex, Claude Code and everything else that speaks <a href="https://modelcontextprotocol.io">MCP</a>.</p>
+          <a href="https://github.com/willzeng274/kapc#for-agents">All the tools</a>
+        </div>
+        <pre data-log tabindex="0" aria-label="Messages between the agent and this computer"></pre>
+      </section>
+
+      <section class="parts" aria-labelledby="which">
+        <h2 id="which">Three programs</h2>
+        <div>
+          <article>
+            <h3>kapc</h3>
+            <p>The app for a laptop or desktop. Let an agent work on it, or use another computer of yours from it, with its screen, sound, files and clipboard.</p>
+            <pre>Open it and press Add a device</pre>
+          </article>
+          <article>
+            <h3>kaplet</h3>
+            <p>The same for a server or a terminal, without a window. An invitation connects it, and it asks in the terminal before anyone may do something.</p>
+            <pre>kaplet join &lt;invitation&gt;</pre>
+          </article>
+          <article>
+            <h3>kapc-agent</h3>
+            <p>What your agent talks to. It keeps the agent’s list of computers, and runs where the agent runs.</p>
+            <pre>codex mcp add kapc -- \
+  kapc-agent ~/my-agent --name "Codex"</pre>
+          </article>
+        </div>
+      </section>
+
+      <section class="said" aria-labelledby="stays">
+        <h2 id="stays">You decide what it may do</h2>
+        <p><b>It asks first</b> Your computer asks once before an agent may see the screen, again for the mouse and keyboard, and again for commands.</p>
+        <p><b>Your click wins</b> Click in the agent’s window and it stops. It goes on when you press Give back, or after a minute without you.</p>
+        <p><b>Stop everyone</b> Press Control, Option, Command and Escape together.</p>
+        <p><b>Passwords stay hidden</b> The agent only says which password it needs. kapc types it, and the AI model never sees it.</p>
+        <p><b>No account</b> Your computers connect to each other, and everything between them is encrypted.</p>
       </section>
 
       <footer>
-        <p>At home on the Mac. On Windows and Linux it is young. All of it is <a href="https://github.com/willzeng274/kapc">open source</a>.</p>
+        <p>kapc works best on macOS. Linux support is new, and the Windows version has only been tested in Wine. There is no download yet, so you <a href="https://github.com/willzeng274/kapc">build it from source</a>.</p>
+        <p>The painting is <i>The Biglin Brothers Racing</i> by Thomas Eakins, 1872, in the National Gallery of Art in Washington.</p>
         <p><a href="https://kap.awz.run">Kap</a> <a href="https://awz.run">AWZ</a></p>
       </footer>
     </main>
