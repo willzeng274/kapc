@@ -123,6 +123,10 @@ std::uint32_t ElementsGuest::use(const std::uint32_t window, const Use& what, ne
   } else if (const auto* const text = std::get_if<std::string>(&what)) {
     message.what = InWindow::write;
     message.text = *text;
+  } else if (const auto* const open = std::get_if<Open>(&what)) {
+    message.what = InWindow::open;
+    message.text = open->app;
+    message.with = open->what;
   } else {
     message.what = InWindow::front;
   }

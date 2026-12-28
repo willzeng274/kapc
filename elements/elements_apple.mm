@@ -402,7 +402,8 @@ private:
                  .app = textOf(program.app.localizedName),
                  .title = textOf(valueOf(window, @"AXTitle")),
                  .place = placeOf(valueOf(window, @"AXPosition"), valueOf(window, @"AXSize")),
-                 .isFront = isFront},
+                 .isFront = isFront,
+                 .process = static_cast<std::uint32_t>(program.app.processIdentifier)},
           window);
     }
   }

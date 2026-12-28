@@ -133,23 +133,28 @@ private:
 class NotesBehind final : public behind::Hands {
 public:
   explicit NotesBehind(Log& log) : log_{log} {}
-  video::Picture picture(std::uint32_t) override {
+  video::Picture picture(const elements::Window&) override {
     return video::fromPixels(std::vector<std::uint32_t>(200 * 100, 0xFFFFFFFF), {200, 100});
   }
-  void click(std::uint32_t, const behind::Place& at, input::Button, int) override {
+  void click(const elements::Window&, const behind::Place& at, input::Button, int) override {
     log_.add("behind click " + std::to_string(std::lround(at.x * 1000)) + " " +
              std::to_string(std::lround(at.y * 1000)));
   }
-  void drag(std::uint32_t, const behind::Place&, const behind::Place&) override {
+  void drag(const elements::Window&, const behind::Place&, const behind::Place&) override {
     log_.add("behind drag");
   }
-  void scroll(std::uint32_t, const behind::Place&, int, const int down) override {
+  void scroll(const elements::Window&, const behind::Place&, int, const int down) override {
     log_.add("behind scroll " + std::to_string(down));
   }
-  void press(std::uint32_t, const std::vector<input::Key>& keys) override {
+  void press(const elements::Window&, const std::vector<input::Key>& keys) override {
     log_.add("behind press " + std::to_string(keys.size()));
   }
-  void write(std::uint32_t, const std::string& text) override { log_.add("behind write " + text); }
+  void write(const elements::Window&, const std::string& text) override {
+    log_.add("behind write " + text);
+  }
+  void open(const std::string& app, const std::string& what) override {
+    log_.add("open " + app + " " + what);
+  }
 
 private:
   Log& log_;
@@ -507,6 +512,14 @@ TEST_CASE("an agent uses a window behind others without the mouse of the person"
     CHECK(log.has(line));
   }
   CHECK(!log.has("write hello"));
+  // A new window has no number yet, so it lists them.
+  const auto opened = pair.call(
+      "use", {{"device", "Laptop"},
+              {"steps", {{{"open", "Notes"}}, {{"open", {{"app", "Notes"}, {"what", "a.txt"}}}}}}});
+  CHECK(Pair::textOf(opened) == "5 Notes: All (in front)\n");
+  CHECK(log.has("open Notes "));
+  CHECK(log.has("open Notes a.txt"));
+  CHECK(use(json::array({{{"open", json::object()}}}))["isError"] == true);
   CHECK(use(json::array({{{"move", {{"x", 1}, {"y", 1}}}}}))["isError"] == true);
   CHECK(use(json::array({{{"click", {{"x", 200}, {"y", 1}}}}}))["isError"] == true);
   // The screen has a picture of its own.

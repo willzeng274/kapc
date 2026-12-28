@@ -204,7 +204,8 @@ public:
     std::vector<Window> result;
     const Owned desktop{atspi_get_desktop(0)};
     each(desktop.get(), [&](const Owned<AtspiAccessible>& app) {
-      if (atspi_accessible_get_process_id(app.get(), nullptr) == static_cast<guint>(getpid())) {
+      const auto process = atspi_accessible_get_process_id(app.get(), nullptr);
+      if (process == static_cast<guint>(getpid())) {
         return;
       }
       const auto name = take(atspi_accessible_get_name(app.get(), nullptr));
@@ -219,8 +220,12 @@ public:
         auto node = toNode(std::move(window));
         // There is no number that others would know, so this makes one.
         const auto id = numbers_.try_emplace(node.key, numbers_.size() + 1).first->second;
-        result.push_back(
-            {.id = id, .app = name, .title = title, .place = place, .isFront = isFront});
+        result.push_back({.id = id,
+                          .app = name,
+                          .title = title,
+                          .place = place,
+                          .isFront = isFront,
+                          .process = process});
         found_.insert_or_assign(id, std::move(node));
       });
     });

@@ -90,6 +90,8 @@ json tools(const bool withPorts) {
                                choice("person", "Until they give back what they took over", false),
                                optional(number("seconds", "At most. 5 if left out"))})}),
              optional({"front", object({})}),
+             optional({"open", object({optional(text("app", "Its name, starts it behind others")),
+                                       optional(text("what", "A page or a file"))})}),
              optional(text("press", "Keys together, like enter or cmd+shift+t"))})}}};
 
   auto all = json::array(

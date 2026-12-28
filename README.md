@@ -58,7 +58,12 @@ With `read`, it gets what is in a window as text, with a number for each button,
 
 An agent and a person can use the same computer at the same time. With a `window`, `look` gives a picture of only that window, and all steps of `use` only happen in it, also behind others. The person keeps their mouse, their keyboard and the window in front. A small pointer shows where the agent is, and the bar says in which app. Once the person clicks or types in that window, the agent stops and is told so. It goes on when the person gives it back, was away from there for a minute, or tells the agent to. Without a window, the agent uses the mouse of the person, and stops as soon as the person moves it. Whoever watches from another device can take over and give back too.
 
-This needs functions of macOS that Apple does not document, so an update can break it. Then the agent gets told to bring the window to the front. Drags in apps made with Chromium need that too. On Windows, keys together do. On Linux only elements work behind others so far.
+With the step `open`, it starts an app or opens a page without anything coming to the front.
+
+- **macOS:** This needs functions that Apple does not document, so an update can break it. Then the agent gets told to bring the window to the front. Drags in apps made with Chromium need that too.
+- **Windows:** Keys together, such as Ctrl+C, only work in front.
+- **Linux:** Only the desktop can give a program a mouse of its own. [Sway](https://swaywm.org) does, so there the agent uses the windows that are open. On GNOME, KDE and all others, `open` starts apps on a Sway that nobody sees, which has to be installed for that. Of the windows that the person opened there, only elements can be used behind others.
+
 
 Steps can wait for something, such as a button with a name, or a change in a part of the picture. The device looks for it by itself, so nothing comes too late because of the network or because a model thinks. Text can name the field that it is for. The device then checks that this field has the keyboard, and stops and says what has it if another window took it.
 
@@ -74,7 +79,7 @@ With `share`, an agent brings the agent of someone else to a device. Someone the
 
 ## Build
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, Wayland, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test

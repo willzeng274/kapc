@@ -153,27 +153,31 @@ private:
 class PaperHands final : public behind::Hands {
 public:
   explicit PaperHands(Form::State& state) : state_{state} {}
-  video::Picture picture(const std::uint32_t window) override {
-    if (window != 7) {
+  video::Picture picture(const elements::Window& window) override {
+    if (window.id != 7) {
       throw elements::Problem{"there is no picture of this window"};
     }
     return video::fromPixels(std::vector<std::uint32_t>(60 * 40, 0xFF336699), {60, 40});
   }
-  void click(std::uint32_t, const behind::Place& at, const input::Button button,
+  void click(const elements::Window&, const behind::Place& at, const input::Button button,
              const int times) override {
     note("click " + toText(at) + " " + std::to_string(static_cast<int>(button)) + " " +
          std::to_string(times));
   }
-  void drag(std::uint32_t, const behind::Place& from, const behind::Place& to) override {
+  void drag(const elements::Window&, const behind::Place& from, const behind::Place& to) override {
     note("drag " + toText(from) + " " + toText(to));
   }
-  void scroll(std::uint32_t, const behind::Place& at, const int right, const int down) override {
+  void scroll(const elements::Window&, const behind::Place& at, const int right,
+              const int down) override {
     note("scroll " + toText(at) + " " + std::to_string(right) + " " + std::to_string(down));
   }
-  void press(std::uint32_t, const std::vector<input::Key>& keys) override {
+  void press(const elements::Window&, const std::vector<input::Key>& keys) override {
     note("press " + std::to_string(keys.size()) + " " + std::to_string(keys.back() & 0xFF));
   }
-  void write(std::uint32_t, const std::string& text) override { note("write " + text); }
+  void write(const elements::Window&, const std::string& text) override { note("write " + text); }
+  void open(const std::string& app, const std::string& what) override {
+    note("open " + app + " " + what);
+  }
 
 private:
   static std::string toText(const behind::Place& at) {
@@ -271,6 +275,8 @@ TEST_CASE("a window behind others can be seen and used, and only that") {
   CHECK(use(ElementsGuest::Keys{0x700E3, 0x70004}) == "press 2 4");
   CHECK(use(std::string{"grüezi"}) == "write grüezi");
   CHECK(use(ElementsGuest::ToFront{}) == "front");
+  CHECK(use(ElementsGuest::Open{.app = "Büro", .what = "https://kapc.awz.run"}) ==
+        "open Büro https://kapc.awz.run");
 
   test.form.done.clear();
   test.host->allow(true, false);

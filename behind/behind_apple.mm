@@ -166,16 +166,16 @@ public:
   }
   ~Mac() override { CFRelease(source_); }
 
-  video::Picture picture(const std::uint32_t window) override {
-    if (auto picture = video::pictureOfWindow(window)) {
+  video::Picture picture(const elements::Window& window) override {
+    if (auto picture = video::pictureOfWindow(window.id)) {
       return std::move(*picture);
     }
     throw Problem{"there is no picture of this window"};
   }
 
-  void click(const std::uint32_t window, const Place& at, const Button button,
+  void click(const elements::Window& window, const Place& at, const Button button,
              const int times) override {
-    const auto target = begin(window);
+    const auto target = begin(window.id);
     const Active active{target};
     const auto place = on(target, at);
     prepare(target, place, button);
@@ -188,9 +188,9 @@ public:
     }
   }
 
-  void drag(const std::uint32_t window, const Place& from, const Place& to) override {
+  void drag(const elements::Window& window, const Place& from, const Place& to) override {
     constexpr int kSteps = 20;
-    const auto target = begin(window);
+    const auto target = begin(window.id);
     if (isChromium(target.program)) {
       // It asks the real mouse whether a button is down.
       throw Problem{"a drag in this app needs the real mouse, so bring the window to the front"};
@@ -209,9 +209,9 @@ public:
     mouse(target, kCGEventLeftMouseUp, Button::left, on(target, to), {.clicks = 1, .phase = 3});
   }
 
-  void scroll(const std::uint32_t window, const Place& at, const int right,
+  void scroll(const elements::Window& window, const Place& at, const int right,
               const int down) override {
-    const auto target = begin(window);
+    const auto target = begin(window.id);
     const Active active{target};
     constexpr int kPart = input::kScrollStep / input::kPixelsInStep;
     // Up and left are positive here.
@@ -221,8 +221,8 @@ public:
     post(target, event, on(target, at));
   }
 
-  void press(const std::uint32_t window, const std::vector<input::Key>& keys) override {
-    const auto target = begin(window);
+  void press(const elements::Window& window, const std::vector<input::Key>& keys) override {
+    const auto target = begin(window.id);
     const Active active{target};
     CGEventFlags flags = 0;
     const auto send = [&](const input::Key key, const bool down) {
@@ -249,8 +249,8 @@ public:
     }
   }
 
-  void write(const std::uint32_t window, const std::string& text) override {
-    const auto target = begin(window);
+  void write(const elements::Window& window, const std::string& text) override {
+    const auto target = begin(window.id);
     const Active active{target};
     NSString* const all = [NSString stringWithUTF8String:text.c_str()];
     for (NSUInteger at = 0; at < all.length;) {
@@ -265,6 +265,54 @@ public:
       }
       std::this_thread::sleep_for(kLetter);
       at = NSMaxRange(range);
+    }
+  }
+
+  void open(const std::string& app, const std::string& what) override {
+    NSWorkspace* const workspace = NSWorkspace.sharedWorkspace;
+    NSString* const name = @(app.c_str());
+    NSString* const target = @(what.c_str());
+    NSURL* const thing = [target containsString:@"://"] ? [NSURL URLWithString:target]
+                                                        : [NSURL fileURLWithPath:target];
+    NSURL* program = nil;
+    if (!app.empty()) {
+      program = [workspace URLForApplicationWithBundleIdentifier:name];
+      for (NSString* const folder in @[
+             @"/Applications", @"/System/Applications", @"/System/Applications/Utilities",
+             [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"]
+           ]) {
+        NSString* const path = [NSString stringWithFormat:@"%@/%@.app", folder, name];
+        if (program == nil && [NSFileManager.defaultManager fileExistsAtPath:path]) {
+          program = [NSURL fileURLWithPath:path];
+        }
+      }
+    } else {
+      program = [workspace URLForApplicationToOpenURL:thing];
+    }
+    if (program == nil) {
+      throw Problem{"there is no such app"};
+    }
+    auto* const how = [NSWorkspaceOpenConfiguration configuration];
+    how.activates = NO;
+    how.addsToRecentItems = NO;
+    const auto done = dispatch_semaphore_create(0);
+    __block NSString* why = nil;
+    const auto end = ^(NSRunningApplication*, NSError* const error) {
+      why = error.localizedDescription;
+      dispatch_semaphore_signal(done);
+    };
+    if (what.empty()) {
+      [workspace openApplicationAtURL:program configuration:how completionHandler:end];
+    } else {
+      [workspace openURLs:@[ thing ]
+          withApplicationAtURL:program
+                 configuration:how
+             completionHandler:end];
+    }
+    constexpr std::int64_t kPatience = 20 * NSEC_PER_SEC; // For large ones that start.
+    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, kPatience));
+    if (why != nil) {
+      throw Problem{why.UTF8String};
     }
   }
 

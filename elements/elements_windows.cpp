@@ -224,7 +224,8 @@ public:
                  .app = appOf(window),
                  .title = toUtf8(title.data(), static_cast<std::size_t>(size)),
                  .place = toPlace(place),
-                 .isFront = window == GetForegroundWindow()});
+                 .isFront = window == GetForegroundWindow(),
+                 .process = static_cast<std::uint32_t>(process)});
           }
           return TRUE;
         },

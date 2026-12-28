@@ -27,7 +27,8 @@ struct Window {
   std::string app{};
   std::string title{};
   Place place{};
-  bool isFront{}; // It has the keyboard.
+  bool isFront{};          // It has the keyboard.
+  std::uint32_t process{}; // Of its program. Only known on the computer itself.
   bool operator==(const Window&) const = default;
 };
 

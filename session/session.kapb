@@ -574,6 +574,7 @@ enum InWindow : u8 {
   press = 4                # Keys, all at once.
   write = 5
   front = 6                # Brings it there, for what only works there.
+  open = 7                 # Starts the app in text, or opens `with` in it. In no window.
 }
 
 struct Stroke {
@@ -596,6 +597,7 @@ message UseWindow = 100 {
   down: i32
   keys: list<Stroke, 16>
   text: string<100000>
+  with: string<4000>
 }
 
 # ---- taking turns ----

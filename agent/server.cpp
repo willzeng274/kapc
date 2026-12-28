@@ -250,6 +250,7 @@ json Server::use(const std::string& device, const json& given) {
   const auto before = devices_.newest(device);
   auto beforeStep = before; // The last one that did something.
   std::string late;         // A step that waited for nothing.
+  bool opened = false;      // Something, in a window that has no number yet.
   bool usedPlace = false;   // Of a window. What changed there may be no element.
   std::size_t done = 0;
   for (const auto& each : *steps) {
@@ -268,6 +269,7 @@ json Server::use(const std::string& device, const json& given) {
       } else {
         beforeStep = devices_.newest(device);
         usedPlace = usedPlace || (window && input.contains("x"));
+        opened = opened || what == "open";
         if (!step(device, window, what, input)) {
           throw Problem{"There is no step called " + what + "."};
         }
@@ -294,6 +296,9 @@ json Server::use(const std::string& device, const json& given) {
         }
         return json::array({text("Done. This window is closed now.")});
       }
+    }
+    if (opened) {
+      return read(device, json::object());
     }
     const auto after = devices_.look(device, std::nullopt);
     if (before && image::looksSame(*before, after)) {
@@ -483,6 +488,19 @@ bool Server::step(const std::string& device, std::optional<std::uint32_t>& windo
       devices_.type(device, target.window, target.element, secret,
                     !secrets_.mayGoAnywhere(textIn(given, "name")));
     }
+    return true;
+  }
+  if (what == "open") {
+    // Alone, a word is an app.
+    const auto wordIn = [&](const char* const name) {
+      return given.contains(name) ? textIn(given, name) : std::string{};
+    };
+    const session::ElementsGuest::Open open{
+        .app = given.contains("text") ? wordIn("text") : wordIn("app"), .what = wordIn("what")};
+    if (open.app.empty() && open.what.empty()) {
+      throw Problem{"It needs an app, or what to open."};
+    }
+    devices_.use(device, 0, open);
     return true;
   }
   if (what == "secret" || what == "fill") {

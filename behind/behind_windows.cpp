@@ -8,6 +8,8 @@
 #include <windows.h>
 #include <windowsx.h>
 
+#include <shellapi.h>
+
 namespace behind {
 namespace {
 
@@ -51,8 +53,8 @@ Messages messagesOf(const Button button) {
 // Windows sends what the mouse does as messages, and anyone may send the same.
 class Messenger final : public Hands {
 public:
-  video::Picture picture(const std::uint32_t window) override {
-    auto* const handle = toHandle(window);
+  video::Picture picture(const elements::Window& window) override {
+    auto* const handle = toHandle(window.id);
     RECT place{};
     check(GetWindowRect(handle, &place));
     const video::Size size{place.right - place.left, place.bottom - place.top};
@@ -88,9 +90,9 @@ public:
     return video::fromPixels(pixels, size);
   }
 
-  void click(const std::uint32_t window, const Place& at, const Button button,
+  void click(const elements::Window& window, const Place& at, const Button button,
              const int times) override {
-    const auto target = find(window, at);
+    const auto target = find(window.id, at);
     const auto messages = messagesOf(button);
     send(target, WM_MOUSEMOVE, 0);
     for (int time = 1; time <= times; ++time) {
@@ -104,25 +106,25 @@ public:
     }
   }
 
-  void drag(const std::uint32_t window, const Place& from, const Place& to) override {
+  void drag(const elements::Window& window, const Place& from, const Place& to) override {
     constexpr int kSteps = 20;
-    auto target = find(window, from);
+    auto target = find(window.id, from);
     send(target, WM_MOUSEMOVE, 0);
     send(target, WM_LBUTTONDOWN, MK_LBUTTON);
     for (int step = 1; step <= kSteps; ++step) {
       std::this_thread::sleep_for(kFrame);
       const double part = static_cast<double>(step) / kSteps;
       // The one where it began gets all of it, as with a real mouse.
-      target.place = placeIn(target.handle, window,
+      target.place = placeIn(target.handle, window.id,
                              {std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)});
       send(target, WM_MOUSEMOVE, MK_LBUTTON);
     }
     send(target, WM_LBUTTONUP, 0);
   }
 
-  void scroll(const std::uint32_t window, const Place& at, const int right,
+  void scroll(const elements::Window& window, const Place& at, const int right,
               const int down) override {
-    const auto target = find(window, at);
+    const auto target = find(window.id, at);
     POINT place = target.place;
     ClientToScreen(target.handle, &place);
     const auto turn = [&](const UINT message, const int steps) {
@@ -136,11 +138,11 @@ public:
     turn(WM_MOUSEHWHEEL, right);
   }
 
-  void press(const std::uint32_t window, const std::vector<input::Key>& keys) override {
+  void press(const elements::Window& window, const std::vector<input::Key>& keys) override {
     if (keys.size() != 1 || input::isModifier(keys.front())) {
       throw Problem{"keys together only work in the window in front, so bring it there"};
     }
-    auto* const handle = keyboardIn(window);
+    auto* const handle = keyboardIn(window.id);
     const auto code = input::toCode(keys.front());
     const auto key = code ? MapVirtualKeyW(static_cast<UINT>(*code), MAPVK_VSC_TO_VK_EX) : 0;
     if (key == 0) {
@@ -153,8 +155,8 @@ public:
     check(PostMessageW(handle, WM_KEYUP, key, about | kUp));
   }
 
-  void write(const std::uint32_t window, const std::string& text) override {
-    auto* const handle = keyboardIn(window);
+  void write(const elements::Window& window, const std::string& text) override {
+    auto* const handle = keyboardIn(window.id);
     const int size =
         MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
     std::wstring letters(static_cast<std::size_t>(size), L'\0');
@@ -162,6 +164,28 @@ public:
                         size);
     for (const wchar_t letter : letters) {
       check(PostMessageW(handle, WM_CHAR, letter == L'\n' ? L'\r' : letter, 1));
+    }
+  }
+
+  void open(const std::string& app, const std::string& what) override {
+    const auto wide = [](const std::string& text) {
+      const int size =
+          MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+      std::wstring result(static_cast<std::size_t>(size), L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(),
+                          size);
+      return result;
+    };
+    const auto file = wide(app.empty() ? what : app);
+    const auto with = L"\"" + wide(what) + L"\"";
+    SHELLEXECUTEINFOW info{};
+    info.cbSize = sizeof(info);
+    info.fMask = SEE_MASK_FLAG_NO_UI;
+    info.lpFile = file.c_str();
+    info.lpParameters = app.empty() || what.empty() ? nullptr : with.c_str();
+    info.nShow = SW_SHOWNOACTIVATE;
+    if (ShellExecuteExW(&info) == FALSE) {
+      throw Problem{"there is no such app, or nothing that opens this"};
     }
   }
 

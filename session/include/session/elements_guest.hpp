@@ -76,7 +76,13 @@ public:
   };
   using Keys = std::vector<input::Key>;
   struct ToFront {}; // For what only works there.
-  using Use = std::variant<Click, Drag, Scrolling, Keys, std::string, ToFront>; // A string is text.
+  // Starts an app, or opens something with it, behind others. In no window.
+  struct Open {
+    std::string app{}; // The usual one if empty.
+    std::string what{};
+  };
+  using Use =
+      std::variant<Click, Drag, Scrolling, Keys, std::string, ToFront, Open>; // A string is text.
   std::uint32_t use(std::uint32_t window, const Use& what, net::Link& link);
 
   // Nothing if the message is about something else.

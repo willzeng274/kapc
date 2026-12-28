@@ -71,6 +71,8 @@ else()
     list(APPEND QML_PACKAGES "qml6-module-${MODULE}")
   endforeach()
   list(JOIN QML_PACKAGES ", " CPACK_DEBIAN_PACKAGE_DEPENDS)
+  # For the apps of programs that use this computer.
+  set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "sway, xwayland")
 endif()
 # Only that, and not the parts of the libraries that others would use to build.
 set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};kapc;kapc;/")

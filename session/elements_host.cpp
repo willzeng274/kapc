@@ -398,6 +398,12 @@ struct ElementsHost::Tools {
     return *made;
   }
   void show(std::uint32_t window, const std::optional<elements::Place>& at);
+  elements::Window windowOf(const std::uint32_t number) {
+    if (auto found = memory.find(number)) {
+      return std::move(*found);
+    }
+    throw elements::Problem{"there is no such window any more"};
+  }
 };
 
 struct ElementsHost::Work {
@@ -574,7 +580,7 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
   }
   if (const auto ask = kapb::decode<AskPicture>(message)) {
     start(ask->number, mayRead_, [number = ask->number, window = ask->window](Tools& tools) {
-      const auto picture = image::toImage(tools.hands().picture(window));
+      const auto picture = image::toImage(tools.hands().picture(tools.windowOf(window)));
       return toBytes(WindowPicture{.number = number,
                                    .width = static_cast<std::uint32_t>(picture.size.width),
                                    .height = static_cast<std::uint32_t>(picture.size.height),
@@ -590,7 +596,7 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     const auto place = [](const std::uint32_t x, const std::uint32_t y) {
       return behind::Place{std::min(x / kWhole, 1.0), std::min(y / kWhole, 1.0)};
     };
-    if (refuses(use->number, use->window)) {
+    if (use->what != InWindow::open && refuses(use->number, use->window)) {
       return true;
     }
     start(use->number, mayAct_,
@@ -598,13 +604,17 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
            button = static_cast<input::Button>(use->button),
            times = std::clamp<int>(use->times, 1, 3), at = place(use->x, use->y),
            to = place(use->toX, use->toY), right = use->right, down = use->down, keys,
-           text = std::string{use->text}](Tools& tools) {
+           text = std::string{use->text}, with = std::string{use->with}](Tools& tools) {
             auto& hands = tools.hands();
-            const auto found = tools.memory.find(window);
+            if (what == InWindow::open) {
+              hands.open(text, with);
+              return sorry(number, {});
+            }
+            const auto found = tools.windowOf(window);
             const bool hasPlace =
                 what == InWindow::click || what == InWindow::drag || what == InWindow::scroll;
-            if (found && hasPlace) {
-              const auto& [left, top, width, height] = found->place;
+            if (hasPlace) {
+              const auto& [left, top, width, height] = found.place;
               tools.show(window, elements::Place{.left = left + static_cast<int>(at.x * width),
                                                  .top = top + static_cast<int>(at.y * height)});
             } else {
@@ -612,19 +622,21 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
             }
             switch (what) {
             case InWindow::click:
-              hands.click(window, at, button, times);
+              hands.click(found, at, button, times);
               break;
             case InWindow::drag:
-              hands.drag(window, at, to);
+              hands.drag(found, at, to);
               break;
             case InWindow::scroll:
-              hands.scroll(window, at, right, down);
+              hands.scroll(found, at, right, down);
               break;
             case InWindow::press:
-              hands.press(window, keys);
+              hands.press(found, keys);
               break;
             case InWindow::write:
-              hands.write(window, text);
+              hands.write(found, text);
+              break;
+            case InWindow::open: // Not in a window.
               break;
             case InWindow::front:
               tools.memory.reader().bringToFront(window);

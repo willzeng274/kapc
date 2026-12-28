@@ -1,51 +1,105 @@
 #include <behind/behind.hpp>
 #include <image/image.hpp>
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
-// behind_try <window> picture <file>
-// behind_try <window> click <x> <y>        from 0 to 1
-// behind_try <window> drag <x> <y> <x> <y>
-// behind_try <window> scroll <x> <y> <down>
-// behind_try <window> write <text>
-// behind_try <window> press <key> ...      numbers of input::Key
-int main(const int count, char** const arguments) {
-  const std::vector<std::string> given{arguments + 1, arguments + count};
-  if (given.size() < 3) {
-    std::cerr << "behind_try <window> <what> ...\n";
-    return EXIT_FAILURE;
+// Uses windows behind others, as its input says, line by line. A window is a part of its title or
+// the name of its app. Places are from 0 to 1.
+//
+//   open <app> [what]
+//   windows
+//   picture <window> <file>
+//   click <window> <x> <y>
+//   drag <window> <x> <y> <x> <y>
+//   scroll <window> <x> <y> <down>
+//   write <window> <text>
+//   press <window> <key> ...            numbers of input::Key
+//   sleep <milliseconds>
+namespace {
+
+elements::Window find(elements::Reader& reader, const std::string& name) {
+  const auto windows = reader.windows();
+  const auto found = std::ranges::find_if(windows, [&](const auto& each) {
+    return (each.app + ": " + each.title).find(name) != std::string::npos;
+  });
+  if (found == windows.end()) {
+    throw elements::Problem{"there is no window " + name};
   }
-  const auto number = [&](const std::size_t at) { return std::stod(given.at(at)); };
-  try {
-    const auto hands = behind::Hands::make();
-    const auto window = static_cast<std::uint32_t>(std::stoul(given[0]));
-    const auto& what = given[1];
-    if (what == "picture") {
-      const auto picture = image::toImage(hands->picture(window));
-      std::ofstream{given[2], std::ios::binary} << picture.jpeg;
-      std::cout << picture.size.width << " x " << picture.size.height << '\n';
-    } else if (what == "click") {
-      hands->click(window, {number(2), number(3)}, input::Button::left, 1);
-    } else if (what == "drag") {
-      hands->drag(window, {number(2), number(3)}, {number(4), number(5)});
-    } else if (what == "scroll") {
-      hands->scroll(window, {number(2), number(3)}, 0, std::stoi(given.at(4)));
-    } else if (what == "write") {
-      hands->write(window, given[2]);
-    } else if (what == "press") {
-      std::vector<input::Key> keys;
-      for (std::size_t at = 2; at < given.size(); ++at) {
-        keys.push_back(static_cast<input::Key>(std::stoul(given[at], nullptr, 0)));
-      }
-      hands->press(window, keys);
+  return *found;
+}
+
+void run(std::istringstream& line, elements::Reader& reader, behind::Hands& hands) {
+  std::string what;
+  std::string name;
+  line >> what >> name;
+  const auto number = [&] {
+    double value{};
+    line >> value;
+    return value;
+  };
+  const auto place = [&] {
+    const double x = number();
+    return behind::Place{x, number()};
+  };
+  const auto rest = [&] {
+    std::string text;
+    std::getline(line >> std::ws, text);
+    return text;
+  };
+  if (what == "windows") {
+    for (const auto& each : reader.windows()) {
+      std::cout << each.id << (each.isFront ? " * " : "   ") << each.app << ": " << each.title
+                << " " << each.place.width << "x" << each.place.height << '\n';
     }
-  } catch (const elements::Problem& problem) {
-    std::cerr << problem.what() << '\n';
-    return EXIT_FAILURE;
+  } else if (what == "open") {
+    hands.open(name, rest());
+  } else if (what == "sleep") {
+    std::this_thread::sleep_for(std::chrono::milliseconds{std::stoi(name)});
+  } else if (const auto window = find(reader, name); what == "picture") {
+    const auto picture = image::toImage(hands.picture(window));
+    std::ofstream{rest(), std::ios::binary} << picture.jpeg;
+    std::cout << picture.size.width << " x " << picture.size.height << '\n';
+  } else if (what == "click") {
+    hands.click(window, place(), input::Button::left, 1);
+  } else if (what == "drag") {
+    const auto from = place();
+    hands.drag(window, from, place());
+  } else if (what == "scroll") {
+    const auto at = place();
+    hands.scroll(window, at, 0, static_cast<int>(number()));
+  } else if (what == "write") {
+    hands.write(window, rest());
+  } else if (what == "press") {
+    std::vector<input::Key> keys;
+    for (std::string key; line >> key;) {
+      keys.push_back(static_cast<input::Key>(std::stoul(key, nullptr, 0)));
+    }
+    hands.press(window, keys);
+  } else {
+    throw elements::Problem{"nobody knows " + what};
+  }
+}
+
+} // namespace
+
+int main() {
+  const auto reader = elements::Reader::make();
+  const auto hands = behind::Hands::make();
+  for (std::string line; std::getline(std::cin, line);) {
+    std::cout << "> " << line << std::endl;
+    try {
+      std::istringstream words{line};
+      run(words, *reader, *hands);
+    } catch (const elements::Problem& problem) {
+      std::cout << "  " << problem.what() << '\n';
+    }
   }
   return EXIT_SUCCESS;
 }
