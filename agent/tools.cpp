@@ -76,7 +76,10 @@ json tools(const bool withPorts) {
              optional({"scroll", object({number("x"), number("y"),
                                          optional(number("down", "Steps, negative for up")),
                                          optional(number("right"))})}),
-             optional({"fill", object({element, text("text", "In place of what is in it")})}),
+             optional(
+                 {"fill",
+                  object({element,
+                          text("text", "In place of what is in it, or an option of a choice")})}),
              optional({"write",
                        {{"type", {"string", "object"}},
                         {"description", "Text at the cursor. A new line presses enter. As "
