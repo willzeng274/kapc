@@ -12,6 +12,8 @@ namespace session {
 namespace {
 
 constexpr int kNoBattery = 255;
+// The year 5138, which every clock can count to.
+constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
 } // namespace
 
@@ -206,13 +208,13 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
   }
   if (const auto introduce = kapb::decode<Introduce>(message)) {
     if (auto invitation = toInvitation(introduce->invitation)) {
-      introduction_ = {
-          .invitation = std::move(*invitation),
-          .may = {.screen = introduce->screen,
-                  .input = introduce->input,
-                  .clipboard = introduce->clipboard,
-                  .shell = introduce->shell.value_or(false)},
-          .until = std::chrono::system_clock::time_point{std::chrono::seconds{introduce->until}}};
+      introduction_ = {.invitation = std::move(*invitation),
+                       .may = {.screen = introduce->screen,
+                               .input = introduce->input,
+                               .clipboard = introduce->clipboard,
+                               .shell = introduce->shell.value_or(false)},
+                       .until = std::chrono::system_clock::time_point{
+                           std::chrono::seconds{std::min(introduce->until, kLastEnd)}}};
     }
     return true;
   }

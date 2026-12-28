@@ -140,9 +140,10 @@ Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Part
 Node::~Node() = default;
 
 void Node::changeSettings(const std::function<void(Settings&)>& change) {
-  const auto secret = settings_.secret;
+  const auto before = settings_;
   change(settings_);
-  settings_.secret = secret;
+  settings_.secret = before.secret;
+  takeFromShared(before);
   endpoint_.beFoundAs(settings_.name);
   parts_.onSettings(settings_);
   for (const auto& [id, peer] : peers_) {
@@ -157,6 +158,27 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
   allowPorts();
   allowCommands();
   changed_ = true;
+}
+
+// Whoever a computer brought never keeps what was taken from that one.
+void Node::takeFromShared(const Settings& before) {
+  for (const auto& known : settings_.known) {
+    const auto old = std::ranges::find(before.known, known.key, &Known::key);
+    if (old == before.known.end() || old->may == known.may) {
+      continue;
+    }
+    for (auto& brought : settings_.known) {
+      if (brought.sharedBy != known.key) {
+        continue;
+      }
+      for (const auto right : {&session::May::screen, &session::May::input,
+                               &session::May::clipboard, &session::May::shell}) {
+        if (old->may.*right && !(known.may.*right)) {
+          brought.may.*right = false;
+        }
+      }
+    }
+  }
 }
 
 void Node::look(const bool active) {
@@ -498,7 +520,9 @@ void Node::close(const bool on) {
   if (on) {
     allowed_.clear();
     for (const auto& [id, peer] : peers_) {
-      if (peer->session && peer->session->theirs() == session::Access::allowed) {
+      using session::Access;
+      if (peer->session && (peer->session->theirs() == Access::allowed ||
+                            peer->session->theirs() == Access::asked)) {
         answer(peer->key, false);
       }
     }
@@ -617,7 +641,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
 }
 
 void Node::setScreens(std::vector<video::Screen> screens) {
-  screens_ = screens;
+  screens_ = std::move(screens);
   for (const auto& [id, peer] : peers_) {
     if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
       peer->session->setScreens(screens_, *link);
@@ -914,7 +938,9 @@ void Node::onClosed(const net::LinkId id, const Time now) {
       known->lastSeen = std::chrono::system_clock::now();
       parts_.onSettings(settings_);
     }
-    callAgainAt_[closed->key] = now;
+    if (settings_.find(closed->key) != nullptr) {
+      callAgainAt_[closed->key] = now;
+    }
     // One that is paired already can close a connection that it does not need.
     // Strangers can come and go, so only if one of the two people began to pair.
     const bool wasPairing = closed->weCalled || !closed->meeting.code().empty();

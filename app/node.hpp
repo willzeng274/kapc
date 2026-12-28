@@ -273,6 +273,7 @@ private:
   void findDirectWays();
   session::CommandHost& commandsOf(const net::Key& key);
   // As the settings say.
+  void takeFromShared(const Settings& before);
   void allowCommands();
   void updateCommands();
   session::PortHost& portsOf(const net::Key& key);
