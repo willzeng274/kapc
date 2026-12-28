@@ -1,0 +1,29 @@
+# Building
+
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, Wayland, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+
+```sh
+cmake --workflow --preset test           # build and test
+cmake --workflow --preset sanitize       # the same, checking memory and undefined behaviour
+cmake --workflow --preset sanitize-threads  # the same, checking that threads do not disturb each other
+cmake --workflow --preset windows-cross  # build for Windows with Zig, test in Wine
+cmake --build --preset debug --target format tidy  # with clang-format and clang-tidy
+```
+
+## Packages
+
+To make something to install, a disk image, an archive or a Debian package:
+
+```sh
+cmake --preset release
+cmake --build --preset release --target package
+cmake --build --preset release --target package-kaplet  # kaplet alone, on macOS
+```
+
+## Signing
+
+macOS asks again what kapc may do after each update, unless it is signed. For that, add `-DKAPC_SIGN_AS="Developer ID Application: ..."` to the first line.
+
+## Releases
+
+`tools/release.py --publish` makes the version in `CMakeLists.txt` available to others, for macOS, Windows and Debian. Its first lines say what it needs.
