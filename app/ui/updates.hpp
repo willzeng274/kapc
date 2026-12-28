@@ -9,14 +9,15 @@
 
 namespace ui {
 
-// Newer versions of kapc. They are looked for once a day, and put in place while nobody uses
-// this computer or the window.
+// Newer versions of kapc. On macOS they are looked for once a day, and put in place while nobody
+// uses this computer or the window. Elsewhere when someone asks for it.
 class Updates : public QObject {
   Q_OBJECT
   QML_ELEMENT
   QML_UNCREATABLE("There is only one.")
-  // Only a version that was made for others looks for newer ones.
+  // On macOS, only a version that was made for others looks for newer ones.
   Q_PROPERTY(bool works READ works CONSTANT)
+  Q_PROPERTY(bool canBeAutomatic READ canBeAutomatic CONSTANT)
   Q_PROPERTY(bool automatic READ isAutomatic WRITE setAutomatic NOTIFY changed)
 
 public:
@@ -26,15 +27,17 @@ public:
   ~Updates() override;
 
   [[nodiscard]] bool works() const { return native_ != nullptr; }
+  [[nodiscard]] bool canBeAutomatic() const;
   [[nodiscard]] bool isAutomatic() const;
   void setAutomatic(bool on);
 
 public slots:
-  // Shows what it finds.
+  // Shows what it finds, or tells it.
   void look();
 
 signals:
   void changed();
+  void told(const QString& what, bool isProblem);
 
 private:
   // Restarts kapc with the new version, as soon as that disturbs nobody.

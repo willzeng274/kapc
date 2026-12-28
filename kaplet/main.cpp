@@ -1,6 +1,7 @@
 #include "conversation.hpp"
 #include "events.hpp"
 #include "itself.hpp"
+#include "update.hpp"
 
 #include <desk.hpp>
 #include <desktop/permission.hpp>
@@ -35,7 +36,8 @@ constexpr std::string_view kUsage =
     "kaplet                     let the computers that are paired with this one use it\n"
     "kaplet join <invitation>   the same, and accept an invitation first\n"
     "kaplet pair <host>         the same, and pair with a code first\n"
-    "kaplet invite [address]    the same, and invite another computer first\n";
+    "kaplet invite [address]    the same, and invite another computer first\n"
+    "kaplet update              get the newest version\n";
 
 #ifdef __APPLE__
 constexpr std::string_view kStopKeys = "Control, Option, Command and Escape";
@@ -197,6 +199,15 @@ bool run(const Wish& wish) {
 int main(const int count, char** const arguments) {
   if (count == 2 && std::string_view{arguments[1]} == kaplet::kMaySeeScreen) {
     return desktop::isAllowed(desktop::Permission::seeScreen) ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
+  if (count == 2 && std::string_view{arguments[1]} == "update") {
+    try {
+      kaplet::update();
+      return EXIT_SUCCESS;
+    } catch (const std::exception& error) {
+      std::cerr << "kaplet was not updated: " << error.what() << ".\n";
+      return EXIT_FAILURE;
+    }
   }
   kaplet::actForItself(arguments);
   // Otherwise others could see windows that they cannot use, without knowing why.

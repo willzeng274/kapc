@@ -50,6 +50,10 @@ Application::Application(Options options)
                  view::Program::MessageKind::Problem);
   }
 
+  connect(&updates_, &Updates::told, &program_, [this](const auto& what, const bool isProblem) {
+    using Kind = view::Program::MessageKind;
+    program_.say(what, isProblem ? Kind::Problem : Kind::Info);
+  });
   connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
   desk_ = std::make_unique<app::Desk>(*node_, options_.screens);

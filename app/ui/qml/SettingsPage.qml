@@ -93,7 +93,7 @@ Flickable {
                 onAsked: on => page.preferences.virtualScreen = on
             }
             ToggleRow {
-                visible: page.updates.works
+                visible: page.updates.canBeAutomatic
                 text: qsTr("Update automatically")
                 hint: qsTr("Installs new versions while nobody uses this device")
                 on: page.updates.automatic

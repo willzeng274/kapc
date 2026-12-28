@@ -10,6 +10,7 @@ add_library(
   address.cpp
   arrivals.cpp
   crypto.cpp
+  $<IF:$<BOOL:${WIN32}>,download_windows.cpp,download_curl.cpp>
   endpoint.cpp
   handshake.cpp
   link.cpp
@@ -28,7 +29,7 @@ add_library(
 target_include_directories(net PUBLIC include)
 target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema journal monocypher plum Threads::Threads warnings)
 if(WIN32)
-  target_link_libraries(net PRIVATE bcrypt iphlpapi winhttp ws2_32)
+  target_link_libraries(net PRIVATE bcrypt iphlpapi urlmon winhttp ws2_32)
 else()
   find_package(CURL REQUIRED)
   target_link_libraries(net PRIVATE CURL::libcurl)

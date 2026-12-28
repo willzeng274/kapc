@@ -38,6 +38,9 @@ Updates::Updates(IsIdle isIdle, QObject* const parent)
 }
 Updates::~Updates() = default;
 
+bool Updates::canBeAutomatic() const {
+  return works();
+}
 bool Updates::isAutomatic() const {
   return works() && native_->controller.updater.automaticallyDownloadsUpdates;
 }
