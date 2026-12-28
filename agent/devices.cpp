@@ -23,6 +23,8 @@ constexpr auto kInvitedFor = std::chrono::hours{1};
 // Programs do not notice a click that is over at once.
 constexpr auto kHold = 30ms;
 constexpr int kDragSteps = 12;
+// Devices that are there connect well within this time after the start.
+constexpr auto kFirstLook = 1s;
 // Only just after the start is there no connection to the relay yet.
 constexpr auto kRelayPatience = 5s;
 constexpr auto kLookAtRelayEvery = 50ms;
@@ -82,9 +84,15 @@ Devices::Devices(Options options)
             options_.usesRelay} {}
 
 std::vector<app::Computer> Devices::list() {
-  const std::scoped_lock lock{mutex_};
+  std::unique_lock lock{mutex_};
   std::vector<app::Computer> known;
-  std::ranges::copy_if(view_.computers, std::back_inserter(known), &app::Computer::known);
+  changed_.wait_until(lock, startedAt_ + kFirstLook, [&] {
+    known.clear();
+    std::ranges::copy_if(view_.computers, std::back_inserter(known), &app::Computer::known);
+    return known.size() >= options_.settings.known.size() &&
+           std::ranges::all_of(known,
+                               [](const auto& one) { return one.stage == Stage::connected; });
+  });
   return known;
 }
 
@@ -325,7 +333,7 @@ session::ElementsGuest::Content Devices::ask(const net::Key& key, const app::Nod
       outcome != nullptr && !outcome->why.empty()) {
     auto why = outcome->why + ".";
     why.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(why.front())));
-    throw Problem{find(idOf(key)).isOurTurn ? why : why + " " + std::string{kWhenItGoesOn}};
+    throw Problem{outcome->isTaken ? why + " " + std::string{kWhenItGoesOn} : why};
   }
   return std::move(**answer);
 }

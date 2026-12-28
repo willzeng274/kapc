@@ -383,6 +383,14 @@ TEST_CASE("nothing that an agent sends ends the program") {
   }
 }
 
+TEST_CASE("an agent knows its devices from the start") {
+  app::Settings settings{.secret = net::makeKeyPair().secret, .name = "Kap", .known = {}};
+  settings.known.push_back({.key = net::makeKeyPair().open, .name = "Laptop"});
+  agent::Devices devices{
+      {.settings = settings, .onSettings = [](const auto&) {}, .usesRelay = false}};
+  CHECK(devices.list().size() == 1);
+}
+
 TEST_CASE("a device that was used can be removed") {
   Pair pair;
   pair.join();

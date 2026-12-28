@@ -527,11 +527,13 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     });
   };
   const auto refuses = [&](const std::uint32_t number, const std::uint32_t window) {
-    const auto why = ask_ && mayAct_ ? ask_(window) : std::string{};
-    if (!why.empty()) {
-      link.send(net::Stream::bulk, sorry(number, why));
+    if (!ask_ || !mayAct_ || ask_(window)) {
+      return false;
     }
-    return !why.empty();
+    link.send(
+        net::Stream::bulk,
+        toBytes(Acted{.number = number, .why = "the person there took it over", .taken = true}));
+    return true;
   };
   if (const auto ask = kapb::decode<AskWindows>(message)) {
     start(ask->number, mayRead_,

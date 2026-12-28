@@ -929,7 +929,9 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   auto& session = *peer.session;
   const auto before = session.ours();
   const auto theirsBefore = session.theirs();
+  const bool wasOurTurn = session.isOurTurn();
   session.on(event, link, now);
+  changed_ |= session.isOurTurn() != wasOurTurn;
 
   for (const auto& answer : session.answers()) {
     if (const auto asked = peer.asked.extract(answer.number)) {
@@ -1431,10 +1433,11 @@ std::vector<Computer> Node::describe() {
     computer.path = pathTo(peer->address);
     if (!peer->session) {
       const auto stage = peer->meeting.stage();
-      computer.stage = stage == Meet::typeCode        ? Stage::typeCode
-                       : stage == Meet::showCode      ? Stage::showCode
-                       : peer->meeting.code().empty() ? Stage::calling
-                                                      : Stage::waiting;
+      computer.stage = stage == Meet::typeCode         ? Stage::typeCode
+                       : stage == Meet::showCode       ? Stage::showCode
+                       : !peer->meeting.code().empty() ? Stage::waiting
+                       : computer.known                ? Stage::away // Soon not any more.
+                                                       : Stage::calling;
       if (stage == Meet::showCode) {
         computer.code = peer->meeting.code();
       }

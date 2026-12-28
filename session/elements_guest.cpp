@@ -136,7 +136,7 @@ std::uint32_t ElementsGuest::use(const std::uint32_t window, const Use& what, ne
 
 std::optional<ElementsGuest::Answer> ElementsGuest::on(const net::ByteView message) {
   if (const auto acted = kapb::decode<Acted>(message)) {
-    return Answer{acted->number, Outcome{std::string{acted->why}}};
+    return Answer{acted->number, Outcome{std::string{acted->why}, acted->taken}};
   }
   if (const auto awaited = kapb::decode<session::Awaited>(message)) {
     return Answer{awaited->number, Awaited{.happened = awaited->happened,

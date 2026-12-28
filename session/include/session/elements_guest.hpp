@@ -17,6 +17,7 @@ namespace session {
 // Of something that was done.
 struct Outcome {
   std::string why{}; // It did not work. Empty if it did.
+  bool isTaken{};    // Because the person there uses it now.
 };
 
 // Asks what is in the windows of another computer. Each question gets a number, and one answer.
