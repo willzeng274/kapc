@@ -452,3 +452,100 @@ message Introduce = 69 {
   until: u64               # Seconds since 1970. 0 if it does not end.
   added shell: bool
 }
+
+# ---- what is in windows ----
+#
+# As screen readers know it, for programs and for searching. May be read by whoever may see the
+# screen, and used by whoever may use the mouse and keyboard. Questions are in the input stream, so
+# they follow what was done before.
+
+message AskWindows = 90 {
+  number: u32
+}
+
+struct WindowAt {
+  id: u32
+  left: i32
+  top: i32
+  width: u32
+  height: u32
+  app: u32                 # Bytes of its text.
+  title: u32
+  front: u8                # 1 if it has the keyboard.
+}
+
+message Windows = 91 {
+  number: u32
+  windows: list<WindowAt, 1024>
+  texts: string<2000000>   # The app and title of each, without anything in between.
+}
+
+message AskElements = 92 {
+  number: u32
+  window: u32
+  calm: u32                # Not before nothing changed in it for so many milliseconds,
+  most: u32                # but no longer than this in all.
+}
+
+struct ElementAt {
+  id: u32                  # The same for as long as it exists.
+  parent: u32              # Comes before it. 0 for the first.
+  left: i32
+  top: i32
+  width: u32
+  height: u32
+  name: u32                # Bytes of its text.
+  value: u32
+  role: u8                 # As in elements::Role.
+  flags: u8                # 1 enabled, 2 focused, 4 selected, 8 can be pressed, 16 can be filled.
+}
+
+message Elements = 93 {
+  number: u32
+  whole: bool              # False if there was more than this.
+  elements: list<ElementAt, 4000>
+  texts: string<8000000>   # The name and value of each.
+}
+
+enum What : u8 {
+  press = 1
+  menu = 2                 # As the right mouse button does.
+  focus = 3
+  fill = 4                 # Replaces what is in it.
+  show = 5                 # Scrolls to it.
+  type = 6                 # Presses keys, and stops when they would go somewhere else.
+  secret = 7               # Puts it in place of what is there, but only in a password field.
+}
+
+message ActOn = 94 {
+  number: u32
+  window: u32
+  element: u32
+  what: What
+  text: string<1000000>
+}
+
+# After ActOn, and for a question that has no other answer.
+message Acted = 95 {
+  number: u32
+  why: string<500>         # Why it did not work. Empty if it did.
+}
+
+# Answered as soon as it is so, or when the time is over. The device looks by itself.
+message AwaitElement = 96 {
+  number: u32
+  window: u32              # 0 for any of the app that is in front.
+  role: u8                 # 0 for any.
+  gone: bool               # Whether to wait until there is none like this any more.
+  steady: u32              # It has to be so for this many milliseconds.
+  most: u32                # Milliseconds
+  app: string<200>         # In place of the one in front. Empty if window says it.
+  name: string<1000>       # What its name or content has in it, in large or small letters.
+}
+
+message Awaited = 97 {
+  number: u32
+  happened: bool           # False if the time was over.
+  window: u32              # With the element that is there, or 0.
+  element: u32
+}

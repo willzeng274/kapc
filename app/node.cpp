@@ -142,6 +142,7 @@ struct Node::Peer {
   std::shared_ptr<const desktop::Pointer> pointer;
   Time since{};
   std::vector<std::pair<std::uint32_t, OnSettled>> settling;
+  std::map<std::uint32_t, OnAnswer> asked;
 };
 
 // All addresses of one computer at once. The first that answers wins.
@@ -615,6 +616,14 @@ void Node::settle(const net::Key& key, const std::chrono::milliseconds calm,
   }
 }
 
+void Node::ask(const net::Key& key, const Ask& question, OnAnswer done) {
+  if (auto* const link = linkTo(key)) {
+    auto& peer = *find(key);
+    peer.session->controller().sendMove(*link);
+    peer.asked.emplace(question(peer.session->elements(), *link), std::move(done));
+  }
+}
+
 void Node::say(const net::Key& key, std::string text) {
   auto& chat = chats_[key];
   chat.say(std::move(text), linkTo(key));
@@ -877,6 +886,11 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   const auto theirsBefore = session.theirs();
   session.on(event, link, now);
 
+  for (const auto& answer : session.answers()) {
+    if (const auto asked = peer.asked.extract(answer.number)) {
+      asked.mapped()(answer.content);
+    }
+  }
   followIntroduction(peer);
   if (const auto reach = session.reach()) {
     endpoint_.offer(peer.id, *reach);

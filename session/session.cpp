@@ -19,7 +19,8 @@ constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
-      control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices} {}
+      control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices},
+      elementsHere_{parts.wake, parts.makeReader, parts.makeInjector} {}
 
 void Session::askToUse(net::Link& link) {
   ours_ = Access::asked;
@@ -42,7 +43,13 @@ void Session::applyPause(net::Link& link) {
   host_.pause(isPaused);
   control_.pause(isPaused, link);
   sound_.pauseForThem(isPaused);
+  allowElements();
   showControl();
+}
+
+void Session::allowElements() {
+  const bool isOn = !pausedForThem_.isOn();
+  elementsHere_.allow(isOn && may_.screen, isOn && may_.input);
 }
 
 void Session::stopShowing(net::Link& link) {
@@ -140,6 +147,7 @@ void Session::setMay(const May& may, net::Link& link) {
   sound_.allowSystem(may.screen);
   control_.allow(may.input, link);
   showControl();
+  allowElements();
 }
 
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
@@ -245,7 +253,7 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
     showControl();
     return true;
   }
-  return host_.on(message, link, now) || sound_.on(message);
+  return host_.on(message, link, now) || sound_.on(message) || elementsHere_.on(message, link);
 }
 
 void Session::on(const net::Event& event, net::Link& link, const net::Time now) {
@@ -253,6 +261,10 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
     return sound_.onDatagram(datagram->data, theirs_ == Access::allowed);
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
+  if (auto answer = ElementsGuest::on(message)) {
+    answers_.push_back(std::move(*answer));
+    return;
+  }
   if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message, link) ||
       viewer_.on(stream, message, now)) {
     return;
@@ -266,6 +278,7 @@ net::Time Session::update(net::Link& link, const net::Time now) {
   viewer_.update(link);
   controller_.update(link);
   sound_.update(link);
+  elementsHere_.update(link);
   const bool wasControlled = control_.isControlled();
   const auto next = control_.update(link, now);
   if (control_.isControlled() != wasControlled) {

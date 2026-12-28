@@ -6,6 +6,8 @@
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
 #include <session/controller.hpp>
+#include <session/elements_guest.hpp>
+#include <session/elements_host.hpp>
 #include <session/invitation.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
@@ -77,6 +79,7 @@ public:
     ControlHost::Make makeInjector = input::Injector::make;
     ControlHost::Look look = desktop::currentPointer;
     SoundShare::Devices devices = SoundShare::realDevices();
+    ElementsHost::Make makeReader = elements::Reader::make;
   };
   explicit Session(const Parts& parts);
 
@@ -87,6 +90,9 @@ public:
   [[nodiscard]] Access ours() const { return ours_; }
   ScreenViewer& viewer() { return viewer_; }
   Controller& controller() { return controller_; }
+  ElementsGuest& elements() { return elementsThere_; }
+  // What came since the last call.
+  [[nodiscard]] std::vector<ElementsGuest::Answer> answers() { return std::exchange(answers_, {}); }
   void pause(bool on, net::Link& link);
   [[nodiscard]] const Pause& paused() const { return paused_; }
   // Whether the other computer ended this since the last call.
@@ -175,6 +181,7 @@ private:
   void stopForThem();
   void showControl();
   void applyPause(net::Link& link);
+  void allowElements();
 
   Access ours_{};
   Access theirs_{};
@@ -197,6 +204,9 @@ private:
   Controller controller_;
   ClipboardShare clipboard_;
   SoundShare sound_;
+  ElementsHost elementsHere_;
+  ElementsGuest elementsThere_;
+  std::vector<ElementsGuest::Answer> answers_;
 };
 
 } // namespace session

@@ -230,6 +230,10 @@ public:
   using OnSettled = std::function<void(bool isCalm)>;
   void settle(const net::Key& key, std::chrono::milliseconds calm, std::chrono::milliseconds most,
               OnSettled done);
+  // The same with the answer to a question about what is in the windows there.
+  using Ask = std::function<std::uint32_t(session::ElementsGuest&, net::Link&)>;
+  using OnAnswer = std::function<void(const session::ElementsGuest::Content&)>;
+  void ask(const net::Key& key, const Ask& question, OnAnswer done);
 
   // Arrives when the other computer can be reached.
   void say(const net::Key& key, std::string text);
