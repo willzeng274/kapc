@@ -107,7 +107,9 @@ void Program::set(const app::View& view) {
   users_.set(users);
   updateNearby();
   const bool isUsed = !users.empty();
-  if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_) {
+  if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_ ||
+      view.isClosed != isStopped_) {
+    isStopped_ = view.isClosed;
     used_ = used;
     isUsed_ = isUsed;
     asking_ = asking;
@@ -199,6 +201,12 @@ QString Program::whyNotClose() const {
     return tr("Finish or cancel pairing before closing kapc.");
   }
   return {};
+}
+
+void Program::setStopped(const bool on) {
+  tell_([on](app::Node& node) { node.close(on); });
+  say(on ? tr("Stopped. Nobody can use this computer now.")
+         : tr("Others can use this computer again."));
 }
 
 bool Program::act(const app::Action action) {

@@ -12,7 +12,7 @@ Two computers that cannot reach each other, because both are behind a router, ca
 
 From there they look for a direct way, which is faster. Each asks public servers how it looks from outside (STUN) and its router for a port (PCP, NAT-PMP or UPnP), and tells the other one through the encrypted connection. Then both try all addresses at the same time. The first that answers is used, and the relay takes over again when it ends. This only happens while there is nothing but the relay. It works with most routers at home. Where one gives a new port for each destination, as in many companies and mobile networks, it needs the other side to open one, and otherwise the relay stays. `KAPC_STUN` names other servers.
 
-On macOS, the settings of kapc show what the system still has to allow. Control, Option, Command and Escape together give the keyboard back to the computer you sit at.
+On macOS, the settings of kapc show what the system still has to allow. While you use another computer, Control, Option, Command and Escape together give the keyboard back to the one you sit at.
 
 Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings. Running commands and sharing this computer are off until someone allows them.
 
@@ -33,7 +33,7 @@ kaplet join <invitation>  # pair with the one that made it, without a code
 
 An invitation works once and for an hour. A computer that comes with one may do nothing at first. kaplet asks in the terminal the first time that it wants to see the screen or use the mouse and keyboard, and only then asks the system, one thing at a time. Without a terminal, everything new is refused.
 
-Control, Option, Command and Escape together stop everyone who uses the computer, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+In kaplet and in kapc, Control, Option, Command and Escape together stop everyone who uses the computer, also commands and ports, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
 
 kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
 

@@ -113,7 +113,12 @@ void Application::showPictures() {
 
 void Application::look() {
   requests_.look(needed_);
-  lookTimer_.start(desk_->look());
+  // While this computer uses another one, the same keys give the keyboard back.
+  if (stopKey_.wasPressed() && program_.used() == nullptr) {
+    program_.setStopped(!program_.isStopped());
+  }
+  constexpr std::chrono::milliseconds kLookAtKeysEvery{250};
+  lookTimer_.start(std::min(desk_->look(), kLookAtKeysEvery));
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {

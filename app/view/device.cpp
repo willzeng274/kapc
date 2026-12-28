@@ -92,12 +92,14 @@ QString Device::connection() const {
   if (!isOnline()) {
     return tr("Offline");
   }
-  return tr("%1 · %2 ms")
-      .arg(computer_.path == app::Path::relay       ? tr("Relay")
-           : computer_.path == app::Path::tailscale ? tr("Tailscale")
-           : computer_.path == app::Path::direct    ? tr("Direct")
-                                                    : tr("LAN"))
-      .arg(std::lround(milliseconds(computer_.roundTrip)));
+  const auto running = static_cast<int>(computer_.commands.size());
+  return (running > 0 ? tr("Runs commands here (%1) · ").arg(running) : QString{}) +
+         tr("%1 · %2 ms")
+             .arg(computer_.path == app::Path::relay       ? tr("Relay")
+                  : computer_.path == app::Path::tailscale ? tr("Tailscale")
+                  : computer_.path == app::Path::direct    ? tr("Direct")
+                                                           : tr("LAN"))
+             .arg(std::lround(milliseconds(computer_.roundTrip)));
 }
 
 QString Device::localAddress() const {

@@ -397,3 +397,25 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
     CHECK(known.front().may == session::May{.input = false, .clipboard = false});
   }
 }
+
+TEST_CASE("someone stops everyone who uses their computer, and lets them back in") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  const auto isUsing = [&] {
+    auto* const used = two.laptop.program->program().used();
+    return used != nullptr && used->state() == view::Device::State::Shown;
+  };
+  atLaptop.press("Control screen");
+  atDesk.press("Allow");
+  REQUIRE(waitFor(isUsing));
+
+  two.desk.program->program().setStopped(true); // As the keys do.
+  CHECK(waitFor([&] { return atDesk.sees("Stopped. Nobody can use this computer."); }));
+  CHECK(waitFor([&] { return !isUsing(); }));
+  atDesk.takePicture("stopped");
+  atDesk.press("Allow again");
+  CHECK(waitFor([&] { return !atDesk.sees("Stopped. Nobody can use this computer."); }));
+  CHECK(!two.desk.program->program().isStopped());
+}

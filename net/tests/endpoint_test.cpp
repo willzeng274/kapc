@@ -216,3 +216,38 @@ TEST_CASE("another thread can end the wait") {
   CHECK(Clock::now() - start < 5s);
   waker.join();
 }
+
+TEST_CASE("a socket that hears nothing starts anew on its port") {
+  auto socket = net::Socket::open(0, 100ms);
+  auto other = net::Socket::open(0);
+  REQUIRE((socket && other));
+  const auto port = socket->port();
+  const auto nobody = net::lookUp("127.0.0.1", 9).front();
+  const auto to = net::lookUp("127.0.0.1", port).front();
+  const auto run = [&](const std::chrono::milliseconds time, const auto& each) {
+    for (const auto end = Clock::now() + time; Clock::now() < end;) {
+      each();
+      socket->wait(Clock::now() + 5ms);
+      while (socket->receive()) {
+      }
+    }
+  };
+  // Silence is fine as long as it says nothing itself.
+  run(300ms, [] {});
+  CHECK(socket->restarts() == 0);
+  run(1s, [&] { socket->send(nobody, net::Bytes(1)); });
+  CHECK(socket->restarts() >= 1);
+  CHECK(socket->restarts() <= 4); // Less and less often.
+  CHECK(socket->port() == port);
+
+  bool isHeard = false;
+  const auto end = Clock::now() + 2s;
+  while (!isHeard && Clock::now() < end) {
+    other->send(to, net::Bytes(3));
+    socket->wait(Clock::now() + 20ms);
+    while (const auto received = socket->receive()) {
+      isHeard = isHeard || received->packet.size() == 3;
+    }
+  }
+  CHECK(isHeard);
+}
