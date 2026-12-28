@@ -3,6 +3,7 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace session {
@@ -12,6 +13,17 @@ namespace {
 // leave room to retransmit lost packets.
 constexpr auto kInputLimit = std::chrono::milliseconds{2000};
 constexpr auto kCheckInterval = kInputLimit / 4;
+
+// Some windows, such as the one of macOS for Touch ID, ignore a press when the pointer only just
+// got there, or when it is over at once. The network can take away the time that was in between.
+constexpr auto kSettle = std::chrono::milliseconds{30};
+// A person is slower than this before a click, and does not have to wait.
+constexpr double kJump = 10;
+constexpr std::size_t kMostLater = 256;
+
+template <typename... Messages> bool isOneOf(const net::ByteView message) {
+  return (kapb::decode<Messages>(message).has_value() || ...);
+}
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
@@ -23,7 +35,7 @@ constexpr auto kCheckPermissionEvery = std::chrono::seconds{1};
 } // namespace
 
 void ControlHost::start(net::Link& link) {
-  injector_.reset(); // Release held keys even on a second TakeControl.
+  letGo(); // Release held keys even on a second TakeControl.
   injector_ = make();
   checkedAt_ = net::Time::min();
   expires_ = net::Time::max();
@@ -37,7 +49,7 @@ void ControlHost::start(net::Link& link) {
 void ControlHost::allow(const bool on, net::Link& link) {
   isAllowed_ = on;
   if (!on && injector_) {
-    injector_.reset();
+    letGo();
     send(Controlled{.allowed = false}, net::Stream::input, link);
   }
   checkPermissionAt_ = {};
@@ -47,7 +59,7 @@ void ControlHost::pause(const bool on, net::Link& link) {
   if (std::exchange(isPaused_, on) == on) {
     return;
   }
-  injector_.reset();
+  letGo();
   if (!on && isWanted_) {
     start(link);
   }
@@ -56,6 +68,7 @@ void ControlHost::pause(const bool on, net::Link& link) {
 void ControlHost::checkInput(net::Link& link, const net::Time now) {
   if (now >= expires_) {
     injector_->releaseAll();
+    later_.clear();
     blocked_ = true;
     waiting_ = false;
     expires_ = net::Time::max();
@@ -94,50 +107,102 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   if (blocked_) {
     return false;
   }
+  if (!later_.empty()) {
+    if (!isUse(message)) {
+      return false;
+    }
+    later_.emplace_back(message.begin(), message.end());
+    return true;
+  }
+  const auto used = use(message, now);
+  if (used == Used::later) {
+    later_.emplace_back(message.begin(), message.end());
+  }
+  return used != Used::no;
+}
+
+bool ControlHost::isUse(const net::ByteView message) {
+  return isOneOf<Move, Press, Type, Write, Scroll, Pinch>(message);
+}
+
+void ControlHost::letGoOfKeys() {
+  later_.clear();
+  if (injector_) {
+    injector_->releaseAll();
+  }
+}
+
+void ControlHost::useLater(const net::Time now) {
+  while (!later_.empty()) {
+    if (use(later_.front(), now) == Used::later) {
+      return;
+    }
+    later_.pop_front();
+  }
+}
+
+ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time now) {
+  const auto used = useNow(message, now);
+  if (used == Used::yes) {
+    usedAt_ = now;
+  }
+  return used;
+}
+
+ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Time now) {
   if (const auto move = kapb::decode<Move>(message)) {
     const auto screen = std::ranges::find(screens_, move->screen, &video::Screen::id);
     if (injector_ && screen != screens_.end()) {
-      injector_->move(screen->left + move->x / kWhole * screen->place.width,
-                      screen->top + move->y / kWhole * screen->place.height);
+      const double x = screen->left + move->x / kWhole * screen->place.width;
+      const double y = screen->top + move->y / kWhole * screen->place.height;
+      if (!place_ || std::hypot(x - place_->first, y - place_->second) > kJump) {
+        settledAt_ = now + kSettle;
+      }
+      place_ = {x, y};
+      injector_->move(x, y);
     }
-    return true;
+    return Used::yes;
   }
   if (const auto press = kapb::decode<Press>(message)) {
+    if (now < settledAt_ && later_.size() < kMostLater) {
+      return Used::later;
+    }
     if (injector_) {
       injector_->button(static_cast<input::Button>(press->button), press->down, press->clicks);
+      settledAt_ = now + kSettle;
     }
-    return true;
+    return Used::yes;
   }
   if (const auto type = kapb::decode<Type>(message)) {
     if (injector_) {
       injector_->key(type->key, type->down);
     }
-    return true;
+    return Used::yes;
   }
   if (const auto write = kapb::decode<Write>(message)) {
     if (injector_) {
       injector_->write(std::string{write->text});
     }
-    return true;
+    return Used::yes;
   }
   if (const auto scroll = kapb::decode<Scroll>(message)) {
     if (injector_) {
       injector_->scroll(scroll->right, scroll->down, scroll->smooth);
     }
-    return true;
+    return Used::yes;
   }
   if (const auto pinch = kapb::decode<Pinch>(message)) {
     if (injector_) {
       injector_->pinch(static_cast<input::Phase>(pinch->phase), pinch->larger / kMillion);
     }
-    return true;
+    return Used::yes;
   }
-  return false;
+  return Used::no;
 }
 
 void ControlHost::checkPermission(net::Link& link) {
   if (injector_ && !injector_->isAllowed()) {
-    injector_.reset();
+    letGo();
     send(Controlled{.allowed = false}, net::Stream::input, link);
   } else if (!injector_ && make()) {
     start(link);
@@ -156,6 +221,7 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
     return checkPermissionAt_;
   }
   checkInput(link, now);
+  useLater(now);
   if (now >= lookAt_) {
     lookAt_ = now + kLookEvery;
     auto pointer = look_();
@@ -170,7 +236,8 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
       pointer_ = std::move(pointer);
     }
   }
-  return std::min({lookAt_, expires_, checkPermissionAt_});
+  return std::min(
+      {lookAt_, expires_, checkPermissionAt_, later_.empty() ? net::Time::max() : settledAt_});
 }
 
 } // namespace session

@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace agent {
+namespace image {
 
 struct Image {
   std::string jpeg;
@@ -28,7 +28,9 @@ struct Part {
 
 // Whether someone would see no difference. What compressing a video changes does not count.
 [[nodiscard]] bool looksSame(const video::Picture& before, const video::Picture& after);
+[[nodiscard]] bool looksSame(const video::Picture& before, const video::Picture& after,
+                             const Part& part);
 
 [[nodiscard]] std::string toBase64(const std::string& bytes);
 
-} // namespace agent
+} // namespace image

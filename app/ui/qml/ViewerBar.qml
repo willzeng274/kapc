@@ -23,10 +23,20 @@ SessionBar {
     dotName: isShown ? qsTr("Connected") : qsTr("Not shown now")
     text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
         : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
+        : device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
+        : device?.whoWorks ? qsTr("%1, %2").arg(device.name).arg(device.whoWorks)
         : device?.name ?? ""
     textColor: isKeyboardKept || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
 
     BarDivider {}
+    ActionButton {
+        visible: (bar.device?.whoWorks ?? "") !== ""
+        small: true
+        kind: bar.device?.whoWaits ? ActionButton.Primary : ActionButton.Quiet
+        text: bar.device?.whoWaits ? qsTr("Give back") : qsTr("Take over")
+        hint: bar.device?.whoWaits ? qsTr("It goes on where it was") : qsTr("It stops until you give it back")
+        onTriggered: bar.device.takeOver(!bar.device.whoWaits)
+    }
     IconButton {
         iconName: bar.device?.paused ? "play" : "pause"
         hint: bar.device?.paused ? qsTr("Resume") : qsTr("Pause")

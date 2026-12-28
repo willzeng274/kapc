@@ -32,6 +32,9 @@ QRect FloatingWindow::placeOf(const QQuickItem* const item) const {
 }
 
 QPoint FloatingWindow::origin() const {
+  if (place_ == At) {
+    return beside_.topLeft();
+  }
   if (place_ == Beside) {
     const auto* const there = QGuiApplication::screenAt(beside_.center());
     const auto room = (there != nullptr ? there : screen())->geometry();

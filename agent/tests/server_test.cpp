@@ -1,6 +1,6 @@
 #include <answers.hpp>
 #include <calls.hpp>
-#include <image.hpp>
+#include <image/image.hpp>
 #include <server.hpp>
 
 #include <native.hpp>
@@ -20,6 +20,10 @@ namespace {
 struct Log {
   std::mutex mutex;
   std::vector<std::string> lines;
+  // How the app is.
+  std::atomic<bool> hasPassword{};
+  std::atomic<bool> showsPassword{};
+  std::atomic<bool> isLate{}; // Its button is not there yet.
   void add(const std::string& line) {
     const std::scoped_lock lock{mutex};
     lines.push_back(line);
@@ -53,9 +57,115 @@ private:
   Log& log_;
 };
 
+// An app with a field and a button that adds what is in the field.
+class Notes final : public elements::Reader {
+public:
+  explicit Notes(Log& log) : log_{log} {}
+  std::vector<elements::Window> windows() override {
+    if (isClosed_) {
+      return {};
+    }
+    return {{.id = 5, .app = "Notes", .title = "All", .isFront = true}};
+  }
+  elements::Tree read(std::uint32_t) override {
+    using elements::Role;
+    if (isClosed_) {
+      throw elements::Problem{"it is not there any more, so read the window again"};
+    }
+    elements::Tree tree{
+        .elements = {{.id = 1, .role = Role::window, .name = "All"},
+                     {.id = 2, .parent = 1, .role = Role::field, .value = text_, .canFill = true}}};
+    if (!log_.isLate) {
+      tree.elements.push_back(
+          {.id = 3, .parent = 1, .role = Role::button, .name = "Add", .canPress = true});
+    }
+    if (log_.hasPassword) {
+      tree.elements.push_back({.id = 4,
+                               .parent = 1,
+                               .role = log_.showsPassword ? Role::field : Role::password,
+                               .name = "Password",
+                               .value = log_.showsPassword ? password_ : std::string{},
+                               .canFill = true});
+    }
+    for (std::uint32_t id = 10; id < 40; ++id) {
+      tree.elements.push_back({.id = id, .parent = 1, .role = Role::row, .name = "An old note"});
+    }
+    for (std::uint32_t at = 0; at < notes_.size(); ++at) {
+      tree.elements.push_back({.id = 100 + at, .parent = 1, .role = Role::row, .name = notes_[at]});
+    }
+    return tree;
+  }
+  void act(std::uint32_t, const std::uint32_t element, const elements::Act act,
+           const std::string& text) override {
+    if (element == 2 && act == elements::Act::fill) {
+      text_ = text;
+    } else if (element == 4 && act == elements::Act::fill) {
+      password_ = text;
+      log_.add("password " + text);
+    } else if (element == 3 && act == elements::Act::press) {
+      notes_.push_back(std::exchange(text_, {}));
+    } else if (element == 3 && act == elements::Act::menu) {
+      log_.add("menu");
+    } else if (element == 10 && act == elements::Act::press) {
+      isClosed_ = true;
+    } else {
+      throw elements::Problem{"the app cannot do this with it"};
+    }
+  }
+
+  Field field(std::uint32_t, const std::uint32_t element) override {
+    using elements::Role;
+    return {.role = element == 4 && !log_.showsPassword ? Role::password : Role::field,
+            .hasKeyboard = element == 2};
+  }
+  std::string keyboardOwner() override { return "field in Notes"; }
+  void bringToFront(std::uint32_t) override { log_.add("front"); }
+
+private:
+  Log& log_;
+  bool isClosed_{};
+  std::string password_;
+  std::string text_;
+  std::vector<std::string> notes_;
+};
+
+// Its window, behind others.
+class NotesBehind final : public behind::Hands {
+public:
+  explicit NotesBehind(Log& log) : log_{log} {}
+  video::Picture picture(const elements::Window&) override {
+    return video::fromPixels(std::vector<std::uint32_t>(200 * 100, 0xFFFFFFFF), {200, 100});
+  }
+  void click(const elements::Window&, const behind::Place& at, input::Button, int) override {
+    log_.add("behind click " + std::to_string(std::lround(at.x * 1000)) + " " +
+             std::to_string(std::lround(at.y * 1000)));
+  }
+  void drag(const elements::Window&, const behind::Place&, const behind::Place&) override {
+    log_.add("behind drag");
+  }
+  void scroll(const elements::Window&, const behind::Place&, int, const int down) override {
+    log_.add("behind scroll " + std::to_string(down));
+  }
+  void press(const elements::Window&, const std::vector<input::Key>& keys) override {
+    log_.add("behind press " + std::to_string(keys.size()));
+  }
+  void write(const elements::Window&, const std::string& text) override {
+    log_.add("behind write " + text);
+  }
+  void open(const std::string& app, const std::string& what) override {
+    log_.add("open " + app + " " + what);
+  }
+
+private:
+  Log& log_;
+};
+
 // A device whose person allows what a test wants.
 struct Device {
   Log log;
+  // What someone there does by themselves.
+  std::atomic<net::Time> pressedAt{net::Clock::now() - 1h};
+  std::atomic<std::uint32_t> pressedIn{1};
   std::atomic<int> width{640};
   app::NodeThread node;
 
@@ -79,24 +189,30 @@ struct Device {
   }
   session::Session::Parts parts() {
     const auto silence = [](const auto&) { return std::make_shared<int>(); };
-    return {.wake = {},
-            .onPicture = {},
-            .take =
-                [](const auto& wanted, const auto& onPicture) {
-                  const video::Size size =
-                      wanted.screen == 7 ? video::Size{640, 360} : video::Size{320, 180};
-                  onPicture(video::fromPixels(
-                      std::vector<std::uint32_t>(static_cast<std::size_t>(size.width * size.height),
-                                                 0xFF336699),
-                      size));
-                  return std::make_shared<session::ScreenHost::Pictures>();
-                },
-            .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
-            .look = [] { return std::nullopt; },
-            .devices = {.system = silence,
-                        .microphone = silence,
-                        .speaker = silence,
-                        .voice = silence}};
+    return {
+        .wake = {},
+        .onPicture = {},
+        .take =
+            [](const auto& wanted, const auto& onPicture) {
+              const video::Size size =
+                  wanted.screen == 7 ? video::Size{640, 360} : video::Size{320, 180};
+              onPicture(video::fromPixels(
+                  std::vector<std::uint32_t>(static_cast<std::size_t>(size.width * size.height),
+                                             0xFF336699),
+                  size));
+              return std::make_shared<session::ScreenHost::Pictures>();
+            },
+        .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
+        .look = [] { return std::nullopt; },
+        .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
+        .makeReader = [this] { return std::make_unique<Notes>(log); },
+        .makeHands = [this] { return std::make_unique<NotesBehind>(log); },
+        .lookForPerson =
+            [this] {
+              const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(
+                  net::Clock::now() - pressedAt.load());
+              return desktop::LastInput{.sinceMove = 1h, .sincePress = since, .front = pressedIn};
+            }};
   }
   void allow(const session::May& may) {
     node.tell([may](app::Node& each) {
@@ -167,7 +283,7 @@ TEST_CASE("an agent finds out what it can do") {
   CHECK(start["capabilities"].contains("tools"));
   CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
   const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
-  CHECK(tools.size() == 9);
+  CHECK(tools.size() == 10);
   // Before 2026-07-28 both agreed on a version first, and since then each message has one.
   CHECK(pair.ask("initialize", {{"protocolVersion", "1999-01-01"}})["result"]["protocolVersion"] ==
         "2025-11-25");
@@ -329,6 +445,259 @@ TEST_CASE("several things are done at once, and only shown if something changed"
   CHECK(use({7})["isError"] == true);
 }
 
+TEST_CASE("an agent can read a window and use what is in it by number") {
+  Pair pair;
+  pair.join();
+  CHECK(pair.call("read", {{"device", "Laptop"}})["isError"] == true);
+  pair.laptop.allow({});
+  const auto read = [&](json given) {
+    given["device"] = "Laptop";
+    return Pair::textOf(pair.call("read", given));
+  };
+  CHECK(read({}) == "5 Notes: All (in front)\n");
+  const auto all = read({{"window", 5}});
+  CHECK(all.starts_with("1 window All\n 2 field\n 3 button Add\n 10 row An old note\n"));
+  CHECK(read({{"window", 5}}) == "Nothing changed in this window.");
+  CHECK(read({{"window", 5}, {"all", true}}) == all);
+
+  const auto use = [&](const json& steps, const bool withWindow = true) {
+    json given{{"device", "Laptop"}, {"steps", steps}};
+    if (withWindow) {
+      given["window"] = 5;
+    }
+    return pair.call("use", given);
+  };
+  const json write{{"fill", {{"element", 2}, {"text", "Buy milk"}}}};
+  CHECK(Pair::textOf(use(json::array({write}))) == "~ 2 field = Buy milk\n");
+  CHECK(Pair::textOf(use({{{"click", {{"element", 3}}}}})) == "~ 2 field\n+ 100 row Buy milk\n");
+  use({{{"click", {{"element", 3}, {"button", "right"}}}}});
+  CHECK(pair.laptop.log.has("menu"));
+
+  const auto failed = use({write, {{"click", {{"element", 2}}}}});
+  CHECK(failed["isError"] == true);
+  CHECK(Pair::textOf(failed) == "Step 2 did not work. The app cannot do "
+                                "this with it. Those before it were done.");
+  CHECK(use(json::array({write}), false)["isError"] == true);
+  const auto closed = use({{{"click", {{"element", 10}}}}});
+  CHECK(!closed.contains("isError"));
+  CHECK(Pair::textOf(closed) == "Done. This window is closed now.");
+  pair.laptop.allow({.input = false});
+  CHECK(use(json::array({write}))["isError"] == true);
+}
+
+TEST_CASE("an agent uses a window behind others without the mouse of the person") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& log = pair.laptop.log;
+  const auto use = [&](const json& steps) {
+    return pair.call("use", {{"device", "Laptop"}, {"window", 5}, {"steps", steps}});
+  };
+  const json click{{"click", {{"x", 100}, {"y", 50}}}};
+  CHECK(use(json::array({click}))["isError"] == true); // In which picture?
+  const auto seen = pair.call("look", {{"device", "Laptop"}, {"window", 5}});
+  CHECK(seen["content"][0]["type"] == "image");
+  CHECK(Pair::textOf(seen) == "window 5, 200 x 100 pixels");
+  const auto done = use({click,
+                         {{"scroll", {{"x", 1}, {"y", 1}, {"down", 2}}}},
+                         {{"drag", {{"x", 1}, {"y", 1}, {"to_x", 9}, {"to_y", 9}}}},
+                         {{"write", "hello"}},
+                         {{"press", "cmd+a"}},
+                         {{"front", json::object()}}});
+  CHECK(!done.contains("isError"));
+  CHECK(Pair::textOf(done) == "window 5, 200 x 100 pixels"); // After its text.
+  for (const auto* const line : {"behind click 503 505", "behind scroll 240", "behind drag",
+                                 "behind write hello", "behind press 2", "front"}) {
+    CAPTURE(line);
+    CHECK(log.has(line));
+  }
+  CHECK(!log.has("write hello"));
+  // A new window has no number yet, so it lists them.
+  const auto opened = pair.call(
+      "use", {{"device", "Laptop"},
+              {"steps", {{{"open", "Notes"}}, {{"open", {{"app", "Notes"}, {"what", "a.txt"}}}}}}});
+  CHECK(Pair::textOf(opened) == "5 Notes: All (in front)\n");
+  CHECK(log.has("open Notes "));
+  CHECK(log.has("open Notes a.txt"));
+  CHECK(use(json::array({{{"open", json::object()}}}))["isError"] == true);
+  CHECK(use(json::array({{{"move", {{"x", 1}, {"y", 1}}}}}))["isError"] == true);
+  CHECK(use(json::array({{{"click", {{"x", 200}, {"y", 1}}}}}))["isError"] == true);
+  // The screen has a picture of its own.
+  CHECK(pair.call("click", {{"device", "Laptop"}, {"x", 1}, {"y", 1}})["isError"] == true);
+}
+
+TEST_CASE("a person can take over what an agent uses, and give it back") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& laptop = pair.laptop;
+  const auto use = [&](const json& steps, const bool withWindow = true, const bool goOn = false) {
+    json given{{"device", "Laptop"}, {"steps", steps}, {"go_on", goOn}};
+    if (withWindow) {
+      given["window"] = 5;
+    }
+    return pair.call("use", given);
+  };
+  const auto press = [&](const std::uint32_t window) {
+    laptop.pressedIn = window;
+    laptop.pressedAt = net::Clock::now();
+  };
+  const json write = json::array({{{"write", "one"}}});
+  const json wait = json::array({{{"wait", {{"person", true}, {"seconds", 5}}}}});
+  CHECK(!use(write).contains("isError"));
+  press(1); // Somewhere else.
+  std::this_thread::sleep_for(300ms);
+  CHECK(!use(write).contains("isError"));
+
+  press(5);
+  std::this_thread::sleep_for(300ms);
+  auto refused = use(json::array({{{"write", "two"}}}));
+  CHECK(refused["isError"] == true);
+  CHECK(Pair::textOf(refused).find("The person there took it over. Wait with") !=
+        std::string::npos);
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError")); // It may still look.
+  refused = use(json::array({{{"click", {{"x", 1}, {"y", 1}}}}}), false);
+  CHECK(Pair::textOf(refused).find("took it over") != std::string::npos);
+  CHECK(!laptop.log.has("behind write two"));
+
+  SUBCASE("with the button") {
+    std::thread later{[&] {
+      std::this_thread::sleep_for(300ms);
+      laptop.node.tell([](app::Node& node) {
+        net::Key agent{};
+        node.changeSettings(
+            [&](const app::Settings& settings) { agent = settings.known.front().key; });
+        node.yield(agent, false);
+      });
+    }};
+    const auto waited = use(wait);
+    later.join();
+    CHECK(Pair::textOf(waited).find("did not happen in time") == std::string::npos);
+  }
+  SUBCASE("by telling the agent") {
+    CHECK(!use(write, true, true).contains("isError"));
+  }
+  CHECK(!use(json::array({{{"write", "two"}}})).contains("isError"));
+  CHECK(laptop.log.has("behind write two"));
+}
+
+TEST_CASE("an agent can wait for something in the middle of its steps") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& log = pair.laptop.log;
+  const auto use = [&](const json& steps) {
+    return pair.call("use", {{"device", "Laptop"}, {"steps", steps}});
+  };
+  const json add{{"role", "button"}, {"name", "add"}};
+  log.isLate = true;
+  std::thread later{[&] {
+    std::this_thread::sleep_for(200ms);
+    log.isLate = false;
+  }};
+  // Without a window, because the element says where it is.
+  auto done = use({{{"wait", {{"element", add}}}},
+                   {{"write", {{"element", {{"role", "field"}}}, {"text", "Milk"}}}},
+                   {{"click", {{"element", add}}}}});
+  later.join();
+  CHECK(!done.contains("isError"));
+  CHECK(log.has("write Milk"));
+  CHECK(Pair::textOf(done).find("row") != std::string::npos);
+
+  const json never{{"wait", {{"element", {{"name", "Remove"}}}, {"seconds", 0}}}};
+  done = use({never, {{"write", "not this"}}});
+  CHECK(done["content"][0]["text"] ==
+        "Step 1 waited, but it did not happen in time. Those after it were not done.\n");
+  CHECK(!log.has("write not this"));
+  CHECK(!use(json::array({{{"wait", {{"element", {{"name", "Remove"}}}, {"gone", true}}}}}))
+             .contains("isError"));
+  CHECK(use(json::array({{{"wait", {{"element", {{"role", "nonsense"}}}}}}}))["isError"] == true);
+  CHECK(use(json::array({{{"wait", {{"element", json::object()}}}}}))["isError"] == true);
+
+  // The picture of this device never changes.
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  const json part{{"x", 1}, {"y", 1}, {"width", 50}, {"height", 50}};
+  done = use(json::array({{{"wait", {{"part", part}, {"seconds", 0}}}}}));
+  CHECK(done["content"][0]["text"] == "Step 1 waited, but it did not happen in time.\n");
+}
+
+TEST_CASE("a secret gets into a password field, and never into an answer") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({.shell = true});
+  auto& log = pair.laptop.log;
+  log.hasPassword = true;
+  const std::string secret = "hünter2\\\"x";
+  agent::Server server{pair.devices,
+                       {},
+                       agent::Server::Ports::none,
+                       [&](const std::string& name) {
+                         if (name != "github" && name != "user") {
+                           throw agent::Problem{"There is no such secret."};
+                         }
+                         return secret;
+                       },
+                       {"user"}};
+  std::string answers;
+  const auto call = [&](const std::string& tool, json given) {
+    given["device"] = "Laptop";
+    const json params{{"name", tool}, {"arguments", given}};
+    const json message{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", params}};
+    const auto result = json::parse(*server.handle(message.dump()))["result"];
+    for (const auto& each : result["content"]) {
+      answers += each.contains("text") ? each["text"].get<std::string>() : std::string{};
+    }
+    return result;
+  };
+  const auto put = [&](const std::string& name, const json& element) {
+    return call("use",
+                {{"window", 5}, {"steps", {{{"secret", {{"name", name}, {"element", element}}}}}}});
+  };
+  static_cast<void>(call("read", {{"window", 5}}));
+  CHECK(!put("github", {{"role", "password"}}).contains("isError"));
+  CHECK(log.has("password " + secret));
+  CHECK(!call("look", {}).contains("isError"));
+
+  CHECK(put("github", 2)["isError"] == true); // Everyone can read this one.
+  CHECK(!log.has("write " + secret));
+  CHECK(put("other", 4)["isError"] == true);
+  CHECK(!put("user", 2).contains("isError")); // The owner allowed it.
+  CHECK(log.has("write " + secret));
+
+  log.showsPassword = true; // As the eye next to it does.
+  CHECK(put("github", 4)["isError"] == true);
+  CHECK(Pair::textOf(call("read", {{"window", 5}, {"all", true}})).find("field Password = •••") !=
+        std::string::npos);
+  const auto picture = call("look", {});
+  CHECK(picture["isError"] == true);
+  CHECK(picture["content"].size() == 1);
+  CHECK(call("look", {{"part", {{"x", 1}, {"y", 1}}}})["isError"] == true);
+#ifndef _WIN32 // Wine has no shell that works.
+  CHECK(
+      Pair::textOf(call("run", {{"command", "printf '%s' '" + secret + "'"}})).starts_with("•••"));
+#endif
+  log.showsPassword = false;
+  CHECK(!call("look", {}).contains("isError"));
+  CHECK(answers.find("nter2") == std::string::npos);
+}
+
+#ifndef _WIN32
+TEST_CASE("a secret comes from a command, and only its name goes to it") {
+  const auto get = agent::Secrets::from("printf '%s\\n'");
+  CHECK(get("op://Personal/GitHub/password") == "op://Personal/GitHub/password");
+  for (const auto* const name : {"", "-x", "a'; echo b; '", "$HOME", "`id`", "a\nb"}) {
+    CAPTURE(name);
+    CHECK_THROWS_AS(static_cast<void>(get(name)), agent::Problem);
+  }
+  try {
+    static_cast<void>(agent::Secrets::from("echo half; false")("x"));
+    FAIL("It did not work.");
+  } catch (const agent::Problem& problem) {
+    CHECK(std::string{problem.what()} == "The secret x could not be read.");
+  }
+}
+#endif
+
 TEST_CASE("a part of the screen can be looked at") {
   Pair pair;
   pair.join();
@@ -352,11 +721,11 @@ TEST_CASE("a picture is the same unless someone would see a difference") {
   for (std::size_t at = 0; at < pixels.size(); at += 2) {
     pixels[at] = 0xFF818181; // As after compressing it again.
   }
-  CHECK(agent::looksSame(before, video::fromPixels(pixels, kSize)));
+  CHECK(image::looksSame(before, video::fromPixels(pixels, kSize)));
   for (std::size_t row = 100; row < 110; ++row) { // A cursor.
     pixels[row * 640 + 300] = pixels[row * 640 + 301] = 0xFF000000;
   }
-  CHECK(!agent::looksSame(before, video::fromPixels(pixels, kSize)));
+  CHECK(!image::looksSame(before, video::fromPixels(pixels, kSize)));
 }
 
 TEST_CASE("an agent reads what a terminal shows in the end") {
@@ -390,12 +759,12 @@ TEST_CASE("large pictures get smaller, and small ones stay") {
         {width, height});
   };
   // As https://platform.claude.com/docs/en/build-with-claude/vision says.
-  CHECK(agent::toImage(make(1920, 1080)).size == video::Size{1456, 819});
-  CHECK(agent::sizeFor({1000, 1000}) == video::Size{1000, 1000});
-  CHECK(agent::toImage(make(300, 200)).size == video::Size{300, 200});
-  CHECK(agent::toBase64("Man") == "TWFu");
-  CHECK(agent::toBase64("Ma") == "TWE=");
-  CHECK(agent::toBase64("M") == "TQ==");
+  CHECK(image::toImage(make(1920, 1080)).size == video::Size{1456, 819});
+  CHECK(image::sizeFor({1000, 1000}) == video::Size{1000, 1000});
+  CHECK(image::toImage(make(300, 200)).size == video::Size{300, 200});
+  CHECK(image::toBase64("Man") == "TWFu");
+  CHECK(image::toBase64("Ma") == "TWE=");
+  CHECK(image::toBase64("M") == "TQ==");
 }
 
 TEST_CASE("an agent lets another one use a device") {

@@ -12,6 +12,7 @@
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -21,12 +22,16 @@ namespace {
 
 constexpr std::string_view kUsage =
     "kapc-agent <folder> [--name <name>] [--port <port>] [--address <host>]\n"
-    "           [--ports none|given|any]\n\n"
+    "           [--ports none|given|any] [--secrets <command>]\n"
+    "           [--anywhere <name of a secret>]\n\n"
     "An MCP server on its standard input and output. Each folder is one agent with its own\n"
     "devices. Devices see it by its name. They find it on the same network, and elsewhere at the\n"
     "address and the UDP port, or through a relay.\n\n"
     "With any, the agent can make a port on a device lead to each port of this computer. With\n"
-    "given, only where whoever passes its calls on says, in `target`. The usual is none.\n";
+    "given, only where whoever passes its calls on says, in `target`. The usual is none.\n\n"
+    "The command for secrets gets a name after it and writes the password, such as: op read.\n"
+    "The agent only ever says the name, and it only goes into password fields. With anywhere,\n"
+    "that one goes into others too.\n";
 
 // Next to the one of kapc, so that both can run here.
 constexpr std::uint16_t kPort = app::kPort + 1;
@@ -37,6 +42,8 @@ struct Wish {
   std::uint16_t port{kPort};
   std::vector<std::string> addresses;
   agent::Server::Ports ports{};
+  std::string secrets{};
+  std::set<std::string> anywhere{};
 };
 
 std::optional<Wish> toWish(const std::vector<std::string>& given) {
@@ -50,6 +57,10 @@ std::optional<Wish> toWish(const std::vector<std::string>& given) {
       wish.name = value;
     } else if (given[at] == "--address") {
       wish.addresses.push_back(value);
+    } else if (given[at] == "--secrets") {
+      wish.secrets = value;
+    } else if (given[at] == "--anywhere") {
+      wish.anywhere.insert(value);
     } else if (given[at] == "--ports" && (value == "none" || value == "given" || value == "any")) {
       using Ports = agent::Server::Ports;
       wish.ports = value == "none" ? Ports::none : value == "given" ? Ports::given : Ports::any;
@@ -89,7 +100,10 @@ void run(const Wish& wish) {
       address.append(":").append(std::to_string(wish.port));
     }
   }
-  agent::Server server{devices, addresses, wish.ports};
+  agent::Server server{devices, addresses, wish.ports,
+                       wish.secrets.empty() ? agent::Secrets::Get{}
+                                            : agent::Secrets::from(wish.secrets),
+                       wish.anywhere};
 
   std::atomic<bool> isOver{};
   std::thread idle{[&] {

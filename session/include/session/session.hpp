@@ -6,6 +6,9 @@
 #include <session/clipboard_share.hpp>
 #include <session/control_host.hpp>
 #include <session/controller.hpp>
+#include <session/courtesy.hpp>
+#include <session/elements_guest.hpp>
+#include <session/elements_host.hpp>
 #include <session/invitation.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
@@ -55,6 +58,8 @@ struct About {
   Allows share{Allows::no};
   Allows shell{Allows::no};
   bool isClosed{};
+  std::string working{}; // The program that uses it now, and in which app. Empty if none does.
+  bool waits{};          // That one, for a person who has what it was using.
   bool operator==(const About&) const = default;
 };
 
@@ -77,6 +82,9 @@ public:
     ControlHost::Make makeInjector = input::Injector::make;
     ControlHost::Look look = desktop::currentPointer;
     SoundShare::Devices devices = SoundShare::realDevices();
+    ElementsHost::Make makeReader = elements::Reader::make;
+    ElementsHost::MakeHands makeHands = behind::Hands::make;
+    Courtesy::Look lookForPerson = desktop::lastInput;
   };
   explicit Session(const Parts& parts);
 
@@ -87,13 +95,34 @@ public:
   [[nodiscard]] Access ours() const { return ours_; }
   ScreenViewer& viewer() { return viewer_; }
   Controller& controller() { return controller_; }
+  ElementsGuest& elements() { return elementsThere_; }
+  // What came since the last call.
+  [[nodiscard]] std::vector<ElementsGuest::Answer> answers() { return std::exchange(answers_, {}); }
   void pause(bool on, net::Link& link);
   [[nodiscard]] const Pause& paused() const { return paused_; }
   // Whether the other computer ended this since the last call.
   [[nodiscard]] bool stoppedShowing() { return std::exchange(stoppedShowing_, false); }
   [[nodiscard]] bool tookBack() { return std::exchange(tookBack_, false); }
 
+  // Says that whoever uses the other computer is a program, which lets people go first.
+  void sayProgram(net::Link& link);
+  // False while a person there has what we were using.
+  [[nodiscard]] bool isOurTurn() const { return isOurTurn_; }
+  // The person told us to.
+  void goOn(net::Link& link);
+  // For all programs that use the other computer.
+  void takeOver(bool on, net::Link& link);
+
   // ---- being used by it ----
+
+  [[nodiscard]] bool isProgram() const { return isProgram_; }
+  // What that program does here. Nothing once it did nothing for a while.
+  [[nodiscard]] std::optional<ElementsHost::Working> working(net::Time now) const;
+  [[nodiscard]] bool isYielding() const { return courtesy_.isYielding(); }
+  // Takes over from that program, or gives it back.
+  void yield(bool on, net::Time now);
+  // Whether the other computer wants that for all programs, since the last call.
+  [[nodiscard]] std::optional<bool> wantsTurn() { return std::exchange(wantsTurn_, {}); }
 
   // asked until someone answers it.
   [[nodiscard]] Access theirs() const { return theirs_; }
@@ -175,6 +204,7 @@ private:
   void stopForThem();
   void showControl();
   void applyPause(net::Link& link);
+  void allowElements();
 
   Access ours_{};
   Access theirs_{};
@@ -197,6 +227,15 @@ private:
   Controller controller_;
   ClipboardShare clipboard_;
   SoundShare sound_;
+  ElementsHost elementsHere_;
+  ElementsGuest elementsThere_;
+  std::vector<ElementsGuest::Answer> answers_;
+
+  bool isProgram_{};
+  Courtesy courtesy_;
+  bool toldTurn_{true};
+  bool isOurTurn_{true};
+  std::optional<bool> wantsTurn_;
 };
 
 } // namespace session

@@ -45,6 +45,54 @@ std::vector<Screen> screens() {
   return result;
 }
 
+std::optional<Picture> pictureOfWindow(const std::uint32_t window) {
+  constexpr std::int64_t kPatience = 3 * NSEC_PER_SEC;
+  struct Result {
+    std::optional<Picture> picture;
+    dispatch_semaphore_t isDone{dispatch_semaphore_create(0)};
+  };
+  const auto result = std::make_shared<Result>(); // The system can answer too late.
+  const auto take = ^(SCShareableContent* content, NSError*) {
+    SCWindow* found = nil;
+    for (SCWindow* const each in content.windows) {
+      found = each.windowID == window ? each : found;
+    }
+    if (found == nil) {
+      dispatch_semaphore_signal(result->isDone);
+      return;
+    }
+    auto* const filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:found];
+    auto* const configuration = [[SCStreamConfiguration alloc] init];
+    const auto pixels = [&](const CGFloat side) {
+      return static_cast<std::size_t>(side * filter.pointPixelScale);
+    };
+    configuration.width = pixels(filter.contentRect.size.width);
+    configuration.height = pixels(filter.contentRect.size.height);
+    configuration.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    configuration.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
+    configuration.colorSpaceName = kCGColorSpaceSRGB;
+    configuration.showsCursor = NO;
+    configuration.ignoreShadowsSingleWindow = YES;
+    [SCScreenshotManager captureSampleBufferWithFilter:filter
+                                         configuration:configuration
+                                     completionHandler:^(CMSampleBufferRef sample, NSError*) {
+                                       const auto image =
+                                           sample == nullptr ? nullptr
+                                                             : CMSampleBufferGetImageBuffer(sample);
+                                       if (image != nullptr) {
+                                         result->picture = toPicture(image);
+                                       }
+                                       dispatch_semaphore_signal(result->isDone);
+                                     }];
+  };
+  [SCShareableContent getShareableContentExcludingDesktopWindows:NO
+                                             onScreenWindowsOnly:NO
+                                               completionHandler:take];
+  const auto end = dispatch_time(DISPATCH_TIME_NOW, kPatience);
+  return dispatch_semaphore_wait(result->isDone, end) == 0 ? std::move(result->picture)
+                                                           : std::nullopt;
+}
+
 // Shared with the blocks that ScreenCaptureKit calls, so it lives until the last
 // of them is done.
 struct Capture::State {

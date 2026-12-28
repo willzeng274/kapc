@@ -36,6 +36,14 @@ std::int64_t numberIn(const json& given, const char* const name, const std::int6
   return static_cast<std::int64_t>(number);
 }
 
+std::uint32_t idIn(const json& given, const char* const name) {
+  const auto number = numberIn(given, name, -1);
+  if (number < 0 || number > UINT32_MAX) {
+    throw Problem{std::string{name} + " has to be a number from read."};
+  }
+  return static_cast<std::uint32_t>(number);
+}
+
 bool isIn(const json& given, const char* const name, const bool otherwise) {
   const auto found = given.find(name);
   if (found == given.end()) {

@@ -17,11 +17,21 @@ SessionBar {
     place: FloatingWindow.Top
     row: index
     floating: true
-    dotColor: device.watchesUs && !isPaused ? Theme.color.online : Theme.color.busy
-    dotName: device.watchesUs && !isPaused ? qsTr("Sharing") : qsTr("Connected")
-    text: device.pausedItself ? qsTr("%1 paused").arg(device.name) : device.name
+    dotColor: device.watchesUs && !isPaused && !device.yields ? Theme.color.online : Theme.color.busy
+    dotName: device.yields ? qsTr("Waiting") : device.watchesUs && !isPaused ? qsTr("Sharing") : qsTr("Connected")
+    text: device.yields ? qsTr("%1 waits for you").arg(device.name)
+        : device.workingApp ? qsTr("%1 in %2").arg(device.name).arg(device.workingApp)
+        : device.pausedItself ? qsTr("%1 paused").arg(device.name) : device.name
 
     BarDivider {}
+    ActionButton {
+        visible: bar.device.yields
+        small: true
+        kind: ActionButton.Primary
+        text: qsTr("Give back")
+        hint: qsTr("It goes on where it was")
+        onTriggered: bar.device.yield(false)
+    }
     IconButton {
         iconName: "chat"
         hint: qsTr("Messages and files")

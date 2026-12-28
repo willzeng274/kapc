@@ -10,6 +10,7 @@
 
 using input::Button;
 using input::Injector;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -97,6 +98,43 @@ TEST_CASE("the mouse and keyboard work in the right order and place") {
   CHECK(test.both.runUntil([&] { return test.log.size() == 8; }));
   CHECK(test.log == Log{"move -400 320", "button 1 down 2", "button 1 up 2", "key 4 down",
                         "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25"});
+}
+
+TEST_CASE("a click takes its time, although all of it comes at once") {
+  Controlling test;
+  auto& link = test.both.b.link();
+  auto& controller = test.controller;
+  controller.take(link);
+  REQUIRE(test.both.runUntil([&] { return controller.allowed().has_value(); }));
+  const auto after = [&](const std::size_t lines) {
+    const auto start = net::Clock::now();
+    REQUIRE(test.both.runUntil([&] { return test.log.size() >= lines; }));
+    return net::Clock::now() - start;
+  };
+  controller.move({.screen = 7, .x = 0.5, .y = 0.5}, link);
+  controller.button(Button::left, true, 1, link);
+  controller.button(Button::left, false, 1, link);
+  controller.key(0x70004, true, link);
+  after(1);
+  CHECK(test.log.size() == 1);
+  CHECK(after(2) > 20ms);
+  CHECK(after(4) > 20ms);
+  CHECK(test.log == Log{"move 500 250", "button 1 down 1", "button 1 up 1", "key 4 down"});
+
+  // Whoever is there already does not wait.
+  test.both.runFor(50ms);
+  controller.move({.screen = 7, .x = 0.503, .y = 0.5}, link);
+  controller.button(Button::left, true, 1, link);
+  CHECK(after(6) < 20ms);
+
+  // Nothing of it happens after someone stopped it.
+  controller.move({.screen = 7, .x = 0.1, .y = 0.5}, link);
+  controller.button(Button::left, false, 1, link);
+  after(7);
+  test.host.stop();
+  const auto lines = test.log.size();
+  test.both.runFor(60ms);
+  CHECK(test.log.size() == lines);
 }
 
 TEST_CASE("the mouse never leaves the screen") {

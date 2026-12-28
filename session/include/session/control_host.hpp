@@ -5,8 +5,10 @@
 #include <net/link.hpp>
 #include <video/screen.hpp>
 
+#include <deque>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace session {
@@ -24,10 +26,16 @@ public:
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
   [[nodiscard]] bool isWanted() const { return isWanted_; }
   void allow(bool on, net::Link& link);
+  // Whether the message is a use of the mouse or the keyboard.
+  [[nodiscard]] static bool isUse(net::ByteView message);
+  // When that last happened here.
+  [[nodiscard]] net::Time usedAt() const { return usedAt_; }
+  // Until the next use.
+  void letGoOfKeys();
   // Lets go of everything.
   void stop() {
     isWanted_ = false;
-    injector_.reset();
+    letGo();
   }
   // The same until it goes on.
   void pause(bool on, net::Link& link);
@@ -38,6 +46,15 @@ public:
 
 private:
   void start(net::Link& link);
+  void letGo() {
+    injector_.reset();
+    later_.clear();
+    place_.reset();
+  }
+  enum class Used { no, yes, later };
+  [[nodiscard]] Used use(net::ByteView message, net::Time now);
+  [[nodiscard]] Used useNow(net::ByteView message, net::Time now);
+  void useLater(net::Time now);
   // Nothing if this computer or its system does not allow it.
   [[nodiscard]] std::optional<input::Injector> make() const {
     return isAllowed_ ? make_() : std::nullopt;
@@ -53,6 +70,11 @@ private:
   net::Time expires_{net::Time::max()};
   bool waiting_{};
   bool blocked_{};
+
+  std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
+  net::Time settledAt_{};                          // Before that, no button changes.
+  net::Time usedAt_{net::Time::min()};
+  std::deque<net::Bytes> later_; // What came since a button had to wait.
 
   Make make_;
   Look look_;

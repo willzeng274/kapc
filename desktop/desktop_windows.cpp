@@ -1,6 +1,7 @@
 #include "solid.hpp"
 
 #include <desktop/permission.hpp>
+#include <desktop/person.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
@@ -247,6 +248,38 @@ Status currentStatus() {
     status.isCharging = power.ACLineStatus == 1;
   }
   return status;
+}
+
+// ---- the person ----
+
+std::optional<LastInput> lastInput() {
+  // Windows only knows when anything was used. Where the mouse is tells what it was.
+  struct Seen {
+    POINT place{};
+    DWORD at{};
+    ULONGLONG moved{};
+    ULONGLONG pressed{};
+  };
+  static Seen seen;
+  LASTINPUTINFO last{.cbSize = sizeof(LASTINPUTINFO), .dwTime = 0};
+  POINT place{};
+  if (GetLastInputInfo(&last) == FALSE || GetCursorPos(&place) == FALSE) {
+    return std::nullopt;
+  }
+  const auto now = GetTickCount64();
+  const bool isButton =
+      std::ranges::any_of(std::array{VK_LBUTTON, VK_RBUTTON, VK_MBUTTON},
+                          [](const int key) { return GetAsyncKeyState(key) != 0; });
+  if (last.dwTime != seen.at) {
+    const bool isMove = place.x != seen.place.x || place.y != seen.place.y;
+    (isMove && !isButton ? seen.moved : seen.pressed) = now;
+    seen.at = last.dwTime;
+    seen.place = place;
+  }
+  return LastInput{
+      .sinceMove = std::chrono::milliseconds{now - seen.moved},
+      .sincePress = std::chrono::milliseconds{now - seen.pressed},
+      .front = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(GetForegroundWindow()))};
 }
 
 } // namespace desktop

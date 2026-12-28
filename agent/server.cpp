@@ -2,8 +2,8 @@
 
 #include "answers.hpp"
 #include "given.hpp"
-#include "image.hpp"
 #include "keys.hpp"
+#include "outline.hpp"
 #include "tools.hpp"
 
 #include <journal/journal.hpp>
@@ -74,8 +74,23 @@ std::string wordIn(const json& given, const char* const name) {
   return found != given.end() && found->is_string() ? found->get<std::string>() : std::string{};
 }
 
-json toJson(const Image& image) {
-  return {{"type", "image"}, {"data", toBase64(image.jpeg)}, {"mimeType", "image/jpeg"}};
+int scrolledIn(const json& given, const char* const name) {
+  constexpr std::int64_t kMost = 100; // Steps of a mouse wheel
+  return static_cast<int>(std::clamp(numberIn(given, name, 0), -kMost, kMost));
+}
+int timesIn(const json& given) {
+  return static_cast<int>(std::clamp<std::int64_t>(numberIn(given, "times", 1), 1, 3));
+}
+std::vector<input::Key> keysIn(const json& given) {
+  auto keys = toKeys(textIn(given, "keys"));
+  if (!keys) {
+    throw Problem{"These are not keys. Write them like enter, cmd+c or ctrl+shift+t."};
+  }
+  return std::move(*keys);
+}
+
+json toJson(const image::Image& image) {
+  return {{"type", "image"}, {"data", image::toBase64(image.jpeg)}, {"mimeType", "image/jpeg"}};
 }
 
 // Letters that are not UTF-8 can come from the name of a device, or from a command.
@@ -92,11 +107,13 @@ json capabilities() {
 
 } // namespace
 
-Server::Server(Devices& devices, std::vector<std::string> addresses, const Ports ports)
-    : devices_{devices}, addresses_{std::move(addresses)}, ports_{ports} {}
+Server::Server(Devices& devices, std::vector<std::string> addresses, const Ports ports,
+               Secrets::Get secrets, std::set<std::string> anywhere)
+    : devices_{devices}, addresses_{std::move(addresses)}, ports_{ports},
+      secrets_{std::move(secrets), std::move(anywhere)} {}
 
 std::string Server::queueOf(const std::string& message) {
-  constexpr std::array<std::string_view, 8> kOnScreen{"look", "use",    "click", "move",
+  constexpr std::array<std::string_view, 9> kOnScreen{"look", "read",   "use",   "click", "move",
                                                       "drag", "scroll", "write", "press"};
   const auto given = objectIn(json::parse(message, nullptr, false), "params");
   const auto device = wordIn(objectIn(given, "arguments"), "device");
@@ -156,6 +173,11 @@ json Server::answer(const json& id, const std::string& method, const json& given
   } catch (const std::exception& error) { // The agent can do something about these.
     result = {{"content", json::array({text(error.what())})}, {"isError", true}};
   }
+  for (auto& part : result["content"]) { // Also what a command wrote, or an error says.
+    if (part.contains("text")) {
+      part["text"] = secrets_.hide(part["text"].get<std::string>());
+    }
+  }
   journal::write(
       "tool",
       {{"name", tool}, {"ms", net::Clock::now() - start}, {"worked", !result.contains("isError")}});
@@ -172,6 +194,9 @@ json Server::call(const std::string& tool, const json& given) {
   const auto device = textIn(given, "device");
   if (tool == "look") {
     return look(device, given);
+  }
+  if (tool == "read") {
+    return read(device, given);
   }
   if (tool == "use") {
     return use(device, given);
@@ -202,7 +227,8 @@ json Server::call(const std::string& tool, const json& given) {
     return json::array({text("Closed.")});
   }
   // Each step also works alone, for programs that do not know `use`.
-  if (!step(device, tool, given)) {
+  std::optional<std::uint32_t> window;
+  if (!step(device, window, tool, given)) {
     throw Problem{"There is no tool called " + tool + "."};
   }
   return look(device, json::object());
@@ -214,7 +240,18 @@ json Server::use(const std::string& device, const json& given) {
   if (steps == given.end() || !steps->is_array() || steps->empty() || steps->size() > kMostSteps) {
     throw Problem{"steps has to be a list of 1 to " + std::to_string(kMostSteps) + " steps."};
   }
+  std::optional<std::uint32_t> window;
+  if (given.contains("window")) {
+    window = idIn(given, "window");
+  }
+  if (isIn(given, "go_on", false)) {
+    devices_.goOn(device);
+  }
   const auto before = devices_.newest(device);
+  auto beforeStep = before; // The last one that did something.
+  std::string late;         // A step that waited for nothing.
+  bool opened = false;      // Something, in a window that has no number yet.
+  bool usedPlace = false;   // Of a window. What changed there may be no element.
   std::size_t done = 0;
   for (const auto& each : *steps) {
     try {
@@ -223,8 +260,19 @@ json Server::use(const std::string& device, const json& given) {
       }
       const auto [what, with] = *each.items().begin();
       const auto input = with.is_string() ? json{{what == "press" ? "keys" : "text", with}} : with;
-      if (!step(device, what, input)) {
-        throw Problem{"There is no step called " + what + "."};
+      if (what == "wait") {
+        if (!wait(device, window, input, beforeStep)) {
+          late = "Step " + std::to_string(done + 1) + " waited, but it did not happen in time.";
+          late += done + 1 < steps->size() ? " Those after it were not done.\n" : "\n";
+          break;
+        }
+      } else {
+        beforeStep = devices_.newest(device);
+        usedPlace = usedPlace || (window && input.contains("x"));
+        opened = opened || what == "open";
+        if (!step(device, window, what, input)) {
+          throw Problem{"There is no step called " + what + "."};
+        }
       }
     } catch (const std::exception& error) {
       throw Problem{"Step " + std::to_string(done + 1) + " did not work. " + error.what() +
@@ -232,35 +280,248 @@ json Server::use(const std::string& device, const json& given) {
     }
     ++done;
   }
-  const auto after = devices_.look(device, std::nullopt);
-  if (before && looksSame(*before, after)) {
-    return json::array({text("Done. The screen looks the same as before.")});
+  const auto answer = [&]() -> json {
+    if (window) {
+      try {
+        auto result = outlineOf(device, *window, false);
+        if (usedPlace) {
+          for (auto& each : showWindow(device, *window)) {
+            result.push_back(std::move(each));
+          }
+        }
+        return result;
+      } catch (const Problem&) {
+        if (isOpen(device, *window)) {
+          throw;
+        }
+        return json::array({text("Done. This window is closed now.")});
+      }
+    }
+    if (opened) {
+      return read(device, json::object());
+    }
+    const auto after = devices_.look(device, std::nullopt);
+    if (before && image::looksSame(*before, after)) {
+      return json::array({text("Done. The screen looks the same as before.")});
+    }
+    return show(device, after);
+  };
+  auto result = answer();
+  if (!late.empty()) {
+    result.insert(result.begin(), text(late));
   }
-  return show(device, after);
+  return result;
 }
 
-bool Server::step(const std::string& device, const std::string& what, const json& given) {
-  constexpr std::int64_t kMostScrolled = 100; // Steps of a mouse wheel
-  const auto scrolled = [&](const char* const name) {
-    return static_cast<int>(std::clamp(numberIn(given, name, 0), -kMostScrolled, kMostScrolled));
+json Server::read(const std::string& device, const json& given) {
+  if (given.contains("window")) {
+    return outlineOf(device, idIn(given, "window"), isIn(given, "all", false));
+  }
+  std::string lines;
+  for (const auto& window : devices_.windows(device)) {
+    lines += std::to_string(window.id) + " " + window.app + ": " + window.title +
+             (window.isFront ? " (in front)\n" : "\n");
+  }
+  return json::array({text(lines.empty() ? "There are no windows." : lines)});
+}
+
+json Server::outlineOf(const std::string& device, const std::uint32_t window, const bool all) {
+  auto tree = devices_.read(device, window);
+  for (auto& element : tree.elements) { // Before anything is made shorter.
+    element.name = secrets_.hide(std::move(element.name));
+    element.value = secrets_.hide(std::move(element.value));
+  }
+  auto now = outline(tree);
+  const std::pair key{devices_.idFor(device), window};
+  std::vector<Line> before;
+  {
+    const std::scoped_lock lock{mutex_};
+    before = std::exchange(outlines_[key], now);
+  }
+  auto lines = all || before.empty() ? toText(now) : changes(before, now);
+  if (lines.empty()) {
+    lines = now.empty() ? "This app does not say what is in its window. Use look."
+                        : "Nothing changed in this window.";
+  }
+  if (!tree.isWhole) {
+    lines += "There is more, which is left out.\n";
+  }
+  return json::array({text(lines)});
+}
+
+Devices::Wanted Server::wantedIn(const std::optional<std::uint32_t> window, const json& element) {
+  constexpr std::int64_t kMost = 60;
+  Devices::Wanted wanted{.window = window.value_or(0),
+                         .app = element.contains("app") ? textIn(element, "app") : std::string{},
+                         .name = element.contains("name") ? textIn(element, "name") : std::string{},
+                         .steady = std::chrono::milliseconds{std::clamp<std::int64_t>(
+                             numberIn(element, "steady_ms", 0), 0, kMost * 1000)},
+                         .most = std::chrono::seconds{
+                             std::clamp<std::int64_t>(numberIn(element, "seconds", 5), 0, kMost)}};
+  if (!wanted.app.empty()) {
+    wanted.window = 0;
+  }
+  if (element.contains("role")) {
+    const auto name = textIn(element, "role");
+    for (auto role = elements::Role::other; role <= elements::Role::web;
+         role = static_cast<elements::Role>(static_cast<int>(role) + 1)) {
+      if (elements::nameOf(role) == name) {
+        wanted.role = role;
+      }
+    }
+    if (!wanted.role) {
+      throw Problem{"There is no role called " + name + ". They are as in the answers of read."};
+    }
+  }
+  if (wanted.name.empty() && !wanted.role) {
+    throw Problem{"An element needs its number, or a name, or a role."};
+  }
+  return wanted;
+}
+
+Server::Target Server::targetIn(const std::string& device,
+                                const std::optional<std::uint32_t> window, const json& given) {
+  const auto& element = given["element"];
+  if (element.is_object()) {
+    const auto found = devices_.await(device, wantedIn(window, element));
+    if (!found.happened) {
+      throw Problem{"There was no such element in time."};
+    }
+    return {.window = found.window, .element = found.element};
+  }
+  if (!window) {
+    throw Problem{"The number of an element needs the window that it is in, next to steps."};
+  }
+  return {.window = *window, .element = idIn(given, "element")};
+}
+
+bool Server::wait(const std::string& device, std::optional<std::uint32_t>& window,
+                  const json& given, std::optional<video::Picture> before) {
+  if (given.contains("element")) {
+    auto element = objectIn(given, "element");
+    if (given.contains("seconds")) {
+      element["seconds"] = given["seconds"];
+    }
+    auto wanted = wantedIn(window, element);
+    wanted.isGone = isIn(given, "gone", false);
+    const auto awaited = devices_.await(device, wanted);
+    if (awaited.window != 0) {
+      window = awaited.window;
+    }
+    return awaited.happened;
+  }
+  constexpr std::int64_t kMost = 60;
+  const bool isForPerson = isIn(given, "person", false);
+  const std::chrono::seconds most{
+      std::clamp<std::int64_t>(numberIn(given, "seconds", isForPerson ? kMost : 5), 0, kMost)};
+  if (isForPerson) {
+    return devices_.awaitTurn(device, most);
+  }
+  const auto part = given.contains("part") ? objectIn(given, "part") : json{};
+  return devices_.awaitPicture(device, most, [&](const video::Picture& now) {
+    if (!before) {
+      before = now;
+    }
+    return part.is_null() ? !image::looksSame(*before, now)
+                          : !image::looksSame(*before, now, partIn(device, part, now.size()));
+  });
+}
+
+bool Server::isOpen(const std::string& device, const std::uint32_t window) {
+  const auto open = devices_.windows(device);
+  return std::ranges::find(open, window, &elements::Window::id) != open.end();
+}
+
+bool Server::stepIn(const std::string& device, const std::uint32_t window, const std::string& what,
+                    const json& given) {
+  using Guest = session::ElementsGuest;
+  const auto place = [&](const char* const x = "x", const char* const y = "y") {
+    const auto point = pointIn(device, given, x, y, window);
+    return behind::Place{point.x, point.y};
   };
+  const auto use = [&](const Devices::Use& wanted) { devices_.use(device, window, wanted); };
   if (what == "click") {
-    const auto times = std::clamp<std::int64_t>(numberIn(given, "times", 1), 1, 3);
-    devices_.click(device, pointIn(device, given), buttonIn(given), static_cast<int>(times));
+    use(Guest::Click{.at = place(), .button = buttonIn(given), .times = timesIn(given)});
+  } else if (what == "drag") {
+    use(Guest::Drag{.from = place(), .to = place("to_x", "to_y")});
+  } else if (what == "scroll") {
+    use(Guest::Scrolling{.at = place(),
+                         .right = scrolledIn(given, "right") * input::kScrollStep,
+                         .down = scrolledIn(given, "down") * input::kScrollStep});
+  } else if (what == "press") {
+    use(keysIn(given));
+  } else if (what == "write") {
+    use(textIn(given, "text"));
+  } else if (what == "front") {
+    use(Guest::ToFront{});
+  } else if (what == "move") {
+    throw Problem{"There is only one mouse, so this step goes without a window."};
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool Server::step(const std::string& device, std::optional<std::uint32_t>& window,
+                  const std::string& what, const json& given) {
+  using elements::Act;
+  if (given.contains("element")) {
+    if (what != "click" && what != "fill" && what != "write" && what != "secret") {
+      throw Problem{"This step is for places, and not for elements."};
+    }
+    // Before anything waits, so that a mistake costs nothing.
+    const auto secret = what == "secret" ? secrets_.get(textIn(given, "name")) : std::string{};
+    const auto target = targetIn(device, window, given);
+    window = target.window;
+    if (what == "click") {
+      const bool opensMenu = buttonIn(given) == input::Button::right;
+      devices_.act(device, target.window, target.element, opensMenu ? Act::menu : Act::press);
+    } else if (what == "fill") {
+      devices_.act(device, target.window, target.element, Act::fill, textIn(given, "text"));
+    } else if (what == "write") {
+      devices_.type(device, target.window, target.element, textIn(given, "text"), false);
+    } else {
+      {
+        const std::scoped_lock lock{mutex_};
+        withSecret_[devices_.idFor(device)].insert(target.window);
+      }
+      devices_.type(device, target.window, target.element, secret,
+                    !secrets_.mayGoAnywhere(textIn(given, "name")));
+    }
+    return true;
+  }
+  if (what == "open") {
+    // Alone, a word is an app.
+    const auto wordIn = [&](const char* const name) {
+      return given.contains(name) ? textIn(given, name) : std::string{};
+    };
+    const session::ElementsGuest::Open open{
+        .app = given.contains("text") ? wordIn("text") : wordIn("app"), .what = wordIn("what")};
+    if (open.app.empty() && open.what.empty()) {
+      throw Problem{"It needs an app, or what to open."};
+    }
+    devices_.use(device, 0, open);
+    return true;
+  }
+  if (what == "secret" || what == "fill") {
+    throw Problem{"It needs the element that it goes into."};
+  }
+  if (window) {
+    return stepIn(device, *window, what, given);
+  }
+  if (what == "click") {
+    devices_.click(device, pointIn(device, given), buttonIn(given), timesIn(given));
   } else if (what == "move") {
     devices_.move(device, pointIn(device, given));
   } else if (what == "drag") {
     devices_.drag(device, pointIn(device, given), pointIn(device, given, "to_x", "to_y"));
   } else if (what == "scroll") {
-    devices_.scroll(device, pointIn(device, given), scrolled("right"), scrolled("down"));
+    devices_.scroll(device, pointIn(device, given), scrolledIn(given, "right"),
+                    scrolledIn(given, "down"));
   } else if (what == "write") {
     devices_.write(device, textIn(given, "text"));
   } else if (what == "press") {
-    const auto keys = toKeys(textIn(given, "keys"));
-    if (!keys) {
-      throw Problem{"These are not keys. Write them like enter, cmd+c or ctrl+shift+t."};
-    }
-    devices_.press(device, *keys);
+    devices_.press(device, keysIn(given));
   } else {
     return false;
   }
@@ -368,6 +629,12 @@ json Server::share(const std::string& device, const json& given) {
 }
 
 json Server::look(const std::string& device, const json& given) {
+  if (given.contains("window")) {
+    if (given.contains("part")) {
+      throw Problem{"A part is only of the whole screen."};
+    }
+    return showWindow(device, idIn(given, "window"));
+  }
   std::optional<std::uint32_t> screen;
   if (const auto number = numberIn(given, "screen", -1); number >= 0) {
     screen = static_cast<std::uint32_t>(std::min<std::int64_t>(number, UINT32_MAX));
@@ -377,40 +644,86 @@ json Server::look(const std::string& device, const json& given) {
   if (part == given.end()) {
     return show(device, picture);
   }
-  // Those of the picture itself, which can have more pixels than the agent saw.
-  const auto [width, height] = picture.size();
-  const auto first = pointIn(device, *part);
-  const auto seen = sizeFor(picture.size());
-  const auto wanted = [&](const char* const name, const int most, const int whole) {
-    const auto pixels = std::clamp<std::int64_t>(numberIn(*part, name, most), 1, most);
-    return static_cast<int>(pixels * whole / most);
+  checkForSecrets(device);
+  return json::array({toJson(image::toImage(picture, partIn(device, *part, picture.size())))});
+}
+
+image::Part Server::partIn(const std::string& device, const json& given,
+                           const video::Size whole) const {
+  const auto [width, height] = whole;
+  const auto first = pointIn(device, given);
+  const auto seen = image::sizeFor(whole);
+  const auto wanted = [&](const char* const name, const int most, const int all) {
+    const auto pixels = std::clamp<std::int64_t>(numberIn(given, name, most), 1, most);
+    return static_cast<int>(pixels * all / most);
   };
   const int left = static_cast<int>(first.x * width);
   const int top = static_cast<int>(first.y * height);
-  const Part place{.left = left,
-                   .top = top,
-                   .width = std::clamp(wanted("width", seen.width, width), 1, width - left),
-                   .height = std::clamp(wanted("height", seen.height, height), 1, height - top)};
-  return json::array({toJson(toImage(picture, place))});
+  return {.left = left,
+          .top = top,
+          .width = std::clamp(wanted("width", seen.width, width), 1, width - left),
+          .height = std::clamp(wanted("height", seen.height, height), 1, height - top)};
+}
+
+void Server::checkForSecrets(const std::string& device) {
+  std::set<std::uint32_t> windows;
+  {
+    const std::scoped_lock lock{mutex_};
+    windows = withSecret_[devices_.idFor(device)];
+  }
+  for (const auto window : windows) {
+    elements::Tree tree;
+    try {
+      tree = devices_.read(device, window);
+    } catch (const Problem&) {
+      if (isOpen(device, window)) {
+        throw Problem{"There is no picture now, because nothing says whether a secret can be read "
+                      "in it. Try again."};
+      }
+      const std::scoped_lock lock{mutex_}; // It is closed.
+      withSecret_[devices_.idFor(device)].erase(window);
+    }
+    for (const auto& element : tree.elements) {
+      if (secrets_.areIn(element.value) || secrets_.areIn(element.name)) {
+        throw Problem{"There is no picture now, because a secret can be read in a " +
+                      std::string{elements::nameOf(element.role)} +
+                      " there. Hide it first. The rest did work."};
+      }
+    }
+  }
 }
 
 json Server::show(const std::string& device, const video::Picture& picture) {
-  const auto image = toImage(picture);
+  checkForSecrets(device);
+  const auto image = image::toImage(picture);
   {
     const std::scoped_lock lock{mutex_};
-    sizes_[devices_.idFor(device)] = image.size;
+    sizes_[{devices_.idFor(device), 0}] = image.size;
   }
   return json::array({toJson(image), text(std::to_string(image.size.width) + " x " +
                                           std::to_string(image.size.height) + " pixels")});
 }
 
+json Server::showWindow(const std::string& device, const std::uint32_t window) {
+  checkForSecrets(device);
+  const auto image = devices_.look(device, window);
+  {
+    const std::scoped_lock lock{mutex_};
+    sizes_[{devices_.idFor(device), window}] = image.size;
+  }
+  return json::array({toJson(image), text("window " + std::to_string(window) + ", " +
+                                          std::to_string(image.size.width) + " x " +
+                                          std::to_string(image.size.height) + " pixels")});
+}
+
 Point Server::pointIn(const std::string& device, const json& given, const char* const x,
-                      const char* const y) const {
+                      const char* const y, const std::uint32_t window) const {
   const auto id = devices_.idFor(device);
   const std::scoped_lock lock{mutex_};
-  const auto size = sizes_.find(id);
+  const auto size = sizes_.find({id, window});
   if (size == sizes_.end()) {
-    throw Problem{"Take a picture of " + device + " first, because places are in its pixels."};
+    throw Problem{"Take a picture of " + (window == 0 ? device : "this window") +
+                  " first, because places are in its pixels."};
   }
   const auto [width, height] = size->second;
   const auto left = numberIn(given, x, -1);

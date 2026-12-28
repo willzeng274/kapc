@@ -334,6 +334,8 @@ message Report = 68 {
   charging: bool
   added share: Reported
   added shell: Reported
+  added working: string<200>  # The program that uses it now, and in which app. Empty if none does.
+  added waits: bool        # It stopped, because a person has what it was using.
 }
 
 # ---- commands ----
@@ -451,4 +453,168 @@ message Introduce = 69 {
   clipboard: bool
   until: u64               # Seconds since 1970. 0 if it does not end.
   added shell: bool
+}
+
+# ---- what is in windows ----
+#
+# As screen readers know it, for programs and for searching. May be read by whoever may see the
+# screen, and used by whoever may use the mouse and keyboard. Questions are in the input stream, so
+# they follow what was done before.
+
+message AskWindows = 90 {
+  number: u32
+}
+
+struct WindowAt {
+  id: u32
+  left: i32
+  top: i32
+  width: u32
+  height: u32
+  app: u32                 # Bytes of its text.
+  title: u32
+  front: u8                # 1 if it has the keyboard.
+}
+
+message Windows = 91 {
+  number: u32
+  windows: list<WindowAt, 1024>
+  texts: string<2000000>   # The app and title of each, without anything in between.
+}
+
+message AskElements = 92 {
+  number: u32
+  window: u32
+  calm: u32                # Not before nothing changed in it for so many milliseconds,
+  most: u32                # but no longer than this in all.
+}
+
+struct ElementAt {
+  id: u32                  # The same for as long as it exists.
+  parent: u32              # Comes before it. 0 for the first.
+  left: i32
+  top: i32
+  width: u32
+  height: u32
+  name: u32                # Bytes of its text.
+  value: u32
+  role: u8                 # As in elements::Role.
+  flags: u8                # 1 enabled, 2 focused, 4 selected, 8 can be pressed, 16 can be filled.
+}
+
+message Elements = 93 {
+  number: u32
+  whole: bool              # False if there was more than this.
+  elements: list<ElementAt, 4000>
+  texts: string<8000000>   # The name and value of each.
+}
+
+enum What : u8 {
+  press = 1
+  menu = 2                 # As the right mouse button does.
+  focus = 3
+  fill = 4                 # Replaces what is in it.
+  show = 5                 # Scrolls to it.
+  type = 6                 # Presses keys, and stops when they would go somewhere else.
+  secret = 7               # Puts it in place of what is there, but only in a password field.
+}
+
+message ActOn = 94 {
+  number: u32
+  window: u32
+  element: u32
+  what: What
+  text: string<1000000>
+}
+
+# After ActOn, and for a question that has no other answer.
+message Acted = 95 {
+  number: u32
+  why: string<500>         # Why it did not work. Empty if it did.
+}
+
+# Answered as soon as it is so, or when the time is over. The device looks by itself.
+message AwaitElement = 96 {
+  number: u32
+  window: u32              # 0 for any of the app that is in front.
+  role: u8                 # 0 for any.
+  gone: bool               # Whether to wait until there is none like this any more.
+  steady: u32              # It has to be so for this many milliseconds.
+  most: u32                # Milliseconds
+  app: string<200>         # In place of the one in front. Empty if window says it.
+  name: string<1000>       # Or its content, in large or small letters. A part if none is the same.
+}
+
+message Awaited = 97 {
+  number: u32
+  happened: bool           # False if the time was over.
+  window: u32              # With the element that is there, or 0.
+  element: u32
+}
+
+# ---- windows behind others ----
+
+# May be asked by whoever may see the screen. Answered with WindowPicture or Acted.
+message AskPicture = 98 {
+  number: u32
+  window: u32
+}
+
+message WindowPicture = 99 {
+  number: u32
+  width: u32
+  height: u32
+  jpeg: bytes<4000000>
+}
+
+enum InWindow : u8 {
+  click = 1
+  drag = 2
+  scroll = 3
+  press = 4                # Keys, all at once.
+  write = 5
+  front = 6                # Brings it there, for what only works there.
+  open = 7                 # Starts the app in text, or opens `with` in it. In no window.
+}
+
+struct Stroke {
+  key: u32
+}
+
+# As with the mouse and the keyboard, but only for this window, and wherever it is. The mouse of
+# the person stays where it is. Answered with Acted.
+message UseWindow = 100 {
+  number: u32
+  window: u32
+  what: InWindow
+  button: u8               # Of the mouse
+  times: u8                # 2 for a double click.
+  x: u32                   # From 0 at the left to 65536 at the right of the window.
+  y: u32
+  toX: u32                 # Where a drag ends.
+  toY: u32
+  right: i32               # Scrolling, in 120ths of a step of a mouse wheel.
+  down: i32
+  keys: list<Stroke, 16>
+  text: string<100000>
+  with: string<4000>
+}
+
+# ---- taking turns ----
+
+# From a program that uses this computer, before anything else. A person who sits here then never
+# has to wait for it.
+message Program = 101 {}
+
+# To that program, whenever it changes.
+message Turn = 102 {
+  yours: bool              # False while the person has what it was using.
+}
+
+# From that program: the person told it to go on.
+message GoOn = 103 {}
+
+# From a person who uses this computer from elsewhere, for all programs here.
+message TakeOver = 104 {
+  on: bool                 # False gives it back.
 }

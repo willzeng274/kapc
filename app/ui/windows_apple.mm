@@ -117,7 +117,13 @@ void FloatingWindow::setFloating(const bool on) {
   wasMoved_ = false;
   applyPlace();
   setVisible(on);
-  on ? [native_->panel orderFrontRegardless] : [native_->panel orderOut:nil];
+  if (!on) {
+    [native_->panel orderOut:nil];
+  } else if (place_ == At) {
+    applyPlace(); // Only what is visible can be above another.
+  } else {
+    [native_->panel orderFrontRegardless];
+  }
   emit floatingChanged();
 }
 
@@ -125,7 +131,7 @@ void FloatingWindow::applyPlace() {
   if (native_->panel == nil) { // Without the windows of macOS, as in tests.
     return setPosition(origin());
   }
-  native_->panel.ignoresMouseEvents = place_ == Beside;
+  native_->panel.ignoresMouseEvents = place_ == Beside || place_ == At;
   setPosition(0, 0);
   auto frame = toNative({origin(), size()});
   if (wasMoved_) { // Around the same middle.
@@ -133,6 +139,10 @@ void FloatingWindow::applyPlace() {
     frame.origin = NSMakePoint(NSMidX(now) - frame.size.width / 2, NSMinY(now));
   }
   [native_->panel setFrame:frame display:YES];
+  if (place_ == At && isFloating_) {
+    native_->panel.level = NSNormalWindowLevel;
+    [native_->panel orderWindow:NSWindowAbove relativeTo:above_];
+  }
 }
 
 QPoint FloatingWindow::corner() const {

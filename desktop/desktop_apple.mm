@@ -1,6 +1,7 @@
 #include "solid.hpp"
 
 #include <desktop/permission.hpp>
+#include <desktop/person.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
@@ -24,6 +25,8 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <limits>
 #include <string>
 
 // ---- virtual screen ----
@@ -501,6 +504,34 @@ Status currentStatus() {
     addBattery(status);
     return status;
   }
+}
+
+// ---- the person ----
+
+std::optional<LastInput> lastInput() {
+  const auto since = [](const std::initializer_list<CGEventType> types) {
+    double least = std::numeric_limits<double>::max();
+    for (const auto type : types) {
+      least = std::min(
+          least, CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, type));
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::duration<double>{least});
+  };
+  LastInput result{
+      .sinceMove = since({kCGEventMouseMoved, kCGEventLeftMouseDragged, kCGEventScrollWheel}),
+      .sincePress = since({kCGEventLeftMouseDown, kCGEventRightMouseDown, kCGEventOtherMouseDown,
+                           kCGEventKeyDown, kCGEventFlagsChanged})};
+  // From front to back. The first ordinary one has the keyboard.
+  NSArray* const windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
+      kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+  for (NSDictionary* const each in windows) {
+    if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0) {
+      result.front = [each[(__bridge NSString*)kCGWindowNumber] unsignedIntValue];
+      break;
+    }
+  }
+  return result;
 }
 
 } // namespace desktop

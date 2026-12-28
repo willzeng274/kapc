@@ -8,6 +8,9 @@ add_library(
   commands.cpp
   control_host.cpp
   controller.cpp
+  courtesy.cpp
+  elements_guest.cpp
+  elements_host.cpp
   file_share.cpp
   invitation.cpp
   meeting.cpp
@@ -18,7 +21,7 @@ add_library(
   sound_share.cpp
 )
 target_include_directories(session PUBLIC include)
-target_link_libraries(session PUBLIC clipboard desktop input net shell sound video PRIVATE journal meeting_schema session_schema warnings)
+target_link_libraries(session PUBLIC behind clipboard desktop elements image input net shell sound video PRIVATE journal meeting_schema session_schema warnings)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

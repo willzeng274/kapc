@@ -30,6 +30,10 @@ struct Screen {
 // after the program was started again.
 [[nodiscard]] bool maySeeScreens();
 
+// A window as it is now, also if others are above it. Nothing if there is none, or this program may
+// not look at it. Waits for the system, for a few seconds at most. Only on macOS.
+[[nodiscard]] std::optional<Picture> pictureOfWindow(std::uint32_t window);
+
 class Capture {
 public:
   // Gets every new picture, on another thread. Nothing means that it ended, for

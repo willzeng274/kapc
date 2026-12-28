@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -15,6 +16,9 @@ using app::Notice;
 using app::Stage;
 using session::Access;
 
+constexpr std::string_view kWhenItGoesOn = "Wait with {\"wait\": {\"person\": true}}, which ends "
+                                           "when they are away or give it back. If they "
+                                           "tell you to go on, use go_on.";
 constexpr auto kInvitedFor = std::chrono::hours{1};
 // Programs do not notice a click that is over at once.
 constexpr auto kHold = 30ms;
@@ -73,7 +77,8 @@ Devices::Devices(Options options)
                    }
                    changed_.notify_all();
                  },
-             .portOfOthers = options_.portOfOthers},
+             .portOfOthers = options_.portOfOthers,
+             .isProgram = true},
             options_.usesRelay} {}
 
 std::vector<app::Computer> Devices::list() {
@@ -271,6 +276,22 @@ video::Picture Devices::look(const std::string& device, const std::optional<std:
     }
   }
   std::unique_lock lock{mutex_};
+  const auto isCalm = settle(key, lock);
+  const auto& seen = seen_[key];
+  if (!waitFor(lock, [&] { return seen.picture.has_value(); })) {
+    throw Problem{"There is no picture of " + device + " any more. Try again."};
+  }
+  const auto now = net::Clock::now();
+  journal::write("looked", {{"id", idOf(key)},
+                            {"calm", isCalm.value_or(false)},
+                            {"answered", isCalm.has_value()},
+                            {"newest_ms", now - seen.at},
+                            {"since_input_ms", now - std::max(seen.inputAt, startedAt_)},
+                            {"pictures_since_input", seen.sinceInput}});
+  return *seen.picture;
+}
+
+std::optional<bool> Devices::settle(const net::Key& key, std::unique_lock<std::mutex>& lock) {
   // Shared, because it can come after this gave up.
   const auto isCalm = std::make_shared<std::optional<bool>>();
   const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(options_.patience / 10);
@@ -283,18 +304,108 @@ video::Picture Devices::look(const std::string& device, const std::optional<std:
   });
   // Twice as long, for the way there and back on a slow network.
   changed_.wait_for(lock, 2 * most, [&] { return isCalm->has_value(); });
-  const auto& seen = seen_[key];
-  if (!seen.picture) {
-    throw Problem{"There is no picture of " + device + " any more. Try again."};
+  return *isCalm;
+}
+
+session::ElementsGuest::Content Devices::ask(const net::Key& key, const app::Node::Ask& question,
+                                             const std::chrono::milliseconds longer) {
+  const auto answer = std::make_shared<std::optional<session::ElementsGuest::Content>>();
+  std::unique_lock lock{mutex_};
+  node_.tell([this, key, question, answer](app::Node& node) {
+    node.ask(key, question, [this, answer](const auto& content) {
+      const std::scoped_lock inner{mutex_};
+      *answer = content;
+      changed_.notify_all();
+    });
+  });
+  if (!changed_.wait_for(lock, options_.patience + longer, [&] { return answer->has_value(); })) {
+    throw Problem{"There was no answer. The app may hang, or the device has an older kapc."};
   }
-  const auto now = net::Clock::now();
-  journal::write("looked", {{"id", idOf(key)},
-                            {"calm", isCalm->value_or(false)},
-                            {"answered", isCalm->has_value()},
-                            {"newest_ms", now - seen.at},
-                            {"since_input_ms", now - std::max(seen.inputAt, startedAt_)},
-                            {"pictures_since_input", seen.sinceInput}});
-  return *seen.picture;
+  if (const auto* const outcome = std::get_if<session::Outcome>(&**answer);
+      outcome != nullptr && !outcome->why.empty()) {
+    auto why = outcome->why + ".";
+    why.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(why.front())));
+    throw Problem{find(idOf(key)).isOurTurn ? why : why + " " + std::string{kWhenItGoesOn}};
+  }
+  return std::move(**answer);
+}
+
+std::vector<elements::Window> Devices::windows(const std::string& device) {
+  const auto key = keyOf(device);
+  use(key, false);
+  return std::get<std::vector<elements::Window>>(
+      ask(key, [](auto& guest, auto& link) { return guest.askWindows(link); }));
+}
+
+elements::Tree Devices::read(const std::string& device, const std::uint32_t window) {
+  const auto key = keyOf(device);
+  use(key, false);
+  // Apps that never rest, such as with a clock, are taken as they are after a while.
+  const auto calm = options_.calm / 2;
+  const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(options_.patience / 10);
+  return std::get<elements::Tree>(ask(
+      key, [=](auto& guest, auto& link) { return guest.askElements(window, calm, most, link); }));
+}
+
+image::Image Devices::look(const std::string& device, const std::uint32_t window) {
+  const auto key = keyOf(device);
+  use(key, false);
+  return std::get<image::Image>(
+      ask(key, [=](auto& guest, auto& link) { return guest.askPicture(window, link); }));
+}
+
+void Devices::use(const std::string& device, const std::uint32_t window, const Use& what) {
+  const auto key = keyOf(device);
+  use(key, true);
+  static_cast<void>(
+      ask(key, [=](auto& guest, auto& link) { return guest.use(window, what, link); }));
+}
+
+void Devices::type(const std::string& device, const std::uint32_t window,
+                   const std::uint32_t element, const std::string& text, const bool isSecret) {
+  const auto key = keyOf(device);
+  use(key, true);
+  // Each letter of a secret is checked on its way.
+  const auto longer = std::chrono::milliseconds{50} * static_cast<int>(text.size());
+  static_cast<void>(ask(
+      key,
+      [=](auto& guest, auto& link) { return guest.type(window, element, text, isSecret, link); },
+      longer));
+}
+
+Devices::Awaited Devices::await(const std::string& device, const Wanted& wanted) {
+  const auto key = keyOf(device);
+  use(key, false);
+  return std::get<Awaited>(ask(
+      key, [wanted](auto& guest, auto& link) { return guest.await(wanted, link); }, wanted.most));
+}
+
+bool Devices::awaitPicture(const std::string& device, const std::chrono::milliseconds most,
+                           const IsWanted& isWanted) {
+  const auto key = keyOf(device);
+  use(key, false);
+  std::unique_lock lock{mutex_};
+  const auto& seen = seen_[key];
+  const auto end = net::Clock::now() + most;
+  auto last = net::Time::min();
+  while (changed_.wait_until(lock, end, [&] { return seen.picture && seen.at != last; })) {
+    last = seen.at;
+    const auto now = *seen.picture;
+    lock.unlock();
+    if (isWanted(now)) {
+      return true;
+    }
+    lock.lock();
+  }
+  return false;
+}
+
+void Devices::act(const std::string& device, const std::uint32_t window,
+                  const std::uint32_t element, const elements::Act what, const std::string& text) {
+  const auto key = keyOf(device);
+  use(key, true);
+  static_cast<void>(ask(
+      key, [=](auto& guest, auto& link) { return guest.act(window, element, what, text, link); }));
 }
 
 std::optional<video::Picture> Devices::newest(const std::string& device) {
@@ -309,7 +420,11 @@ void Devices::control(const std::string& device,
   const auto key = keyOf(device);
   use(key, true);
   std::unique_lock lock{mutex_};
-  const auto screen = find(idOf(key)).watched;
+  const auto& computer = find(idOf(key));
+  if (!computer.isOurTurn) {
+    throw Problem{"The person there took it over. " + std::string{kWhenItGoesOn}};
+  }
+  const auto screen = computer.watched;
   bool isDone = false;
   node_.tell([&](app::Node& node) {
     node.control(key, [&](auto& controller, auto& link) { what(controller, link, screen); });
@@ -367,6 +482,20 @@ void Devices::scroll(const std::string& device, const Point& at, const int right
   control(device, [&](auto& controller, auto& link, auto) {
     controller.scroll(right * input::kScrollStep, down * input::kScrollStep, false, link);
   });
+}
+
+bool Devices::awaitTurn(const std::string& device, const std::chrono::milliseconds most) {
+  const auto key = keyOf(device);
+  use(key, false);
+  std::unique_lock lock{mutex_};
+  return changed_.wait_for(lock, most, [&] { return find(idOf(key)).isOurTurn; });
+}
+
+void Devices::goOn(const std::string& device) {
+  const auto key = keyOf(device);
+  node_.tell([key](app::Node& node) { node.goOn(key); });
+  std::unique_lock lock{mutex_};
+  waitFor(lock, [&] { return find(idOf(key)).isOurTurn; });
 }
 
 void Devices::write(const std::string& device, const std::string& text) {

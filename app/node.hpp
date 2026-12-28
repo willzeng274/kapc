@@ -78,6 +78,9 @@ struct Computer {
   session::Pause pausedForThem{};
   bool watchesUs{};
   bool controlsUs{};
+  // If it is a program, what it does here now.
+  std::optional<session::ElementsHost::Working> working{};
+  bool yields{}; // It stopped, because a person has that.
   // What it waits for, because it may not do it.
   bool wantsScreen{};
   bool wantsInput{};
@@ -93,6 +96,8 @@ struct Computer {
   std::uint32_t watched{};
   session::Dark dark{};
   std::optional<bool> mayControl{};
+  // For a program. False while a person there has what it was using.
+  bool isOurTurn{true};
   std::shared_ptr<const desktop::Pointer> pointer{};
   std::chrono::microseconds roundTrip{};
   session::ViewerStatistics video{};
@@ -153,6 +158,8 @@ public:
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
     shell::Start startCommand = shell::start;
+    // This one uses other computers for a model, and lets people there go first.
+    bool isProgram{};
   };
   using Talks = std::map<net::Key, session::Talk>;
   Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts);
@@ -218,6 +225,12 @@ public:
   void pauseForThem(const net::Key& key, bool on);
   void stopShowing(const net::Key& key);
   void takeBack(const net::Key& key);
+  // From a program that uses this computer, or gives it back.
+  void yield(const net::Key& key, bool on);
+  // The same for all programs on a computer that we use.
+  void takeOver(const net::Key& key, bool on);
+  // For a program: the person there told it to.
+  void goOn(const net::Key& key);
 
   // Asks the other computer not to sleep, from now on or until it is asked again.
   void keepAwake(const net::Key& key, bool on);
@@ -230,6 +243,10 @@ public:
   using OnSettled = std::function<void(bool isCalm)>;
   void settle(const net::Key& key, std::chrono::milliseconds calm, std::chrono::milliseconds most,
               OnSettled done);
+  // The same with the answer to a question about what is in the windows there.
+  using Ask = std::function<std::uint32_t(session::ElementsGuest&, net::Link&)>;
+  using OnAnswer = std::function<void(const session::ElementsGuest::Content&)>;
+  void ask(const net::Key& key, const Ask& question, OnAnswer done);
 
   // Arrives when the other computer can be reached.
   void say(const net::Key& key, std::string text);
@@ -309,6 +326,8 @@ private:
   net::Key own_;
   net::Endpoint endpoint_;
   void tellAbout(Peer& peer, net::Link& link) const;
+  // To everyone who sees this computer.
+  void tellWhoWorks(net::Time now);
 
   std::vector<video::Screen> screens_;
   desktop::Status status_;
@@ -334,6 +353,9 @@ private:
   std::map<net::Key, Allowed> allowed_;
   std::map<net::Key, net::Time> callAgainAt_;
   bool isClosed_{};
+  // The program that uses this computer now, and whether it waits for a person.
+  std::string working_;
+  bool waits_{};
   bool changed_{true};
   net::Time published_{};
 };
