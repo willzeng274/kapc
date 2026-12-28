@@ -116,7 +116,8 @@ json tools(const bool withPorts) {
        tool(
            "use",
            "Does steps on the screen in order, one thing in each, and returns a picture once it is "
-           "calm. Give all steps at once that do not depend on what the ones before show. An "
+           "calm, and names windows that opened. Give all steps at once that do not depend on what "
+           "the ones before show. An "
            "element is its number in the window, or {name, role, app, steady_ms, seconds}, all "
            "optional, which waits until there is one like this. Without app, it is in the "
            "window, or the app in front. wait is for an element, or a change in part or anywhere.",

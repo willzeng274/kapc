@@ -69,6 +69,12 @@ private:
   // time.
   bool wait(const std::string& device, std::optional<std::uint32_t>& window,
             const nlohmann::json& given, std::optional<video::Picture> before);
+  [[nodiscard]] bool knowsWindows(const std::string& device);
+  // All windows there. From now on the agent knows them.
+  std::vector<elements::Window> windowsOf(const std::string& device);
+  // Those that the agent does not know yet, such as a question that a click opened. With what is
+  // in it, if it is only one of the same app.
+  [[nodiscard]] nlohmann::json newWindows(const std::string& device, std::uint32_t window);
   // False if there is no such step. Elements are in that window, which is set by one that was
   // found by what it is.
   bool step(const std::string& device, std::optional<std::uint32_t>& window,
@@ -96,6 +102,8 @@ private:
   std::map<std::pair<std::string, std::uint32_t>, video::Size> sizes_;
   // What the agent read last, by the id of the device and the window.
   std::map<std::pair<std::string, std::uint32_t>, std::vector<Line>> outlines_;
+  // The windows that the agent knows, by the id of the device.
+  std::map<std::string, std::set<std::uint32_t>> windows_;
   // Where a secret was put, by the id of the device.
   std::map<std::string, std::set<std::uint32_t>> withSecret_;
   Secrets secrets_;

@@ -65,7 +65,11 @@ public:
     if (isClosed_) {
       return {};
     }
-    return {{.id = 5, .app = "Notes", .title = "All", .isFront = true}};
+    std::vector<elements::Window> all{{.id = 5, .app = "Notes", .title = "All", .isFront = true}};
+    if (notes_.size() > 1) {
+      all.push_back({.id = 6, .app = "Notes", .title = "Too many"});
+    }
+    return all;
   }
   elements::Tree read(std::uint32_t) override {
     using elements::Role;
@@ -480,6 +484,11 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
   CHECK(Pair::textOf(use({{{"click", {{"element", 3}}}}})) == "~ 2 field\n+ 100 row Buy milk\n");
   use({{{"click", {{"element", 3}, {"button", "right"}}}}});
   CHECK(pair.laptop.log.has("menu"));
+  const auto opened = use({write, {{"click", {{"element", 3}}}}})["content"];
+  REQUIRE(opened.size() == 3);
+  CHECK(opened[1]["text"] == "New window: 6 Notes: Too many\n");
+  CHECK(opened[2]["text"].get<std::string>().starts_with("1 window All\n"));
+  CHECK(use(json::array({write}))["content"].size() == 1); // It knows that one now.
 
   const auto failed = use({write, {{"click", {{"element", 2}}}}});
   CHECK(failed["isError"] == true);
