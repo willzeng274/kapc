@@ -21,14 +21,15 @@ public:
     // Makes the address. Whoever knows it can take the place of this computer there, but not
     // pretend to be it.
     Key secret{};
-    // Others call this computer there. Otherwise it only connects once it calls someone.
-    bool isCalled{};
   };
   RelayWire(std::unique_ptr<Wire> wire, Relay relay);
   ~RelayWire() override;
 
   // Where others reach this computer. Nothing while there is no connection. From any thread.
   [[nodiscard]] std::optional<Address> address() const;
+  // Others call this computer there. Otherwise it only connects once it calls someone. On the
+  // thread that waits.
+  void beCalled(bool on) { isCalled_ = on; }
 
   [[nodiscard]] std::uint16_t port() const override { return wire_->port(); }
   void send(const Address& to, ByteView packet) override;
@@ -55,6 +56,7 @@ private:
   Time tryAgainAt_{};
   Clock::duration tryAgainAfter_;
   Time usedAt_{};
+  bool isCalled_{};
 };
 
 // Whether a relay gives out such addresses.

@@ -125,6 +125,7 @@ Loaded load(const fs::path& file) {
           {.key = copy<net::Key>(known->key),
            .name = std::string{known->name},
            .withoutAsking = known->without_asking,
+           .isGuest = known->is_guest.value_or(false),
            .wantsUsAwake = known->wants_us_awake,
            .addresses = split(known->addresses),
            .quality = toQuality(known->quality),
@@ -196,7 +197,8 @@ bool save(const Settings& settings, const fs::path& file) {
                             .shared_by = copy<WireKey>(known.sharedBy),
                             .until = toSeconds(known.until),
                             .may_shell = known.may.shell,
-                            .ports = ports});
+                            .ports = ports,
+                            .is_guest = known.isGuest});
   }
   return writeRecords(file, records);
 }

@@ -79,6 +79,8 @@ public slots:
   void look(bool active = true);
   // An address, or an invitation.
   void pair(const QString& text);
+  // Someone from anywhere, with a text that is copied then.
+  void invite() { emit inviteAsked(); }
   // To what asking asks for.
   void answer(bool allowed);
   void pairNearby(int row);
@@ -92,6 +94,7 @@ signals:
   void talkAsked();
   void streamAsked();
   void lookAsked();
+  void inviteAsked();
 
 private:
   struct Near {

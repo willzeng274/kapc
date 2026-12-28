@@ -150,11 +150,11 @@ private:
   std::thread thread_;
 };
 
-net::RelayWire wireTo(const Relay& relay, const bool isCalled) {
+net::RelayWire wireTo(const Relay& relay) {
   auto socket = net::Socket::open(0);
   REQUIRE(socket);
   return {std::make_unique<net::Socket>(std::move(*socket)),
-          {.url = relay.url, .secret = net::makeKeyPair().secret, .isCalled = isCalled}};
+          {.url = relay.url, .secret = net::makeKeyPair().secret}};
 }
 
 // What arrives within a second.
@@ -181,8 +181,9 @@ net::Address addressOf(net::RelayWire& wire) {
 
 TEST_CASE("packets go through a relay, and back to where they came from") {
   Relay relay;
-  auto home = wireTo(relay, true);
-  auto away = wireTo(relay, false);
+  auto home = wireTo(relay);
+  home.beCalled(true);
+  auto away = wireTo(relay);
   const auto address = addressOf(home);
   CHECK(net::isAtRelay(address));
   CHECK(!away.address()); // Nobody needs it yet.
@@ -202,7 +203,8 @@ TEST_CASE("packets go through a relay, and back to where they came from") {
 
 TEST_CASE("a computer comes back to the relay with the same address") {
   Relay relay;
-  auto home = wireTo(relay, true);
+  auto home = wireTo(relay);
+  home.beCalled(true);
   const auto address = addressOf(home);
   relay.hangsUp = true;
   const auto end = net::Clock::now() + 5s;
@@ -215,8 +217,9 @@ TEST_CASE("a computer comes back to the relay with the same address") {
 
 TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
   Relay relay;
-  auto one = wireTo(relay, true);
-  auto other = wireTo(relay, false);
+  auto one = wireTo(relay);
+  one.beCalled(true);
+  auto other = wireTo(relay);
   static_cast<void>(addressOf(one));
   const net::Bytes packet(8, std::byte{1});
   one.send(net::lookUp("127.0.0.1", other.port()).front(), packet);

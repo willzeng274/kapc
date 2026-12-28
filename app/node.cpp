@@ -129,6 +129,7 @@ struct Node::Peer {
   bool weCalled;
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
+  bool isNewHost{};  // It invited us, just now.
   std::optional<Introduced> introduced{};
   std::vector<std::string> hosts{}; // Of the invitation.
   std::optional<std::vector<net::Address>> toldReach{};
@@ -246,6 +247,12 @@ void Node::invite(std::vector<std::string> addresses, const std::chrono::seconds
   const auto secret = net::makeKeyPair().secret;
   invitations_[secret] = endpoint_.now() + time;
   done({.key = own_, .secret = secret, .addresses = std::move(addresses)});
+}
+
+bool Node::hasGuests() const {
+  return std::ranges::any_of(invitations_,
+                             [&](const auto& each) { return each.second > endpoint_.now(); }) ||
+         std::ranges::any_of(settings_.known, &Known::isGuest);
 }
 
 void Node::join(const session::Invitation& invitation) {
@@ -939,6 +946,15 @@ bool Node::sharesClipboard(const Peer& peer) const {
          (use == uses_.end() ? settings_.clipboard : use->second.clipboard);
 }
 
+namespace {
+
+// Then it is asked for the screen and the rest, one at a time, and coming in gives it nothing.
+bool mayDoNothing(const Known& known) {
+  return !known.may.screen && !known.may.input;
+}
+
+} // namespace
+
 void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const Time now) {
   using session::Access;
   auto& session = *peer.session;
@@ -952,6 +968,16 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     if (const auto asked = peer.asked.extract(answer.number)) {
       asked.mapped()(answer.content);
     }
+  }
+  // A program is there to use this computer, and asks for each thing once. A person asks for each
+  // session.
+  if (peer.isNewHost && session.isProgram()) {
+    peer.isNewHost = false;
+    changeSettings([&](Settings& settings) {
+      if (auto* const host = settings.find(peer.key)) {
+        host->withoutAsking = true;
+      }
+    });
   }
   if (session.controller().clicksLeftOut() > 0) {
     parts_.onNotice({Notice::What::hung, peer.key, nameOf(peer)});
@@ -984,7 +1010,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     }
     if (isClosed_) {
       session.answer(false, link);
-    } else if (isAllowed || (known != nullptr && known->withoutAsking)) {
+    } else if (isAllowed || (known != nullptr && (known->withoutAsking || mayDoNothing(*known)))) {
       session.answer(true, link);
     }
     changed_ = true;
@@ -1284,7 +1310,8 @@ void Node::startSession(Peer& peer) {
     known = &settings_.known.back();
     if (peer.wasInvited) {
       known->may = {.screen = false, .input = false, .clipboard = false};
-      known->withoutAsking = peer.weCalled;
+      known->isGuest = !peer.weCalled;
+      peer.isNewHost = peer.weCalled;
       known->addresses = peer.hosts; // Another one may be better, or work when this one does not.
     }
     if (peer.introduced) {

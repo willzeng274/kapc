@@ -913,3 +913,48 @@ TEST_CASE("another computer runs commands here, once and only if it may") {
     }
   }
 }
+
+TEST_CASE("two people with an invitation allow each other one thing at a time") {
+  Two two;
+  session::Invitation invitation;
+  CHECK(!two.desk.node().hasGuests());
+  two.desk.node().invite({two.desk.address()}, 60s, [&](const auto& made) { invitation = made; });
+  CHECK(two.desk.node().hasGuests());
+  two.laptop.node().join(invitation);
+  REQUIRE(two.eventually([&] { return two.areConnected(); }));
+
+  const auto tryUse = [&](Machine& user, Machine& host) {
+    CAPTURE(host.settings.name);
+    user.node().use(host.key());
+    REQUIRE(two.eventually([&] { return host.sees(user).wantsScreen; }));
+    CHECK(host.sees(user).theirs == Access::allowed); // Which gives it nothing yet.
+    CHECK(host.watching == 0);
+    CHECK(!host.controlled);
+    host.node().changeSettings(
+        [&](Settings& settings) { settings.find(user.key())->may.screen = true; });
+    CHECK(two.eventually([&] { return host.watching == 1 && host.sees(user).wantsInput; }));
+    CHECK(!host.controlled);
+    host.node().changeSettings(
+        [&](Settings& settings) { settings.find(user.key())->may.input = true; });
+    CHECK(two.eventually([&] { return host.controlled; }));
+    user.node().stopUsing(host.key());
+    CHECK(two.eventually([&] { return host.watching == 0 && !host.controlled; }));
+
+    // Next time, they have to be let in again.
+    user.node().use(host.key());
+    REQUIRE(two.eventually([&] { return host.sees(user).theirs == Access::asked; }));
+    CHECK(host.watching == 0);
+    host.node().answer(user.key(), false);
+    two.world.run(1s);
+  };
+  tryUse(two.laptop, two.desk);
+  tryUse(two.desk, two.laptop);
+
+  // And both find each other again.
+  two.desk.crash();
+  two.laptop.crash();
+  two.desk.start();
+  two.laptop.start();
+  CHECK(two.desk.node().hasGuests());
+  CHECK(two.eventually([&] { return two.areConnected(); }));
+}

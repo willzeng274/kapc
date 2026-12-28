@@ -113,7 +113,8 @@ bool waitUntil(const std::function<bool()>& happened) {
 class Order {
 public:
   Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier}, top_{top()} {}
-  ~Order() {
+  ~Order() { restore(); }
+  void restore() const {
     const bool isStillThere =
         NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_;
     // Windows of our own can only be moved on the main thread.
@@ -322,6 +323,11 @@ public:
       return AXUIElementSetAttributeValue(node->get(), (__bridge CFStringRef)name,
                                           (__bridge CFTypeRef)value);
     };
+    const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
+    std::optional<Order> order;
+    if (act == Act::press || act == Act::menu || isChoice) {
+      order.emplace();
+    }
     // An open menu has the keyboard, wherever the person writes. So none stays open.
     const auto choose = [&](const std::optional<std::string>& wanted) {
       perform(@"AXPress");
@@ -332,6 +338,7 @@ public:
         }
         return; // Drawn by the app itself.
       }
+      order->restore(); // The menu stays, and nobody has to see the rest for longer.
       std::string all;
       for (const auto& item : nodesIn(valueOf(*menu, @"AXChildren"))) {
         const auto name = textOf(valueOf(item, @"AXTitle"));
@@ -353,11 +360,6 @@ public:
       AXUIElementPerformAction(menu->get(), CFSTR("AXCancel"));
       throw Problem{"this is a choice, so fill it with one of these: " + all};
     };
-    const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
-    std::optional<Order> order;
-    if (act == Act::press || act == Act::menu || isChoice) {
-      order.emplace();
-    }
     switch (act) {
     case Act::press: {
       if (isChoice) {

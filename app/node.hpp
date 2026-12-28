@@ -189,6 +189,8 @@ public:
   void invite(std::vector<std::string> addresses, std::chrono::seconds time, const Invited& done);
   // The one that invited may do nothing here either, but does not have to ask before it asks
   // for something.
+  // Someone from somewhere else has an invitation, or came with one.
+  [[nodiscard]] bool hasGuests() const;
   void join(const session::Invitation& invitation);
   // Lets the computer that made the invitation use another one too, as much as this one may
   // there. Does nothing while that one is away.

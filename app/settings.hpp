@@ -37,6 +37,7 @@ struct Known {
   net::Key key{};
   std::string name{};
   bool withoutAsking{};
+  bool isGuest{}; // Came with an invitation from here, so it may only find this one at the relay.
   bool wantsUsAwake{};                  // So that it can reach this one.
   std::vector<std::string> addresses{}; // The newest first.
   // As in the settings if empty.
