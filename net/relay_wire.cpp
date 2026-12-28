@@ -105,6 +105,20 @@ void RelayWire::look() {
   }
 }
 
+void RelayWire::meetAt(const std::string& url) {
+  if (url == relay_.url) {
+    return;
+  }
+  relay_.url = url;
+  tunnel_.reset();
+  {
+    const std::scoped_lock lock{arrivals_->mutex};
+    arrivals_->own.reset();
+  }
+  tryAgainAt_ = {};
+  tryAgainAfter_ = kTryAgainAtFirst;
+}
+
 void RelayWire::send(const Address& to, const ByteView packet) {
   if (!isAtRelay(to)) {
     return wire_->send(to, packet);

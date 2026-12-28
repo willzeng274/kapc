@@ -77,7 +77,8 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
     }}.detach();
   };
   auto wire = std::make_unique<net::RelayWire>(
-      open(port), net::RelayWire::Relay{.url = relay(), .secret = relaySecret(settings.secret)});
+      open(port),
+      net::RelayWire::Relay{.url = relay(settings.relay), .secret = relaySecret(settings.secret)});
   relay_ = wire.get();
   node_ = std::make_unique<Node>(std::move(wire), std::move(settings), std::move(talks),
                                  std::move(parts));
@@ -87,6 +88,7 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
       for (const auto& task : inbox_->take()) {
         task(*node_);
       }
+      relay_->meetAt(relay(node_->settings().relay));
       inviteWaiting();
       relay_->beCalled(isCalled_ || !waiting_.empty() || node_->hasGuests());
       node_->run();

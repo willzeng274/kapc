@@ -9,7 +9,6 @@
 #include <array>
 #include <cmath>
 #include <set>
-#include <thread>
 
 namespace app {
 namespace {
@@ -1619,9 +1618,10 @@ Time Node::noteUse(const Time now) {
     note.sent = statistics.packetsSent;
     note.lost = statistics.packetsLost;
   }
-  if (isAnyUsed && journal::isDetailed() && now >= noteWifiAt_) {
+  const bool isNoted = !notesWifi_.valid() || notesWifi_.wait_for(0s) == std::future_status::ready;
+  if (isAnyUsed && isNoted && journal::isDetailed() && now >= noteWifiAt_) {
     noteWifiAt_ = now + kNoteWifiEvery;
-    std::thread{[] { // The system can take its time.
+    notesWifi_ = std::async(std::launch::async, [] { // The system can take its time.
       if (const auto wifi = desktop::currentWifi()) {
         journal::write("wifi", {{"channel", wifi->channel},
                                 {"ghz", wifi->gigahertz},
@@ -1629,8 +1629,7 @@ Time Node::noteUse(const Time now) {
                                 {"noise_dbm", wifi->noise},
                                 {"mbps", wifi->megabits}});
       }
-    }}
-        .detach();
+    });
   }
   noteAt_ = now + kNoteEvery;
   return isAnyUsed ? noteAt_ : Time::max();

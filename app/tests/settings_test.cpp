@@ -27,6 +27,7 @@ Settings example() {
                     .virtualScreen = true,
                     .background = false,
                     .detailedJournal = false,
+                    .relay = "https://relay.example.com/",
                     .stream = {app::Quality::balanced, 30, 5},
                     .prefer = session::Prefer::sharp,
                     .known = {}};

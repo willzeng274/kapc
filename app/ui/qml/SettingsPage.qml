@@ -131,6 +131,16 @@ Flickable {
                     onEditingFinished: page.preferences.name = text
                 }
             }
+            FormRow {
+                text: qsTr("Relay for invitations")
+                Field {
+                    implicitWidth: Theme.size.column
+                    name: qsTr("Relay for invitations")
+                    placeholderText: "relay.awz.run"
+                    text: page.preferences.relay
+                    onEditingFinished: page.preferences.relay = text
+                }
+            }
         }
 
         RowLayout {

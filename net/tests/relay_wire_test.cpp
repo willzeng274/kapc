@@ -215,6 +215,20 @@ TEST_CASE("a computer comes back to the relay with the same address") {
   CHECK((addressOf(home) == address));
 }
 
+TEST_CASE("a computer can go to another relay") {
+  Relay first;
+  Relay second;
+  auto home = wireTo(first);
+  home.beCalled(true);
+  const auto address = addressOf(home);
+  home.meetAt(second.url);
+  CHECK(!home.address());
+  CHECK((addressOf(home) == address)); // It comes from the secret.
+  auto away = wireTo(second);
+  away.send(address, net::Bytes(8, std::byte{1}));
+  CHECK(receive(home));
+}
+
 TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
   Relay relay;
   auto one = wireTo(relay);

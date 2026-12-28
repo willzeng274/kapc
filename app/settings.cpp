@@ -110,6 +110,7 @@ Loaded load(const fs::path& file) {
   settings.virtualScreen = general->virtual_screen;
   settings.background = general->background;
   settings.detailedJournal = !general->short_journal.value_or(false);
+  settings.relay = general->relay.value_or("");
   settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
                      .perSecond = general->per_second,
                      .leastPerSecond = general->least_per_second};
@@ -160,7 +161,8 @@ bool save(const Settings& settings, const fs::path& file) {
                              .least_per_second =
                                  static_cast<std::uint8_t>(settings.stream.leastPerSecond),
                              .prefer = static_cast<std::uint8_t>(settings.prefer),
-                             .short_journal = !settings.detailedJournal});
+                             .short_journal = !settings.detailedJournal,
+                             .relay = settings.relay});
   for (std::size_t action = 0; action < kActions; ++action) {
     if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
       addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),

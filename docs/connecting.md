@@ -29,7 +29,9 @@ While you use another computer, the same keys give the keyboard back to the one 
 
 ## The relay
 
-Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+
+A relay of AWZ, such as `relay.awz.run`, does not pass packets on between two strangers. One of the two has to be in the private network of that AWZ, and has `http://<address of AWZ there>:7070/relay` as **Relay for invitations** in its settings. That is the one who invites. The other one needs nothing.
 
 ## The direct way
 

@@ -35,7 +35,10 @@ fs::path folder() {
 #endif
 }
 
-std::string relay() {
+std::string relay(const std::string& ofSettings) {
+  if (!ofSettings.empty()) {
+    return ofSettings;
+  }
   const char* const other = std::getenv("KAPC_RELAY");
   return other == nullptr ? "https://relay.awz.run/" : other;
 }

@@ -30,6 +30,8 @@ public:
   // Others call this computer there. Otherwise it only connects once it calls someone. On the
   // thread that waits.
   void beCalled(bool on) { isCalled_ = on; }
+  // Goes to another relay, if it is not there already. On the thread that waits.
+  void meetAt(const std::string& url);
 
   [[nodiscard]] std::uint16_t port() const override { return wire_->port(); }
   void send(const Address& to, ByteView packet) override;
@@ -50,7 +52,7 @@ private:
   void look();
 
   std::unique_ptr<Wire> wire_;
-  const Relay relay_;
+  Relay relay_;
   std::unique_ptr<Arrivals> arrivals_;
   std::unique_ptr<Tunnel> tunnel_;
   Time tryAgainAt_{};

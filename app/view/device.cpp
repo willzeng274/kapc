@@ -179,8 +179,9 @@ QString Device::whyDark() const {
   case session::Dark::no:
     return {};
   case session::Dark::notAllowed:
-    return tr("Allow Screen Recording for kapc in the System Settings of %1, then open kapc there "
-              "again.")
+    return tr("%1 does not show its screen yet. Someone there has to answer the question of kapc. "
+              "On a "
+              "Mac, kapc also needs Screen Recording in System Settings.")
         .arg(name());
   case session::Dark::failed:
     return tr("The screen of %1 cannot be seen now. It may be asleep. Trying again…").arg(name());

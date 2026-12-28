@@ -61,6 +61,7 @@ struct Settings {
   bool virtualScreen{};
   bool background{true}; // Others can reach this computer while the window is closed.
   bool detailedJournal{true};
+  std::string relay{}; // Its address, or empty for the usual one.
   Stream stream{};
   session::Prefer prefer{session::Prefer::either};
   Shortcuts shortcuts{defaultShortcuts()};

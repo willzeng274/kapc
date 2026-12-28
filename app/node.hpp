@@ -15,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -169,6 +170,7 @@ public:
   ~Node();
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
+  [[nodiscard]] const Settings& settings() const { return settings_; }
 
   // Does what there is to do. If that is nothing, waits until there is something,
   // or until another thread calls wake.
@@ -338,6 +340,7 @@ private:
   net::Time noteUse(net::Time now);
   net::Time noteAt_{};
   net::Time noteWifiAt_{};
+  std::future<void> notesWifi_; // Ends before the rest does.
 
   std::vector<video::Screen> screens_;
   desktop::Status status_;

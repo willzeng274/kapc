@@ -15,6 +15,7 @@ message Settings = 1 {
   least_per_second: u8
   prefer: u8               # From 1 to 3.
   added short_journal: bool
+  added relay: string<255> # Empty for the usual one.
 }
 
 message Known = 2 {
