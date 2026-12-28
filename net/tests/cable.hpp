@@ -18,6 +18,7 @@ struct NetworkOptions {
   std::chrono::microseconds freezeEvery{0};
   std::chrono::microseconds freezeFor{0};
   bool likeWifi{}; // As it was measured, see wifi.hpp.
+  bool isShared{}; // With a file that someone copies, which takes all that it can get.
 };
 
 // One direction between two computers.
@@ -31,6 +32,12 @@ public:
             std::mt19937_64& random);
 
 private:
+  // As TCP does. It sends more and more until a packet is lost, and then half as much.
+  void copyFile(net::Time now, const NetworkOptions& options);
+
   net::Time freeAt_{};
+  net::Time nextOfFile_{};
+  net::Time halvedAt_{};
+  double fileWindow_{10};   // In packets.
   net::Time lastArrival_{}; // Real Wi-Fi keeps the order.
 };

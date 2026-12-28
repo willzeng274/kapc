@@ -19,11 +19,37 @@ net::Time afterFreeze(const net::Time time, const NetworkOptions& options) {
 
 } // namespace
 
+void Cable::copyFile(const net::Time now, const NetworkOptions& options) {
+  constexpr double kPacket = 1400; // Bytes
+  if (!options.isShared) {
+    nextOfFile_ = now;
+    return;
+  }
+  for (nextOfFile_ = std::max(nextOfFile_, now - 1s); nextOfFile_ <= now;) {
+    const auto at = nextOfFile_;
+    const auto waits = std::max<net::Clock::duration>(freeAt_ - at, 0us);
+    const auto roundTrip = 2 * options.delay + waits;
+    if (waits > options.longestQueue) {
+      if (at - halvedAt_ > roundTrip) {
+        halvedAt_ = at;
+        fileWindow_ = std::max(fileWindow_ / 2, 2.0);
+      }
+    } else {
+      freeAt_ = std::max(freeAt_, at) +
+                std::chrono::duration_cast<net::Clock::duration>(
+                    std::chrono::duration<double>{kPacket / options.bytesPerSecond});
+      fileWindow_ += 1 / fileWindow_;
+    }
+    nextOfFile_ += std::chrono::duration_cast<net::Clock::duration>(roundTrip / fileWindow_) + 1us;
+  }
+}
+
 Cable::Sent Cable::send(const std::size_t size, const net::Time now, const NetworkOptions& options,
                         std::mt19937_64& random) {
   const auto chance = [&](const double probability) {
     return std::uniform_real_distribution<>{}(random) < probability;
   };
+  copyFile(now, options);
   const auto start = afterFreeze(std::max(freeAt_, now), options);
   Sent sent{.waits = std::chrono::duration_cast<std::chrono::microseconds>(start - now)};
   if (chance(options.loss) || sent.waits > options.longestQueue) {
