@@ -19,8 +19,12 @@ TEST_CASE("the pointer has a shape") {
   CHECK(pointer->left < pointer->width);
   CHECK(pointer->top >= 0);
   CHECK(pointer->top < pointer->height);
-  // Some of it can be seen, and some of it is see-through.
   const auto [least, most] = std::ranges::minmax(pointer->pixels);
+  if (most >> 24 == 0) {
+    MESSAGE("the pointer is hidden, as while someone types");
+    return;
+  }
+  // Some of it can be seen, and some of it is see-through.
   CHECK((least >> 24) == 0);
   CHECK((most >> 24) > 200);
   // Asking twice gives the same.

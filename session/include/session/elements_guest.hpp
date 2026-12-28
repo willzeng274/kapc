@@ -40,7 +40,7 @@ public:
     std::uint32_t window{}; // 0 for any of the app.
     std::string app{};      // The one in front if empty.
     std::optional<elements::Role> role{};
-    std::string name{}; // Or a part of it, or of what is in it.
+    std::string name{}; // Or of what is in it. A part of it if none is the same.
     bool isGone{};
     std::chrono::milliseconds steady{}; // It has to be so for this long.
     std::chrono::milliseconds most{};

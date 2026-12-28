@@ -207,6 +207,11 @@ public:
     std::vector<Window> result;
     EnumWindows(
         [](const HWND window, const LPARAM to) -> BOOL {
+          DWORD process = 0;
+          GetWindowThreadProcessId(window, &process);
+          if (process == GetCurrentProcessId()) {
+            return TRUE;
+          }
           DWORD hidden = 0; // On another desktop, or an app that sleeps.
           DwmGetWindowAttribute(window, DWMWA_CLOAKED, &hidden, sizeof(hidden));
           std::array<wchar_t, 512> title{};

@@ -80,10 +80,10 @@ struct Tree {
 
 enum class Act : std::uint8_t {
   press = 1,
-  menu, // As the right mouse button does.
-  focus,
-  fill, // Replaces what is in it.
-  show, // Scrolls to it.
+  menu,  // As the right mouse button does.
+  focus, // Its window comes to the front.
+  fill,  // Replaces what is in it.
+  show,  // Scrolls to it.
 };
 
 // Someone can do something about it, such as allow it in the settings.
@@ -97,6 +97,7 @@ public:
 class Reader {
 public:
   virtual ~Reader() = default;
+  // Without those of this program, which would have to answer itself.
   [[nodiscard]] virtual std::vector<Window> windows() = 0;
   // Without what is not in sight.
   [[nodiscard]] virtual Tree read(std::uint32_t window) = 0;

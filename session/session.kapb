@@ -540,7 +540,7 @@ message AwaitElement = 96 {
   steady: u32              # It has to be so for this many milliseconds.
   most: u32                # Milliseconds
   app: string<200>         # In place of the one in front. Empty if window says it.
-  name: string<1000>       # What its name or content has in it, in large or small letters.
+  name: string<1000>       # Or its content, in large or small letters. A part if none is the same.
 }
 
 message Awaited = 97 {

@@ -7,9 +7,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <map>
 #include <optional>
 #include <set>
+#include <thread>
 #include <utility>
+
+#include <unistd.h>
 
 // The number that the window server gives a window. Not in a header, but every program that
 // arranges windows uses it.
@@ -165,34 +170,44 @@ bool overlaps(const Place& one, const Place& other) {
 
 class AppleReader final : public Reader {
 public:
+  AppleReader() {
+    const Node all{CFBridgingRelease(AXUIElementCreateSystemWide())};
+    AXUIElementSetMessagingTimeout(all.get(), kPatience); // For every element.
+  }
+
   std::vector<Window> windows() override {
     check();
     found_.clear();
-    std::vector<Window> result;
     NSRunningApplication* const front = NSWorkspace.sharedWorkspace.frontmostApplication;
     const auto shown = programsWithWindows();
+    const auto now = Clock::now();
+    std::erase_if(silent_, [&](const auto& each) { return each.second <= now; });
+    std::vector<Program> programs;
     for (NSRunningApplication* const app in NSWorkspace.sharedWorkspace.runningApplications) {
       // Questions of the system, and panels like the one of 1Password, are from programs that are
       // not in the Dock.
-      if (app.activationPolicy != NSApplicationActivationPolicyRegular &&
-          !shown.contains(app.processIdentifier)) {
-        continue;
+      const bool isShown = app.activationPolicy == NSApplicationActivationPolicyRegular ||
+                           shown.contains(app.processIdentifier);
+      const bool isThis = app.processIdentifier == getpid();
+      if (isShown && !isThis && !silent_.contains(app.processIdentifier)) {
+        programs.push_back({.app = app, .isFront = static_cast<bool>([app isEqual:front])});
       }
-      const Node program{CFBridgingRelease(AXUIElementCreateApplication(app.processIdentifier))};
-      AXUIElementSetMessagingTimeout(program.get(), kPatience);
-      const id focused = valueOf(program, @"AXFocusedWindow");
-      for (const auto& window : nodesIn(valueOf(program, @"AXWindows"))) {
-        CGWindowID id = 0;
-        if (numberOfWindow(window.get(), &id) != kAXErrorSuccess || id == 0) {
-          continue;
-        }
-        result.push_back(
-            {.id = id,
-             .app = textOf(app.localizedName),
-             .title = textOf(valueOf(window, @"AXTitle")),
-             .place = placeOf(valueOf(window, @"AXPosition"), valueOf(window, @"AXSize")),
-             .isFront = [app isEqual:front] && isElement(focused) && Node{focused} == window});
-        found_[id] = {.program = program, .window = window, .isPrepared = false};
+    }
+    // All at the same time, so that a slow one only costs its own time.
+    auto* const all = programs.data();
+    dispatch_apply(programs.size(), DISPATCH_APPLY_AUTO, ^(const std::size_t at) {
+      @autoreleasepool {
+        ask(all[at]);
+      }
+    });
+    std::vector<Window> result;
+    for (const auto& program : programs) {
+      if (program.isSilent) {
+        silent_[program.app.processIdentifier] = Clock::now() + kSilence;
+      }
+      for (const auto& [window, node] : program.windows) {
+        result.push_back(window);
+        found_[window.id] = {.program = program.node, .window = node, .isPrepared = false};
       }
     }
     return result;
@@ -218,37 +233,60 @@ public:
 
   void act(const std::uint32_t window, const std::uint32_t element, const Act act,
            const std::string& text) override {
-    static_cast<void>(find(window));
+    const auto& found = find(window);
     const auto* const node = ids_.find(window, element);
     if (node == nullptr) {
       fail(kAXErrorInvalidUIElement);
     }
     const auto perform = [&](NSString* const action) {
-      if (const auto error = AXUIElementPerformAction(node->get(), (__bridge CFStringRef)action);
-          // Some only answer once a dialog is closed that this opened.
-          error != kAXErrorSuccess && error != kAXErrorCannotComplete) {
-        fail(error);
+      constexpr int kTries = 4; // An app can be busy for a moment.
+      constexpr std::chrono::milliseconds kPause{100};
+      auto error = kAXErrorSuccess;
+      for (int tries = 0; tries < kTries; ++tries) {
+        const auto start = Clock::now();
+        error = AXUIElementPerformAction(node->get(), (__bridge CFStringRef)action);
+        // Some only answer once a dialog is closed that this opened. So it did work.
+        const bool isWaiting = error == kAXErrorCannotComplete && isTooLong(start);
+        if (error == kAXErrorSuccess || isWaiting) {
+          return;
+        }
+        if (error != kAXErrorCannotComplete) {
+          break;
+        }
+        std::this_thread::sleep_for(kPause);
       }
+      fail(error);
     };
     const auto set = [&](NSString* const name, const id value) {
       return AXUIElementSetAttributeValue(node->get(), (__bridge CFStringRef)name,
                                           (__bridge CFTypeRef)value);
     };
     switch (act) {
-    case Act::press:
+    case Act::press: {
       if (can(*node, @"AXPress")) {
         return perform(@"AXPress");
       }
       if (can(*node, @"AXOpen")) {
         return perform(@"AXOpen");
       }
-      if (const auto error = set(@"AXSelected", @YES); error != kAXErrorSuccess) {
-        fail(error);
+      const auto role = toRole(textIn(*node, @"AXRole"), textIn(*node, @"AXSubrole"));
+      if (role == Role::row || role == Role::cell) {
+        if (const auto error = set(@"AXSelected", @YES); error != kAXErrorSuccess) {
+          fail(error);
+        }
+        return;
       }
-      return;
+      if (prepare(found.program) && canSoon(*node, @"AXPress")) {
+        return perform(@"AXPress");
+      }
+      fail(kAXErrorActionUnsupported);
+    }
     case Act::menu:
       return perform(@"AXShowMenu");
     case Act::focus:
+      // Only the window in front gets keys.
+      AXUIElementSetAttributeValue(found.program.get(), CFSTR("AXFrontmost"), kCFBooleanTrue);
+      AXUIElementPerformAction(found.window.get(), CFSTR("AXRaise"));
       if (const auto error = set(@"AXFocused", @YES); error != kAXErrorSuccess) {
         fail(error);
       }
@@ -315,7 +353,6 @@ private:
   // What gets the keys. A panel can have them although another app is in front.
   static std::optional<Node> keyboard() {
     const Node all{CFBridgingRelease(AXUIElementCreateSystemWide())};
-    AXUIElementSetMessagingTimeout(all.get(), kPatience);
     const id focused = valueOf(all, @"AXFocusedUIElement");
     return isElement(focused) ? std::optional{Node{focused}} : std::nullopt;
   }
@@ -325,6 +362,46 @@ private:
     Node window;
     bool isPrepared{};
   };
+
+  using Clock = std::chrono::steady_clock;
+  static constexpr std::chrono::seconds kSilence{10}; // For one that did not answer.
+
+  static bool isTooLong(const Clock::time_point start) {
+    return Clock::now() - start >= std::chrono::duration<float>{kPatience};
+  }
+
+  struct Program {
+    NSRunningApplication* app{};
+    bool isFront{};
+    bool isSilent{};
+    Node node{};
+    std::vector<std::pair<Window, Node>> windows{};
+  };
+
+  static void ask(Program& program) {
+    program.node =
+        Node{CFBridgingRelease(AXUIElementCreateApplication(program.app.processIdentifier))};
+    const auto start = Clock::now();
+    const id focused = valueOf(program.node, @"AXFocusedWindow");
+    if (isTooLong(start)) {
+      program.isSilent = true;
+      return;
+    }
+    for (const auto& window : nodesIn(valueOf(program.node, @"AXWindows"))) {
+      CGWindowID id = 0;
+      if (numberOfWindow(window.get(), &id) != kAXErrorSuccess || id == 0) {
+        continue;
+      }
+      const bool isFront = program.isFront && isElement(focused) && Node{focused} == window;
+      program.windows.emplace_back(
+          Window{.id = id,
+                 .app = textOf(program.app.localizedName),
+                 .title = textOf(valueOf(window, @"AXTitle")),
+                 .place = placeOf(valueOf(window, @"AXPosition"), valueOf(window, @"AXSize")),
+                 .isFront = isFront},
+          window);
+    }
+  }
 
   static std::set<pid_t> programsWithWindows() {
     std::set<pid_t> result;
@@ -355,12 +432,13 @@ private:
   }
 
   // Programs made with Chromium only tell what is in them once someone asks for it.
-  static void prepare(const Node& program) {
+  // False if it is another one.
+  static bool prepare(const Node& program) {
     const auto on = (__bridge CFTypeRef) @YES;
     if (AXUIElementSetAttributeValue(program.get(), (__bridge CFStringRef)kManual, on) ==
         kAXErrorSuccess) {
       usleep(300'000); // It makes all of it only now.
-      return;
+      return true;
     }
     pid_t process{};
     AXUIElementGetPid(program.get(), &process);
@@ -373,8 +451,24 @@ private:
       if ([name hasPrefix:browser]) {
         AXUIElementSetAttributeValue(program.get(), (__bridge CFStringRef)kEnhanced, on);
         usleep(300'000);
+        return true;
       }
     }
+    return false;
+  }
+
+  // Window managers switch this off for a moment whenever another app comes to the front. Chrome
+  // needs two seconds after that until anything can be pressed again.
+  static bool canSoon(const Node& node, NSString* const action) {
+    constexpr std::chrono::seconds kMost{4};
+    constexpr std::chrono::milliseconds kPause{50};
+    for (const auto end = Clock::now() + kMost; !can(node, action);) {
+      if (Clock::now() >= end) {
+        return false;
+      }
+      std::this_thread::sleep_for(kPause);
+    }
+    return true;
   }
 
   static bool can(const Node& node, NSString* const action) {
@@ -442,7 +536,7 @@ private:
                            element.role == Role::tab;
     if (isChecked) {
       element.isSelected = isYes(get(kValue)) || isYes(get(kSelected));
-    } else if (element.role != Role::password) {
+    } else if (element.role != Role::password && element.role != Role::heading) { // Its level.
       element.value = textOf(get(kValue));
       element.isSelected = isYes(get(kSelected));
     }
@@ -473,6 +567,7 @@ private:
   std::map<std::uint32_t, Found> found_;
   Ids<Node, Node::Hash> ids_;
   Limit limit_;
+  std::map<pid_t, Clock::time_point> silent_; // Until then.
 };
 
 } // namespace

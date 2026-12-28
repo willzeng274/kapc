@@ -318,7 +318,9 @@ session::ElementsGuest::Content Devices::ask(const net::Key& key, const app::Nod
   }
   if (const auto* const outcome = std::get_if<session::Outcome>(&**answer);
       outcome != nullptr && !outcome->why.empty()) {
-    throw Problem{"It did not work, because " + outcome->why + "."};
+    auto why = outcome->why + ".";
+    why.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(why.front())));
+    throw Problem{why};
   }
   return std::move(**answer);
 }

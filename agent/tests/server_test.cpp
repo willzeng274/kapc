@@ -62,10 +62,16 @@ class Notes final : public elements::Reader {
 public:
   explicit Notes(Log& log) : log_{log} {}
   std::vector<elements::Window> windows() override {
+    if (isClosed_) {
+      return {};
+    }
     return {{.id = 5, .app = "Notes", .title = "All", .isFront = true}};
   }
   elements::Tree read(std::uint32_t) override {
     using elements::Role;
+    if (isClosed_) {
+      throw elements::Problem{"it is not there any more, so read the window again"};
+    }
     elements::Tree tree{
         .elements = {{.id = 1, .role = Role::window, .name = "All"},
                      {.id = 2, .parent = 1, .role = Role::field, .value = text_, .canFill = true}}};
@@ -100,6 +106,8 @@ public:
       notes_.push_back(std::exchange(text_, {}));
     } else if (element == 3 && act == elements::Act::menu) {
       log_.add("menu");
+    } else if (element == 10 && act == elements::Act::press) {
+      isClosed_ = true;
     } else {
       throw elements::Problem{"the app cannot do this with it"};
     }
@@ -114,6 +122,7 @@ public:
 
 private:
   Log& log_;
+  bool isClosed_{};
   std::string password_;
   std::string text_;
   std::vector<std::string> notes_;
@@ -424,9 +433,12 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
 
   const auto failed = use({write, {{"click", {{"element", 2}}}}});
   CHECK(failed["isError"] == true);
-  CHECK(Pair::textOf(failed) == "Step 2 did not work. It did not work, because the app cannot do "
+  CHECK(Pair::textOf(failed) == "Step 2 did not work. The app cannot do "
                                 "this with it. Those before it were done.");
   CHECK(use(json::array({write}), false)["isError"] == true);
+  const auto closed = use({{{"click", {{"element", 10}}}}});
+  CHECK(!closed.contains("isError"));
+  CHECK(Pair::textOf(closed) == "Done. This window is closed now.");
   pair.laptop.allow({.input = false});
   CHECK(use(json::array({write}))["isError"] == true);
 }

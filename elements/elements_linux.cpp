@@ -9,6 +9,8 @@
 #include <array>
 #include <utility>
 
+#include <unistd.h>
+
 namespace elements {
 namespace {
 
@@ -202,6 +204,9 @@ public:
     std::vector<Window> result;
     const Owned desktop{atspi_get_desktop(0)};
     each(desktop.get(), [&](const Owned<AtspiAccessible>& app) {
+      if (atspi_accessible_get_process_id(app.get(), nullptr) == static_cast<guint>(getpid())) {
+        return;
+      }
       const auto name = take(atspi_accessible_get_name(app.get(), nullptr));
       each(app.get(), [&](Owned<AtspiAccessible> window) {
         const States states{window.get()};

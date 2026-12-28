@@ -112,11 +112,20 @@ private:
     return result;
   }
 
-  [[nodiscard]] bool isWanted(const elements::Element& element) const {
-    return (role_ == 0 || static_cast<std::uint8_t>(element.role) == role_) &&
-           (element.isEnabled || isGone_) &&
-           (lower(element.name).find(name_) != std::string::npos ||
-            lower(element.value).find(name_) != std::string::npos);
+  enum class Match { none, part, exact };
+  [[nodiscard]] Match compare(const elements::Element& element) const {
+    if ((role_ != 0 && static_cast<std::uint8_t>(element.role) != role_) ||
+        (!element.isEnabled && !isGone_)) {
+      return Match::none;
+    }
+    auto best = Match::none;
+    for (const auto& text : {lower(element.name), lower(element.value)}) {
+      const auto match = text == name_                           ? Match::exact
+                         : text.find(name_) != std::string::npos ? Match::part
+                                                                 : Match::none;
+      best = std::max(best, match);
+    }
+    return best;
   }
 
   [[nodiscard]] std::optional<Place> find(elements::Reader& reader) const {
@@ -133,18 +142,21 @@ private:
         }
       }
     }
+    std::optional<Place> found;
+    auto best = Match::none;
     for (const auto window : windows) {
       try {
         for (const auto& element : reader.read(window).elements) {
-          if (isWanted(element)) {
-            return Place{window, element.id};
+          if (const auto match = compare(element); match > best) {
+            found = Place{window, element.id};
+            best = match;
           }
         }
       } catch (const elements::Problem&) {
         continue; // It was closed meanwhile.
       }
     }
-    return std::nullopt;
+    return found;
   }
 
   std::uint32_t number_;
@@ -207,16 +219,25 @@ public:
     // carefully as is still quick.
     const std::size_t atOnce = isSecret_ ? 1 : kAtOnce;
     std::size_t done = 0;
+    bool tellsLetters = true;
     for (std::size_t at = 0; at < text.size();) {
       const auto end = after(text, at, atOnce);
-      const auto now = check();
-      if (!now.hasKeyboard) {
+      auto now = check();
+      // An app that is busy does not say for a moment where the keyboard is.
+      if (!now.hasKeyboard && !within(kHesitation, [&] { return (now = check()).hasKeyboard; })) {
         lostAfter(done);
       }
       injector_.write(text.substr(at, end - at));
       done += count(text, at, end);
-      if ((isSecret_ || at == 0) && now.letters && !arrived(*now.letters)) {
-        lostAfter(done);
+      // Nothing should be on its way when something takes the keyboard.
+      if (tellsLetters && now.letters && !arrived(*now.letters)) {
+        if (!check().hasKeyboard) {
+          lostAfter(done);
+        }
+        if (isSecret_) {
+          throw elements::Problem{"the field did not take letter " + std::to_string(done)};
+        }
+        tellsLetters = false; // Such as one that is full, or changes what someone types.
       }
       at = end;
     }
@@ -225,6 +246,7 @@ public:
 private:
   static constexpr std::size_t kAtOnce = 20;
   static constexpr auto kPatience = std::chrono::milliseconds{1000};
+  static constexpr auto kHesitation = std::chrono::milliseconds{300};
   static constexpr auto kLookEvery = std::chrono::milliseconds{5};
 
   // So many letters of UTF-8 further.

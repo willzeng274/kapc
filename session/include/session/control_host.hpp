@@ -5,8 +5,10 @@
 #include <net/link.hpp>
 #include <video/screen.hpp>
 
+#include <deque>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace session {
@@ -27,7 +29,7 @@ public:
   // Lets go of everything.
   void stop() {
     isWanted_ = false;
-    injector_.reset();
+    letGo();
   }
   // The same until it goes on.
   void pause(bool on, net::Link& link);
@@ -38,6 +40,14 @@ public:
 
 private:
   void start(net::Link& link);
+  void letGo() {
+    injector_.reset();
+    later_.clear();
+    place_.reset();
+  }
+  enum class Used { no, yes, later };
+  [[nodiscard]] Used use(net::ByteView message, net::Time now);
+  void useLater(net::Time now);
   // Nothing if this computer or its system does not allow it.
   [[nodiscard]] std::optional<input::Injector> make() const {
     return isAllowed_ ? make_() : std::nullopt;
@@ -53,6 +63,10 @@ private:
   net::Time expires_{net::Time::max()};
   bool waiting_{};
   bool blocked_{};
+
+  std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
+  net::Time settledAt_{};                          // Before that, no button changes.
+  std::deque<net::Bytes> later_;                   // What came since a button had to wait.
 
   Make make_;
   Look look_;

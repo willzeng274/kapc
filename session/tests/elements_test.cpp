@@ -32,7 +32,8 @@ public:
     std::string owner{"field"};        // What has the keyboard.
     std::size_t stolenAfter{SIZE_MAX}; // Letters.
     std::size_t readableAfter{SIZE_MAX};
-    std::string elsewhere; // What was typed there.
+    std::size_t most{SIZE_MAX}; // Fit into it.
+    std::string elsewhere;      // What was typed there.
     bool canFill{};
     bool hasButton{true};
     int reads{};
@@ -77,6 +78,7 @@ public:
                         .isWhole = false};
     if (state_.hasButton) {
       tree.elements.push_back({.id = 4, .parent = 1, .role = Role::button, .name = "Use Passkey"});
+      tree.elements.push_back({.id = 5, .parent = 1, .role = Role::button, .name = "Use"});
     }
     return tree;
   }
@@ -125,7 +127,10 @@ public:
   void key(int, input::Key, bool, bool) override {}
   void write(const std::string& text) override {
     const std::scoped_lock lock{state_.mutex};
-    (state_.owner == "field" ? state_.text : state_.elsewhere) += text;
+    auto& where = state_.owner == "field" ? state_.text : state_.elsewhere;
+    if (where.size() < state_.most) {
+      where += text;
+    }
     const auto letters = Form::lettersIn(state_.text);
     if (letters >= state_.stolenAfter) {
       state_.owner = "field Search in 1Password";
@@ -242,6 +247,7 @@ TEST_CASE("someone can wait until something is there, or is gone") {
   CHECK(now.window == 7);
   CHECK(now.element == 4);
   CHECK(await({.app = "büro", .name = "passkey", .most = 1s}).happened);
+  CHECK(await({.name = "use", .most = 1s}).element == 5); // Better than only a part of it.
   CHECK(!await({.app = "nobody", .name = "passkey", .most = 60ms}).happened);
   CHECK(!await({.window = 7, .role = Role::link, .name = "passkey", .most = 60ms}).happened);
   CHECK(!await({.window = 7, .name = "Send", .most = 60ms}).happened); // Nobody can press it yet.
@@ -282,6 +288,15 @@ TEST_CASE("what someone types only goes where it should") {
     const auto why = type("one two three four five six seven", false);
     CHECK(why.find("field Search in 1Password") != std::string::npos);
     CHECK(form.elsewhere.empty());
+  }
+  SUBCASE("also if the field is full") {
+    form.most = 20;
+    CHECK(type("one two three four five six seven eight nine", false).empty());
+    CHECK(form.text == "one two three four f");
+    form.role = Role::password;
+    form.text.clear();
+    form.most = 3;
+    CHECK(type("hunter2", true) == "the field did not take letter 4");
   }
   SUBCASE("a secret straight into a password field") {
     form.role = Role::password;

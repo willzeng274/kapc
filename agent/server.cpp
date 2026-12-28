@@ -261,7 +261,14 @@ json Server::use(const std::string& device, const json& given) {
   }
   const auto answer = [&]() -> json {
     if (window) {
-      return outlineOf(device, *window, false);
+      try {
+        return outlineOf(device, *window, false);
+      } catch (const Problem&) {
+        if (isOpen(device, *window)) {
+          throw;
+        }
+        return json::array({text("Done. This window is closed now.")});
+      }
     }
     const auto after = devices_.look(device, std::nullopt);
     if (before && looksSame(*before, after)) {
@@ -384,6 +391,11 @@ bool Server::wait(const std::string& device, std::optional<std::uint32_t>& windo
     return part.is_null() ? !looksSame(*before, now)
                           : !looksSame(*before, now, partIn(device, part, now.size()));
   });
+}
+
+bool Server::isOpen(const std::string& device, const std::uint32_t window) {
+  const auto open = devices_.windows(device);
+  return std::ranges::find(open, window, &elements::Window::id) != open.end();
 }
 
 bool Server::step(const std::string& device, std::optional<std::uint32_t>& window,
@@ -585,8 +597,7 @@ void Server::checkForSecrets(const std::string& device) {
     try {
       tree = devices_.read(device, window);
     } catch (const Problem&) {
-      const auto open = devices_.windows(device);
-      if (std::ranges::find(open, window, &elements::Window::id) != open.end()) {
+      if (isOpen(device, window)) {
         throw Problem{"There is no picture now, because nothing says whether a secret can be read "
                       "in it. Try again."};
       }

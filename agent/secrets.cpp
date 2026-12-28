@@ -5,6 +5,7 @@
 #include <shell/command.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <string_view>
