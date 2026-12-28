@@ -794,6 +794,33 @@ TEST_CASE("another computer runs commands here, once and only if it may") {
     CHECK(order().output == all);
     CHECK(two.desk.commands.size() == 1);
   }
+  SUBCASE("only so many at once, and whoever sent one more hears of it") {
+    constexpr std::uint8_t kMany = 100;
+    for (std::uint8_t each = 1; each <= kMany; ++each) {
+      two.laptop.node().run(two.desk.key(), {0, each}, {.command = "make"});
+    }
+    CHECK(two.eventually(
+        [&] { return two.laptop.orders[{0, kMany}].state == Order::State::notStarted; }));
+    CHECK(two.desk.commands.size() < kMany);
+  }
+  SUBCASE("a result is kept for a day") {
+    write("fine\n");
+    two.desk.commands.front()->ended = {.how = Ended::How::exited};
+    REQUIRE(two.eventually([&] { return order().state == Order::State::exited; }));
+    const auto askAgain = [&] {
+      two.laptop.orders.clear();
+      two.laptop.node().run(two.desk.key(), id, {});
+      return two.eventually([&] { return order().isOver(); });
+    };
+    two.world.run(1h);
+    CHECK(askAgain());
+    CHECK(order().output == "fine\n");
+    two.world.run(24h);
+    CHECK(askAgain());
+    CHECK(order().state == Order::State::unknown);
+    CHECK(order().output.empty());
+    CHECK(two.desk.commands.size() == 1);
+  }
   SUBCASE("it does not start again after a crash") {
     two.desk.crash();
     two.desk.start();

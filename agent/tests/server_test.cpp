@@ -1,3 +1,4 @@
+#include <calls.hpp>
 #include <image.hpp>
 #include <server.hpp>
 
@@ -421,4 +422,59 @@ TEST_CASE("a port on a device leads to a program here") {
     pair.laptop.node.tell([](app::Node& node) { node.close(true); });
   }
   CHECK(eventually([&] { return ask() == 0; }));
+}
+
+TEST_CASE("calls do not wait for each other, except in the same queue") {
+  std::mutex mutex;
+  std::vector<std::string> done;
+  std::atomic<bool> mayGoOn{};
+  {
+    agent::Calls calls{[&](const std::string& message) {
+      while (message.starts_with("slow") && !mayGoOn) {
+        std::this_thread::sleep_for(1ms);
+      }
+      const std::lock_guard lock{mutex};
+      done.push_back(message);
+    }};
+    const auto count = [&] {
+      const std::lock_guard lock{mutex};
+      return done.size();
+    };
+    calls.add("slow command");
+    calls.add("slow click", "laptop");
+    calls.add("write", "laptop");
+    calls.add("press", "laptop");
+    calls.add("look", "desk");
+    calls.add("devices");
+    const auto end = net::Clock::now() + 5s;
+    while (count() < 2 && net::Clock::now() < end) {
+      std::this_thread::sleep_for(1ms);
+    }
+    CHECK(count() == 2); // Only those that nothing holds up.
+    mayGoOn = true;
+  }
+  REQUIRE(done.size() == 6); // It waited for all of them.
+  const auto at = [&](const char* const what) { return std::ranges::find(done, what); };
+  CHECK(at("slow click") < at("write"));
+  CHECK(at("write") < at("press"));
+}
+
+TEST_CASE("only what happens on a screen has a queue, whatever the device is called") {
+  Pair pair;
+  pair.join();
+  const auto queue = [&](const std::string& tool, const std::string& device) {
+    return pair.server.queueOf(
+        json{{"id", 1},
+             {"method", "tools/call"},
+             {"params", {{"name", tool}, {"arguments", {{"device", device}}}}}}
+            .dump());
+  };
+  const auto id = queue("click", "Laptop");
+  CHECK(!id.empty());
+  CHECK(queue("write", id) == id);
+  CHECK(queue("run", "Laptop").empty());
+  CHECK(queue("stop", "Laptop").empty());
+  CHECK(queue("click", "nobody").empty());
+  CHECK(pair.server.queueOf("not json").empty());
+  CHECK(pair.server.queueOf(R"({"id":1,"method":"ping"})").empty());
 }

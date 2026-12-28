@@ -113,12 +113,17 @@ json tools(const bool withPorts) {
             "Runs a command in the shell of the person who is signed in there, without anything on "
             "the screen. Someone there is asked the first time. Comes back when it ends or after "
             "`wait`, and it goes on then: use this again with only the id to read more. It also "
-            "goes on when the connection is lost. On Windows the shell is PowerShell.",
+            "goes on when the connection is lost. The last 1 MB of output is kept for a day, so "
+            "write "
+            "more than that to a file. On Windows the shell is PowerShell.",
             {device,
              {"command", "string", "What to run. Leave it out to look at one that was started",
               false},
              {"folder", "string", "Where. The home folder if left out", false},
-             {"wait", "integer", "Seconds, at most 60. 30 if left out", false},
+             {"wait", "integer",
+              "Seconds, at most 60. 30 if left out. 0 comes back at once, so that you can do "
+              "something else meanwhile",
+              false},
              {"id", "string",
               "32 hexadecimal digits. The same id never runs twice, so choose one yourself if you "
               "may have to send this again",
@@ -269,8 +274,14 @@ const char* toText(const session::Allows allows) {
 // In UTC, as in ISO 8601.
 std::string toText(const std::chrono::system_clock::time_point time) {
   const auto seconds = std::chrono::system_clock::to_time_t(time);
+  std::tm parts{};
+#ifdef _WIN32
+  gmtime_s(&parts, &seconds);
+#else
+  gmtime_r(&seconds, &parts);
+#endif
   std::ostringstream out;
-  out << std::put_time(std::gmtime(&seconds), "%FT%TZ");
+  out << std::put_time(&parts, "%FT%TZ");
   return out.str();
 }
 
@@ -325,6 +336,26 @@ json describe(const app::Computer& device) {
 
 Server::Server(Devices& devices, std::vector<std::string> addresses, const Ports ports)
     : devices_{devices}, addresses_{std::move(addresses)}, ports_{ports} {}
+
+std::string Server::queueOf(const std::string& message) {
+  constexpr std::array<std::string_view, 7> kOnScreen{"look",   "click", "move", "drag",
+                                                      "scroll", "write", "press"};
+  const auto request = json::parse(message, nullptr, false);
+  const auto isObject = [](const json& given, const char* const name) {
+    return given.is_object() && given.contains(name) && given[name].is_object();
+  };
+  if (!isObject(request, "params") || !isObject(request["params"], "arguments")) {
+    return {};
+  }
+  const auto name = request["params"].find("name");
+  const auto device = request["params"]["arguments"].find("device");
+  if (name == request["params"].end() || !name->is_string() ||
+      std::ranges::find(kOnScreen, name->get<std::string>()) == kOnScreen.end() ||
+      device == request["params"]["arguments"].end() || !device->is_string()) {
+    return {};
+  }
+  return devices_.idFor(device->get<std::string>());
+}
 
 std::optional<std::string> Server::handle(const std::string& message) {
   const auto request = json::parse(message, nullptr, false);
@@ -550,7 +581,10 @@ json Server::look(const std::string& device, const json& given) {
     screen = static_cast<std::uint32_t>(number);
   }
   const auto image = toImage(devices_.look(device, screen));
-  sizes_[device] = image.size;
+  {
+    const std::lock_guard lock{mutex_};
+    sizes_[device] = image.size;
+  }
   return json::array(
       {{{"type", "image"}, {"data", toBase64(image.jpeg)}, {"mimeType", "image/jpeg"}},
        text(std::to_string(image.size.width) + " x " + std::to_string(image.size.height) +
@@ -559,6 +593,7 @@ json Server::look(const std::string& device, const json& given) {
 
 Point Server::pointIn(const std::string& device, const json& given, const char* const x,
                       const char* const y) const {
+  const std::lock_guard lock{mutex_};
   const auto size = sizes_.find(device);
   if (size == sizes_.end()) {
     throw Problem{"Take a picture of " + device + " first, because places are in its pixels."};

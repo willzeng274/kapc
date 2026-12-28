@@ -11,9 +11,11 @@ namespace {
 using shell::Ended;
 
 // For someone who comes back, or reads slowly.
-constexpr std::size_t kMostKept = 8 << 20;
+constexpr std::size_t kMostKept = 1 << 20;
 // Whoever repeats a command finds it in this many.
 constexpr std::size_t kMostCommands = 64;
+// How long a result is there for whoever asks late.
+constexpr auto kKeptFor = std::chrono::days{1};
 constexpr std::size_t kPart = 32'768; // As in CommandOutput.
 // Little enough that everything else gets through at once.
 constexpr std::size_t kMostUnsent = 256 * 1024;
@@ -46,16 +48,15 @@ Order::State toState(const HowEnded how) {
   return Order::State::unknown;
 }
 
-// Drops the oldest that is over, so that there is room for another.
+// Drops the oldest that are over. False if there is still no room for another.
 template <typename All, typename IsOver> bool makeRoom(All& all, const IsOver& isOver) {
-  if (all.size() < kMostCommands) {
-    return true;
+  while (all.size() >= kMostCommands) {
+    const auto oldest = std::ranges::find_if(all, [&](const auto& each) { return isOver(*each); });
+    if (oldest == all.end()) {
+      return false;
+    }
+    all.erase(oldest);
   }
-  const auto oldest = std::ranges::find_if(all, [&](const auto& each) { return isOver(*each); });
-  if (oldest == all.end()) {
-    return false;
-  }
-  all.erase(oldest);
   return true;
 }
 
@@ -73,6 +74,7 @@ struct CommandHost::Running {
   bool isUnknown{};
   std::optional<std::uint64_t> sentTo{}; // Nothing while nobody follows it.
   bool isTold{};                         // That it waits, goes on, or how it ended.
+  std::optional<net::Time> endToldAt{};
 
   [[nodiscard]] bool isWaiting() const { return !command && !ended; }
 };
@@ -152,14 +154,15 @@ bool CommandHost::on(const net::ByteView message) {
   if (const auto run = kapb::decode<RunCommand>(message)) {
     auto* running = find(run->id);
     if (running == nullptr) {
-      if (!makeRoom(all_, [](const auto& each) { return each.ended.has_value(); })) {
-        return true; // Nobody needs that many at once.
-      }
+      const bool hasRoom = makeRoom(all_, [](const auto& each) { return each.ended.has_value(); });
       const std::u8string folder{run->folder.begin(), run->folder.end()};
       all_.push_back(std::make_unique<Running>(
           Running{.id = run->id, .wish = {std::string{run->command}, folder}}));
       running = all_.back().get();
-      if (isAllowed_) {
+      if (!hasRoom) {
+        running->ended =
+            Ended{.how = Ended::How::notStarted, .why = "Too many others run there already."};
+      } else if (isAllowed_) {
         begin(*running);
       }
     }
@@ -170,9 +173,7 @@ bool CommandHost::on(const net::ByteView message) {
   if (const auto follow = kapb::decode<FollowCommand>(message)) {
     auto* running = find(follow->id);
     if (running == nullptr) {
-      if (!makeRoom(all_, [](const auto& each) { return each.ended.has_value(); })) {
-        return true;
-      }
+      makeRoom(all_, [](const auto& each) { return each.ended.has_value(); });
       all_.push_back(std::make_unique<Running>(
           Running{.id = follow->id, .ended = Ended{}, .isUnknown = true}));
       running = all_.back().get();
@@ -195,7 +196,9 @@ bool CommandHost::on(const net::ByteView message) {
   return false;
 }
 
-void CommandHost::update(net::Link* const link) {
+void CommandHost::update(net::Link* const link, const net::Time now) {
+  std::erase_if(
+      all_, [&](const auto& each) { return each->endToldAt && now - *each->endToldAt > kKeptFor; });
   for (const auto& each : all_) {
     auto& running = *each;
     if (running.command && !running.ended) {
@@ -233,6 +236,7 @@ void CommandHost::update(net::Link* const link) {
                         .why = why.substr(0, kLongestWhy)},
            net::Stream::bulk, *link); // After its output.
       running.isTold = true;
+      running.endToldAt = now;
     } else if (running.isWaiting()) {
       send(CommandWaits{.id = running.id}, net::Stream::bulk, *link);
       running.isTold = true;
@@ -266,15 +270,17 @@ void CommandGuest::send(const Order& order, net::Link& link) {
   }
 }
 
-void CommandGuest::run(const CommandId& id, const shell::Wish& wish, net::Link* const link) {
-  if (find(id) != nullptr) {
-    return; // It is followed until its end.
+const Order& CommandGuest::run(const CommandId& id, const shell::Wish& wish,
+                               net::Link* const link) {
+  if (const auto* const known = find(id)) {
+    return *known; // It is followed until its end.
   }
   makeRoom(all_, [](const auto& each) { return each.isOver(); });
   all_.push_back(std::make_unique<Order>(Order{.id = id, .wish = wish}));
   if (link != nullptr) {
     send(*all_.back(), *link);
   }
+  return *all_.back();
 }
 
 void CommandGuest::stop(const CommandId& id, net::Link& link) {
@@ -289,7 +295,12 @@ void CommandGuest::reconnect(net::Link& link) {
   }
 }
 
-const Order* CommandGuest::on(const net::ByteView message) {
+void CommandGuest::update(const net::Time now) {
+  std::erase_if(
+      all_, [&](const auto& order) { return order->isOver() && now - order->overAt > kKeptFor; });
+}
+
+const Order* CommandGuest::on(const net::ByteView message, const net::Time now) {
   if (const auto output = kapb::decode<CommandOutput>(message)) {
     auto* const order = find(output->id);
     if (order == nullptr || order->isOver()) {
@@ -315,6 +326,7 @@ const Order* CommandGuest::on(const net::ByteView message) {
       order->state = toState(ended->how);
       order->code = ended->code;
       order->why = ended->why;
+      order->overAt = now;
       order->waits = false;
     }
     return order;

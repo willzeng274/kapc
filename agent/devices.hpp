@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -45,6 +46,8 @@ public:
   explicit Devices(Options options);
 
   [[nodiscard]] std::vector<app::Computer> list();
+  // The same for each way to call a device. Empty if there is no such device.
+  [[nodiscard]] std::string idFor(const std::string& device);
   // Lets the agent that made the invitation use a device too. Nothing for as long as this one.
   struct Share {
     session::Invitation invitation;
@@ -87,6 +90,12 @@ private:
     net::Time at{};
   };
 
+  // Someone who waits for a command. The node keeps its output.
+  struct Waiting {
+    session::CommandId id{};
+    std::optional<session::Order> order{};
+  };
+
   // By name or the start of its id. The lock has to be held.
   [[nodiscard]] const app::Computer& find(const std::string& device) const;
   [[nodiscard]] net::Key keyOf(const std::string& device);
@@ -103,7 +112,7 @@ private:
   std::map<net::Key, Seen> seen_;
   std::map<net::Key, net::Time> usedAt_;
   std::map<net::Key, app::Notice::What> told_;
-  std::map<session::CommandId, session::Order> orders_;
+  std::list<Waiting> waiting_;
   app::NodeThread node_; // Last, because it uses the others.
 };
 

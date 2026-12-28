@@ -5,6 +5,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,7 +27,10 @@ public:
   // The addresses at which devices can reach this computer.
   Server(Devices& devices, std::vector<std::string> addresses, Ports ports = Ports::none);
 
-  // Takes one message and gives the answer, if there is one.
+  // What a message has to wait for: the ones before it with the same answer here. Nothing
+  // for most. Only what is done on the screen of a device has to stay in order.
+  [[nodiscard]] std::string queueOf(const std::string& message);
+  // Takes one message and gives the answer, if there is one. From any thread.
   [[nodiscard]] std::optional<std::string> handle(const std::string& message);
 
 private:
@@ -44,6 +48,7 @@ private:
   Devices& devices_;
   const std::vector<std::string> addresses_;
   const Ports ports_;
+  mutable std::mutex mutex_; // For these.
   std::map<std::string, video::Size> sizes_;
 };
 

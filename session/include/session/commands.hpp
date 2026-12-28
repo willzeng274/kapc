@@ -46,7 +46,7 @@ public:
   void reconnect();
   bool on(net::ByteView message);
   // Without a link while there is no connection.
-  void update(net::Link* link);
+  void update(net::Link* link, net::Time now);
 
 private:
   struct Running;
@@ -70,18 +70,21 @@ struct Order {
   State state{};
   int code{};
   std::string why{};
+  net::Time overAt{};
   [[nodiscard]] bool isOver() const { return state > State::running; }
 };
 
 class CommandGuest {
 public:
   // The same id again only follows the first. Without a command it can only do that.
-  void run(const CommandId& id, const shell::Wish& wish, net::Link* link);
+  const Order& run(const CommandId& id, const shell::Wish& wish, net::Link* link);
   void stop(const CommandId& id, net::Link& link);
   // After every new connection.
   void reconnect(net::Link& link);
   // The one that it was about.
-  const Order* on(net::ByteView message);
+  const Order* on(net::ByteView message, net::Time now);
+  // Drops what was over long ago.
+  void update(net::Time now);
   [[nodiscard]] const Order* find(const CommandId& id) const;
 
 private:

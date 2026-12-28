@@ -241,7 +241,7 @@ void Node::allowCommands() {
 void Node::updateCommands() {
   for (const auto& [key, commands] : commands_) {
     const auto before = commands->running().size();
-    commands->update(linkTo(key));
+    commands->update(linkTo(key), endpoint_.now());
     const auto* const known = settings_.find(key);
     for (const auto& command : commands->started()) {
       parts_.onNotice({Notice::What::runs, key, known == nullptr ? "" : known->name, command});
@@ -249,10 +249,16 @@ void Node::updateCommands() {
     }
     changed_ = changed_ || commands->running().size() != before;
   }
+  for (auto& [key, orders] : orders_) {
+    orders.update(endpoint_.now());
+  }
 }
 
 void Node::run(const net::Key& key, const session::CommandId& id, const shell::Wish& wish) {
-  orders_[key].run(id, wish, linkTo(key));
+  const auto& order = orders_[key].run(id, wish, linkTo(key));
+  if (parts_.onOrder) {
+    parts_.onOrder(key, order);
+  }
   callAgainAt_[key] = endpoint_.now();
 }
 
@@ -760,7 +766,7 @@ void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, cons
       changed_ = true;
       return;
     }
-    if (const auto* const order = orders_[peer.key].on(message->message)) {
+    if (const auto* const order = orders_[peer.key].on(message->message, now)) {
       if (parts_.onOrder) {
         parts_.onOrder(peer.key, *order);
       }

@@ -1,3 +1,4 @@
+#include "calls.hpp"
 #include "server.hpp"
 
 #include <here.hpp>
@@ -6,6 +7,7 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,9 +89,18 @@ void run(const Wish& wish) {
       devices.stopIdle();
     }
   }};
-  for (std::string line; std::getline(std::cin, line);) {
-    if (const auto answer = line.empty() ? std::nullopt : server.handle(line)) {
-      std::cout << *answer << std::endl;
+  std::mutex writing;
+  {
+    agent::Calls calls{[&](const std::string& message) {
+      if (const auto answer = server.handle(message)) {
+        const std::lock_guard lock{writing};
+        std::cout << *answer << std::endl;
+      }
+    }};
+    for (std::string line; std::getline(std::cin, line);) {
+      if (!line.empty()) {
+        calls.add(line, server.queueOf(line));
+      }
     }
   }
   isOver = true;
