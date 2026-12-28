@@ -42,6 +42,11 @@
       "name": "windows-cross",
       "inherits": "debug",
       "toolchainFile": "${sourceDir}/cmake/WindowsCross.cmake"
+    },
+    {
+      "name": "publish-windows",
+      "inherits": "windows-cross",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
     }
   ],
   "buildPresets": [
@@ -51,7 +56,8 @@
     { "name": "benchmark", "configurePreset": "benchmark" },
     { "name": "release", "configurePreset": "release" },
     { "name": "publish", "configurePreset": "publish" },
-    { "name": "windows-cross", "configurePreset": "windows-cross" }
+    { "name": "windows-cross", "configurePreset": "windows-cross" },
+    { "name": "publish-windows", "configurePreset": "publish-windows" }
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },

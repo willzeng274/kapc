@@ -10,8 +10,11 @@ namespace net {
 bool download(const std::string& url, const std::filesystem::path& to) {
   const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(),
                                                                  curl_easy_cleanup};
+  if (curl == nullptr) {
+    return false;
+  }
   auto* const file = std::fopen(to.c_str(), "wb");
-  if (curl == nullptr || file == nullptr) {
+  if (file == nullptr) {
     return false;
   }
   curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());

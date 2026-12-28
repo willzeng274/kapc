@@ -1,0 +1,7 @@
+get_filename_component(QT "@Qt6_DIR@/../../../bin" ABSOLUTE)
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env WINEDEBUG=-all "WINEPATH=Z:${QT}" wine "${QT}/windeployqt.exe"
+          --no-translations --no-compiler-runtime --qmldir "Z:@CMAKE_SOURCE_DIR@/app/ui/qml"
+          "Z:$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/kapc.exe"
+  COMMAND_ERROR_IS_FATAL ANY
+)

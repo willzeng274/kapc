@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
-"""Make the version in CMakeLists.txt available to others, on macOS.
+"""Make the version in CMakeLists.txt available to others. Run it on a Mac.
 
   tools/release.py           build, sign and check it, and stop there
   tools/release.py --publish the same, and publish it on GitHub
 
-Every kapc that was installed from there then updates itself. It needs Qt from its own installer, a Developer ID
-and the key for updates in the keychain, and once:
+It takes the packages for Linux from build/packages, where tools/linux.Dockerfile puts them.
+
+It needs Qt from its own installer with the part for LLVM-MinGW, Zig and Wine, and in the keychain
+a Developer ID and the key for updates. macOS only opens what Apple has checked without a warning.
+For that, once:
 
   xcrun notarytool store-credentials kapc --apple-id <mail> --team-id <team>
 """
+import base64
+import hashlib
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILD = ROOT / "build/publish"
-OUT = BUILD / "out"
-TOOLS = BUILD / "_deps/sparkle-src/bin"
+MAC = ROOT / "build/publish"
+WINDOWS = ROOT / "build/publish-windows"
+OUT = ROOT / "build/out"
+SPARKLE = MAC / "_deps/sparkle-src/bin"
 PAGE = "https://github.com/willzeng274/kapc/releases"
 
 
@@ -29,6 +37,10 @@ def output(*command):
     return run(*command, stdout=subprocess.PIPE).stdout.strip()
 
 
+def works(*command):
+    return subprocess.run([str(part) for part in command], cwd=ROOT, capture_output=True).returncode == 0
+
+
 def identity():
     found = re.search(r'"(Developer ID Application: [^"]+)"', output("security", "find-identity", "-v", "-p", "codesigning"))
     if not found:
@@ -38,10 +50,64 @@ def identity():
 
 def qt():
     # The one of Homebrew only works where Homebrew is.
-    versions = sorted(Path.home().glob("Qt/6.*/macos"), key=lambda path: [int(part) for part in path.parent.name.split(".")])
+    versions = sorted(Path.home().glob("Qt/6.*"), key=lambda path: [int(part) for part in path.name.split(".")])
     if not versions:
         sys.exit("Install Qt with its own installer first, in ~/Qt.")
     return versions[-1]
+
+
+def check_by_apple(*files):
+    if not works("xcrun", "notarytool", "history", "--keychain-profile", "kapc"):
+        print("Apple does not check this version, so macOS will warn whoever opens it.")
+        return
+    for file in files:
+        run("xcrun", "notarytool", "submit", file, "--keychain-profile", "kapc", "--wait")
+        if file.suffix == ".dmg":
+            run("xcrun", "stapler", "staple", file)
+
+
+def build_mac(version):
+    """The image with kapc, and kaplet alone."""
+    run("cmake", "--preset", "publish", f"-DKAPC_SIGN_AS={identity()}", f"-DCMAKE_PREFIX_PATH={qt() / 'macos'}")
+    run("cmake", "--build", "--preset", "publish", "--target", "package", "package-kaplet")
+    image = (MAC / f"kapc-{version}-Darwin.dmg").rename(OUT / f"kapc-{version}.dmg")
+    kaplet = (MAC / f"kaplet-{version}.zip").rename(OUT / f"kaplet-{version}-macos-arm64.zip")
+    check_by_apple(image, kaplet)
+    return image, kaplet
+
+
+def build_windows(version):
+    run("cmake", "--preset", "publish-windows", f"-DCMAKE_PREFIX_PATH={qt() / 'llvm-mingw_64'}", f"-DQT_HOST_PATH={qt() / 'macos'}")
+    run("cmake", "--build", "--preset", "publish-windows", "--target", "package")
+    return (WINDOWS / f"kapc-{version}-win64.zip").rename(OUT / f"kapc-{version}-windows-x64.zip")
+
+
+def linux_packages(version):
+    for machine, kind in ("arm64", "linux-arm64"), ("amd64", "linux-x64"):
+        package = ROOT / f"build/packages/kapc_{version}_{machine}.deb"
+        if package.exists():
+            target = OUT / f"kapc-{version}-{kind}.deb"
+            target.write_bytes(package.read_bytes())
+            yield kind, target
+        else:
+            print(f"There is no {package.name}, so this version is not for {kind}.")
+
+
+def write_appcast(image, tag):
+    """What kapc on macOS reads. The tool takes everything in a folder for the same app."""
+    with tempfile.TemporaryDirectory() as folder:
+        shutil.copy2(image, folder)
+        run(SPARKLE / "generate_appcast", "--account", "kapc", "--download-url-prefix", f"{PAGE}/download/{tag}/", folder)
+        shutil.copy2(Path(folder, "appcast.xml"), OUT)
+
+
+def write_list(version, files):
+    """What `kaplet update` reads. See readRelease in kaplet/update.hpp."""
+    lines = [version, *(f"{kind} {file.name} {hashlib.blake2b(file.read_bytes()).hexdigest()}" for kind, file in files.items())]
+    path = OUT / "versions.txt"
+    path.write_text("\n".join(lines) + "\n")
+    signature = output(SPARKLE / "sign_update", "--account", "kapc", "-p", path)
+    (OUT / "versions.txt.sig").write_bytes(base64.b64decode(signature))
 
 
 def main():
@@ -55,25 +121,19 @@ def main():
     if tag in output("git", "tag").split():
         sys.exit(f"{tag} exists already. Change the version in CMakeLists.txt.")
 
-    run("cmake", "--preset", "publish", f"-DKAPC_SIGN_AS={identity()}", f"-DCMAKE_PREFIX_PATH={qt()}")
-    run("cmake", "--build", "--preset", "publish", "--target", "package")
-    image = BUILD / f"kapc-{version}-Darwin.dmg"
-
-    # Without this, macOS warns everyone who opens it for the first time.
-    run("xcrun", "notarytool", "submit", image, "--keychain-profile", "kapc", "--wait")
-    run("xcrun", "stapler", "staple", image)
-
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.iterdir():
         old.unlink()
-    ready = image.rename(OUT / f"kapc-{version}.dmg")
-    run(TOOLS / "generate_appcast", "--account", "kapc", "--download-url-prefix", f"{PAGE}/download/{tag}/", OUT)
-    print(f"{ready} is ready.")
+    image, kaplet = build_mac(version)
+    write_appcast(image, tag)
+    files = {"macos-arm64": kaplet, "windows-x64": build_windows(version), **dict(linux_packages(version))}
+    write_list(version, files)
+    print(f"{version} is ready in {OUT}, for {', '.join(files)}.")
 
     if publishes:
         run("git", "tag", "--sign", tag, "--message", tag)
         run("git", "push", "origin", "HEAD", tag)
-        run("gh", "release", "create", tag, ready, OUT / "appcast.xml", "--title", version, "--generate-notes")
+        run("gh", "release", "create", tag, *sorted(OUT.iterdir()), "--title", version, "--generate-notes")
 
 
 if __name__ == "__main__":

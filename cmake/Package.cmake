@@ -43,7 +43,18 @@ if(APPLE)
   set(CPACK_GENERATOR DragNDrop)
 elseif(WIN32)
   install(TARGETS kapc kaplet kapc-agent RUNTIME DESTINATION bin COMPONENT kapc)
-  install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
+  if(CMAKE_CROSSCOMPILING)
+    # Qt only finds its own tool for this on Windows. It runs in Wine too.
+    configure_file(cmake/DeployCross.cmake.in "${CMAKE_BINARY_DIR}/DeployCross.cmake" @ONLY)
+    install(SCRIPT "${CMAKE_BINARY_DIR}/DeployCross.cmake" COMPONENT kapc)
+    install(
+      FILES "${Qt6_DIR}/../../../bin/libc++.dll" "${Qt6_DIR}/../../../bin/libunwind.dll"
+      DESTINATION bin
+      COMPONENT kapc
+    )
+  else()
+    install(SCRIPT "${KAPC_DEPLOY_SCRIPT}" COMPONENT kapc)
+  endif()
   install(DIRECTORY "${FFMPEG_DLLS}/" DESTINATION bin COMPONENT kapc FILES_MATCHING PATTERN "*.dll")
   set(CPACK_GENERATOR ZIP)
 else()
@@ -51,8 +62,15 @@ else()
   install(FILES app/package/kapc.desktop DESTINATION share/applications COMPONENT kapc)
   install(FILES app/package/kapc.png DESTINATION share/icons/hicolor/256x256/apps COMPONENT kapc)
   set(CPACK_GENERATOR DEB)
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
   set(CPACK_DEBIAN_PACKAGE_MAINTAINER "https://github.com/willzeng274/kapc")
+  # That finds the libraries. What only the windows load has to be named.
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  foreach(MODULE qtcore qtqml-workerscript qtquick qtquick-controls qtquick-dialogs qtquick-layouts
+                 qtquick-shapes qtquick-templates qtquick-window)
+    list(APPEND QML_PACKAGES "qml6-module-${MODULE}")
+  endforeach()
+  list(JOIN QML_PACKAGES ", " CPACK_DEBIAN_PACKAGE_DEPENDS)
 endif()
 # Only that, and not the parts of the libraries that others would use to build.
 set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};kapc;kapc;/")
