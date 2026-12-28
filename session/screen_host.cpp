@@ -70,6 +70,14 @@ struct ScreenHost::Watched {
   std::chrono::microseconds delay{};
   // When everything so far would have been sent at the limit of the viewer.
   net::Time paidUntil{};
+  // Someone who wants to hear when the screen is calm.
+  struct Settling {
+    std::uint32_t number{};
+    std::chrono::milliseconds calm{};
+    net::Time since{};
+    net::Time until{};
+  };
+  std::optional<Settling> settling;
   std::shared_ptr<Pictures> pictures; // Last, because it uses the others.
 
   void hurry(const bool isControlled) {
@@ -169,6 +177,15 @@ bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Tim
     }
     return true;
   }
+  if (const auto ask = kapb::decode<AskSettled>(message)) {
+    if (watched_) {
+      watched_->settling = {.number = ask->number,
+                            .calm = std::chrono::milliseconds{ask->calm},
+                            .since = now,
+                            .until = now + std::chrono::milliseconds{ask->most}};
+    }
+    return true;
+  }
   if (const auto done = kapb::decode<Done>(message)) {
     if (watched_) {
       watched_->waiting = done->left;
@@ -238,6 +255,7 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
     watched.paidUntil =
         std::max(watched.paidUntil, now) + std::chrono::duration_cast<net::Clock::duration>(takes);
   }
+  const auto settledAt = tellSettled(link, now); // After the last frame.
   const auto unsent = link.unsent(net::Stream::video);
   const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
   const auto most = (roundTrip + waiting + kMostSilence) * watched.quality.perSecond / 1s;
@@ -248,7 +266,24 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   watched.sender.setRoom(
       keepsUp && now >= mayGoOn ? std::min(bytesPerSecond * kVideoShare, watched.most) : 0, unsent);
   auto again = unsent > 0 ? now + kLookAgainAfter : now < mayGoOn ? mayGoOn : net::Time::max();
+  again = std::min(again, settledAt);
   return watched.ended ? std::min(again, watched.startAt) : again;
+}
+
+net::Time ScreenHost::tellSettled(net::Link& link, const net::Time now) {
+  auto& settling = watched_->settling;
+  if (!settling) {
+    return net::Time::max();
+  }
+  const auto newest = watched_->sender.tookAllSince();
+  const auto calmAt =
+      newest ? std::max(*newest, settling->since) + settling->calm : net::Time::max();
+  if (const auto at = std::min(calmAt, settling->until); now < at) {
+    return at;
+  }
+  send(Settled{.number = settling->number, .calm = now >= calmAt}, net::Stream::video, link);
+  settling.reset();
+  return net::Time::max();
 }
 
 } // namespace session

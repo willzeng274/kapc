@@ -41,6 +41,11 @@ bool Person::sees(const QString& name) const {
   return find(name) != nullptr;
 }
 
+bool Person::canTypeInto(const QString& field) const {
+  const auto* const item = find(field);
+  return item != nullptr && item->state().focused;
+}
+
 QString Person::everything() const {
   QString result;
   search(QAccessible::queryAccessibleInterface(window_), [&](auto* const each) {
@@ -79,6 +84,7 @@ void Person::hover(const QString& name) {
 
 void Person::type(const QString& field, const QString& text) {
   press(field);
+  REQUIRE(waitFor([&] { return canTypeInto(field); }));
   for (const auto letter : text) {
     QTest::keyClick(window_, letter.toLatin1());
   }

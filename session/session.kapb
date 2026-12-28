@@ -96,6 +96,20 @@ message Done = 6 {
   left: u16                # So many arrived and are not decoded yet.
 }
 
+# In the input stream, so it follows all input so far. Asks to hear when all that came of that
+# was sent.
+message AskSettled = 23 {
+  number: u32
+  calm: u16                # So many milliseconds without any change on the screen,
+  most: u16                # but no longer than this in all.
+}
+
+# In the video stream, so it follows the last frame.
+message Settled = 24 {
+  number: u32
+  calm: bool               # False if the screen still changes, as with a film.
+}
+
 enum Codec : u8 {
   h264 = 1
   hevc = 2

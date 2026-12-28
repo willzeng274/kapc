@@ -65,7 +65,8 @@ struct Sender::State {
   std::condition_variable changed;
   bool stopping{};
   std::optional<Picture> picture;
-  bool isNew{};               // Not encoded yet.
+  bool isNew{}; // Not encoded yet.
+  bool isEncodingNew{};
   bool isLate{};              // There was another one before it that was not encoded.
   Clock::time_point newSince; // When nothing new was left to encode any more.
   bool inHurry{};
@@ -185,12 +186,14 @@ struct Sender::State {
       const double wanted = scaleFor(current.size());
       const double rate = rateFor(current.size());
 
+      isEncodingNew = wasNew;
       lock.unlock();
       const auto start = Clock::now();
       auto frame = encode(current, wanted, rate, wasNew, whole);
       const auto took = Clock::now() - start;
       lock.lock();
       encodingTook = took;
+      isEncodingNew = false;
       if (!frame || frame->bytes.empty()) {
         // Try this one again, unless there is a newer one by then.
         isNew |= wasNew;
@@ -272,6 +275,13 @@ void Sender::sendWhole() {
   const std::scoped_lock lock{state_->mutex};
   state_->wantsWhole = state_->picture.has_value();
   state_->changed.notify_one();
+}
+
+std::optional<std::chrono::steady_clock::time_point> Sender::tookAllSince() const {
+  const std::scoped_lock lock{state_->mutex};
+  const auto& state = *state_;
+  const bool isBusy = state.isNew || state.isEncodingNew || (state.made && state.made->shown);
+  return !state.picture || isBusy ? std::nullopt : std::optional{state.shownAt};
 }
 
 std::optional<Sender::Made> Sender::take() {

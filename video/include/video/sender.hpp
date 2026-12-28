@@ -42,6 +42,9 @@ public:
     std::optional<std::chrono::steady_clock::time_point> shown;
   };
   [[nodiscard]] std::optional<Made> take();
+  // When the newest picture was given to show, if it was also taken. Nothing while one is still
+  // on its way, or there was none.
+  [[nodiscard]] std::optional<std::chrono::steady_clock::time_point> tookAllSince() const;
   // How fast the network is, and how much of what was taken is still here. Call
   // it often, because frames are only made when this says that there is room.
   // There is none at 0 bytes per second.

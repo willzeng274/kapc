@@ -17,11 +17,14 @@ Dialog {
     hasContent: stage === Device.TypeCode || stage === Device.ShowCode
     visible: device !== null
     onOpened: startTyping()
-    onStageChanged: startTyping()
-
-    // It opens before there is a code to ask for, but not always long before.
-    function startTyping() {
+    onStageChanged: {
         typed.clear();
+        startTyping();
+    }
+
+    // It opens before there is a code to ask for, but not always long before. Someone can have
+    // typed something once it is open.
+    function startTyping() {
         if (stage === Device.TypeCode)
             typed.forceActiveFocus();
     }

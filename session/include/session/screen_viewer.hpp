@@ -56,6 +56,12 @@ public:
 
   void watch(const Wish& wish, net::Link& link);
   void stop(net::Link& link);
+  // Asks to hear when all that came of the input so far can be seen here, because the screen did
+  // not change for a while. Returns a number for settled.
+  std::uint32_t askSettled(std::chrono::milliseconds calm, std::chrono::milliseconds most,
+                           net::Link& link);
+  // Whether the screen was calm, once everything up to that number was shown.
+  [[nodiscard]] std::optional<bool> settled(std::uint32_t number) const;
   // False if the message is about something else.
   bool on(net::Stream stream, net::ByteView message, net::Time now);
   void update(net::Link& link);
@@ -75,6 +81,16 @@ private:
   std::atomic<bool> wantsWhole_{};
   std::atomic<int> done_{}; // Frames, not told yet.
   std::atomic<int> left_{}; // Frames that are not done.
+  // Of all frames since watch: how many came, and how many are shown or given up.
+  std::uint64_t came_{};
+  std::atomic<std::uint64_t> finished_{};
+  struct Settling {
+    std::uint32_t number{};
+    bool calm{};
+    std::uint64_t after{}; // So many frames.
+  };
+  std::optional<Settling> settled_; // The last that was told.
+  std::uint32_t asked_{};
   Dark dark_{};
   std::uint32_t number_{}; // Of the last time that watch was called.
   std::optional<video::Receiver> receiver_;

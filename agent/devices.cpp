@@ -271,20 +271,27 @@ video::Picture Devices::look(const std::string& device, const std::optional<std:
     }
   }
   std::unique_lock lock{mutex_};
-  for (const auto end = net::Clock::now() + options_.patience / 10; net::Clock::now() < end;) {
-    const auto calmAt = seen_[key].at + options_.calm;
-    if (net::Clock::now() >= calmAt) {
-      break;
-    }
-    changed_.wait_until(lock, std::min(calmAt, end));
-  }
+  // Shared, because it can come after this gave up.
+  const auto isCalm = std::make_shared<std::optional<bool>>();
+  const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(options_.patience / 10);
+  node_.tell([this, key, isCalm, most](app::Node& node) {
+    node.settle(key, options_.calm, most, [this, isCalm](const bool calm) {
+      const std::scoped_lock inner{mutex_};
+      *isCalm = calm;
+      changed_.notify_all();
+    });
+  });
+  // Twice as long, for the way there and back on a slow network.
+  changed_.wait_for(lock, 2 * most, [&] { return isCalm->has_value(); });
   const auto& seen = seen_[key];
   if (!seen.picture) {
     throw Problem{"There is no picture of " + device + " any more. Try again."};
   }
   const auto now = net::Clock::now();
   journal::write("looked", {{"id", idOf(key)},
-                            {"quiet_ms", now - seen.at},
+                            {"calm", isCalm->value_or(false)},
+                            {"answered", isCalm->has_value()},
+                            {"newest_ms", now - seen.at},
                             {"since_input_ms", now - std::max(seen.inputAt, startedAt_)},
                             {"pictures_since_input", seen.sinceInput}});
   return *seen.picture;
@@ -311,9 +318,8 @@ void Devices::control(const std::string& device,
     changed_.notify_all();
   });
   changed_.wait(lock, [&] { return isDone; });
-  // What it does to the screen comes later, so no picture from before is the newest.
   auto& seen = seen_[key];
-  seen.at = seen.inputAt = net::Clock::now();
+  seen.inputAt = net::Clock::now();
   seen.sinceInput = 0;
 }
 

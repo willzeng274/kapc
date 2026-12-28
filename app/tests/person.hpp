@@ -15,6 +15,7 @@ public:
 
   // Whether something with this name can be seen now.
   [[nodiscard]] bool sees(const QString& name) const;
+  [[nodiscard]] bool canTypeInto(const QString& field) const;
   // Waits until it is there. Fails the test if it does not come.
   void press(const QString& name);
   // Only the mouse, without a click.

@@ -141,6 +141,7 @@ struct Node::Peer {
   Applied applied;
   std::shared_ptr<const desktop::Pointer> pointer;
   Time since{};
+  std::vector<std::pair<std::uint32_t, OnSettled>> settling;
 };
 
 // All addresses of one computer at once. The first that answers wins.
@@ -604,6 +605,16 @@ void Node::control(const net::Key& key, const Control& use) {
   }
 }
 
+void Node::settle(const net::Key& key, const std::chrono::milliseconds calm,
+                  const std::chrono::milliseconds most, OnSettled done) {
+  if (auto* const link = linkTo(key)) {
+    auto& peer = *find(key);
+    peer.session->controller().sendMove(*link);
+    const auto number = peer.session->viewer().askSettled(calm, most, *link);
+    peer.settling.emplace_back(number, std::move(done));
+  }
+}
+
 void Node::say(const net::Key& key, std::string text) {
   auto& chat = chats_[key];
   chat.say(std::move(text), linkTo(key));
@@ -710,6 +721,13 @@ void Node::run() {
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
     if (link != nullptr && peer->session) {
+      std::erase_if(peer->settling, [&](const auto& each) {
+        const auto isCalm = peer->session->viewer().settled(each.first);
+        if (isCalm) {
+          each.second(*isCalm);
+        }
+        return isCalm.has_value();
+      });
       until = std::min(
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }

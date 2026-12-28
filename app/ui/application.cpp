@@ -54,7 +54,9 @@ Application::Application(Options options)
     using Kind = view::Program::MessageKind;
     program_.say(what, isProblem ? Kind::Problem : Kind::Info);
   });
-  connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
+  if (options_.usesTailscale) {
+    connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
+  }
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
   desk_ = std::make_unique<app::Desk>(*node_, options_.screens);
   connect(&lookTimer_, &QTimer::timeout, this, &Application::look);
