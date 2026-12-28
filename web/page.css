@@ -1,0 +1,470 @@
+@font-face {
+  font-family: "EB Garamond";
+  src: url("eb-garamond-latin-400-normal.woff2?1") format("woff2");
+  font-display: block;
+}
+
+@font-face {
+  font-family: "EB Garamond";
+  src: url("eb-garamond-latin-400-italic.woff2?1") format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+
+/* What each means is in DESIGN.md. */
+:root {
+  --night: #0c0f1a;
+  --stone: #d8d1c2;
+  --shade: #8d8879;
+  --lamp: #e0a63a;
+  --hat: #4f7df9;
+  --edge: clamp(24px, 6vw, 72px);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-weight: 400;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--night);
+  color: var(--stone);
+  font:
+    400 clamp(20px, 1.1vw + 14px, 25px) / 1.5 "EB Garamond",
+    Georgia,
+    serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--stone);
+  outline-offset: 3px;
+}
+
+/* ---- the first screen ---- */
+
+header {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+}
+
+/* The two of them stay in view, however narrow it gets. */
+header > img {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 72% 100%;
+  mask-image: linear-gradient(#000 86%, transparent);
+  animation: dawn 2.6s ease both;
+}
+
+header div {
+  position: absolute;
+  top: clamp(28px, 9svh, 96px);
+  left: var(--edge);
+  animation: dawn 1.8s ease 0.7s both;
+}
+
+h1 {
+  font-size: clamp(76px, 11vw, 168px);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+}
+
+header p {
+  margin-top: 0.7em;
+  font-size: clamp(24px, 2.4vw, 36px);
+  font-style: italic;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+  margin-top: 1.5em;
+  font-size: 20px;
+}
+
+nav a:not(.main) {
+  color: var(--shade);
+  text-decoration: none;
+}
+
+nav a:not(.main):hover {
+  color: var(--stone);
+}
+
+.main {
+  padding: 0.5em 1.2em 0.55em;
+  border-radius: 99px;
+  background: var(--stone);
+  color: var(--night);
+  text-decoration: none;
+}
+
+.main:hover {
+  background: #ebe5d8;
+}
+
+@keyframes dawn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The picture stands below the words. */
+@media (max-aspect-ratio: 1/1) {
+  header > img {
+    height: 62%;
+    object-position: 76% 100%;
+    mask-image: linear-gradient(transparent, #000 14%, #000 88%, transparent);
+  }
+}
+
+/* ---- the small desktop ---- */
+
+main {
+  padding: 12svh var(--edge) 10svh;
+}
+
+section {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+#desk {
+  scroll-margin-top: 6svh;
+}
+
+h2 {
+  font-size: clamp(30px, 3.4vw, 48px);
+  line-height: 1.15;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.desk {
+  position: relative;
+  height: 560px;
+  margin-top: 1.4em;
+  border: 1px solid #1f2433;
+  border-radius: 14px;
+  background: #141a2a;
+  color: #f2f2f0;
+  font:
+    400 14px/1.4 system-ui,
+    sans-serif;
+  overflow: hidden;
+}
+
+.bar {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 8px 0 15px;
+  border: 1px solid #1e1f22;
+  border-radius: 20px;
+  background: #141416;
+  color: #9a9a9e;
+  font-size: 13px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.bar i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30d158;
+}
+
+.waits .bar i {
+  background: var(--lamp);
+}
+
+.desk button {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid #2a2b2f;
+  border-radius: 8px;
+  background: #191a1d;
+  color: #f2f2f0;
+  font: 500 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.desk button[data-back] {
+  border-color: var(--hat);
+  background: var(--hat);
+}
+
+.window {
+  position: absolute;
+  z-index: 1;
+  border: 1px solid #3a3b40;
+  border-radius: 11px;
+  background: #1b1c20;
+  box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
+  overflow: hidden;
+}
+
+.window.front {
+  z-index: 3;
+}
+
+.window > b {
+  display: block;
+  padding: 10px 14px 9px;
+  background: #232428;
+  color: #9a9a9e;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.flights {
+  top: 74px;
+  right: 6%;
+  width: 54%;
+  height: 420px;
+}
+
+.flights form {
+  display: grid;
+  gap: 13px;
+  padding: 22px 26px 0 38%;
+}
+
+.route {
+  position: absolute;
+  top: 84px;
+  left: 3%;
+  width: 31%;
+  height: 260px;
+}
+
+.route path {
+  fill: none;
+  stroke: #55555a;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+.route circle {
+  fill: #9a9a9e;
+}
+
+.route text {
+  fill: #9a9a9e;
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.flights label {
+  display: grid;
+  gap: 5px;
+  color: #9a9a9e;
+  font-size: 13px;
+}
+
+.flights label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f2f2f0;
+}
+
+.flights input:not([type]) {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #2a2b2f;
+  border-radius: 7px;
+  background: #121316;
+  color: #f2f2f0;
+  font: inherit;
+}
+
+.flights input.now {
+  border-color: var(--hat);
+}
+
+.flights input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #d8d1c2;
+}
+
+.flights button {
+  height: 32px;
+}
+
+.flights p {
+  min-height: 1.4em;
+  color: #9a9a9e;
+}
+
+.letter {
+  top: 150px;
+  left: 5%;
+  width: 52%;
+  height: 350px;
+}
+
+.letter textarea {
+  display: block;
+  width: 100%;
+  height: calc(100% - 38px);
+  padding: 18px 20px;
+  border: 0;
+  outline: 0;
+  background: #f4f1ea;
+  color: #211e17;
+  font:
+    400 20px/1.5 "EB Garamond",
+    Georgia,
+    serif;
+  resize: none;
+}
+
+/* Right above Kap's window, and below what is above that. */
+.pointer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.waits .pointer,
+.paused .pointer {
+  opacity: 0;
+}
+
+.pointer path {
+  fill: var(--hat);
+  stroke: #fff;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.pointer span {
+  position: absolute;
+  top: 16px;
+  left: 13px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #141416;
+  font-size: 11px;
+}
+
+.next {
+  min-height: 1.5em;
+  margin-top: 1em;
+  color: var(--shade);
+  font-style: italic;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .desk {
+    height: 620px;
+    margin-inline: calc(12px - var(--edge));
+  }
+
+  .flights {
+    top: 64px;
+    right: 12px;
+    width: calc(100% - 40px);
+    height: 372px;
+  }
+
+  .flights form {
+    gap: 9px;
+    padding: 14px 16px 0;
+  }
+
+  .route {
+    display: none;
+  }
+
+  .letter {
+    top: 404px;
+    left: 12px;
+    width: calc(100% - 44px);
+    height: 200px;
+  }
+
+  /* Or the phone makes everything larger once someone writes. */
+  .flights input:not([type]) {
+    font-size: 16px;
+  }
+}
+
+/* ---- what it cannot show ---- */
+
+.said {
+  display: grid;
+  gap: 1.1em;
+  max-width: 34em;
+  margin-top: 20svh;
+}
+
+.said p {
+  color: var(--shade);
+  text-wrap: pretty;
+}
+
+.said b {
+  color: var(--stone);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.6em 3em;
+  max-width: 1040px;
+  margin: 22svh auto 0;
+  color: var(--shade);
+  font-size: 0.86em;
+}
+
+footer p + p {
+  display: flex;
+  gap: 1.2em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

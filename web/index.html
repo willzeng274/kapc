@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>kapc</title>
+    <meta name="description" content="One computer, four hands. Use your computers from anywhere, and let an agent work next to you." />
+    <meta name="theme-color" content="#0c0f1a" />
+    <meta property="og:title" content="kapc" />
+    <meta property="og:description" content="One computer, four hands." />
+    <meta property="og:image" content="https://kapc.awz.run/piano.jpeg?1" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="icon.png?1" />
+    <link rel="preload" href="eb-garamond-latin-400-normal.woff2?1" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="page.css?1" />
+    <script type="module" src="desk.js?1"></script>
+  </head>
+  <body>
+    <header>
+      <img
+        src="piano.webp?1"
+        width="1774"
+        height="887"
+        alt="A dark room with one lamp. A student and an old man in a robe sit on one bench and play the same piano, each on their own half of the keys. A blue hat hangs on its corner."
+        fetchpriority="high"
+      />
+      <div>
+        <h1>kapc</h1>
+        <p>One computer, four&nbsp;hands.</p>
+        <nav>
+          <a class="main" href="https://github.com/willzeng274/kapc">Get it on GitHub</a>
+          <a href="#desk">Try it here</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section id="desk" aria-labelledby="try">
+        <h2 id="try">Write something. Kap works behind&nbsp;you.</h2>
+        <div class="desk">
+          <div class="bar" role="status">
+            <i></i><span data-says>Kap in Flights</span>
+            <button type="button" data-pause>Pause</button>
+            <button type="button" data-back hidden>Give back</button>
+          </div>
+
+          <div class="window flights" data-kaps>
+            <b>Flights</b>
+            <svg class="route" viewBox="0 0 160 260" aria-hidden="true">
+              <path d="M38 214C38 120 70 58 122 44" />
+              <circle cx="38" cy="214" r="4" />
+              <circle cx="122" cy="44" r="4" />
+              <text x="38" y="238" data-from></text>
+              <text x="122" y="28" data-to></text>
+            </svg>
+            <form>
+              <label>From <input name="from" autocomplete="off" /></label>
+              <label>To <input name="to" autocomplete="off" /></label>
+              <label>Leaves <input name="day" autocomplete="off" /></label>
+              <label class="check"><input type="checkbox" name="window" /> Window seat</label>
+              <button type="button" name="search">Search</button>
+              <p data-found aria-live="polite"></p>
+            </form>
+          </div>
+
+          <div class="window letter">
+            <b>Letter</b>
+            <textarea aria-label="Your letter" placeholder="Dear …" spellcheck="false"></textarea>
+          </div>
+
+          <div class="pointer" aria-hidden="true">
+            <svg width="16" height="20" viewBox="0 0 16 20">
+              <path d="M1 1V15L5 11.4L7.6 17.4L10.2 16.3L7.6 10.3H13Z" />
+            </svg>
+            <span>Kap</span>
+          </div>
+        </div>
+        <p class="next" data-next>Now touch Kap’s window.</p>
+      </section>
+
+      <section class="said">
+        <p><b>From anywhere.</b> Sit at one of your computers and use any other, with its screen, sound and files.</p>
+        <p><b>Next to you.</b> An agent like Kap gets a pointer of its own, and keeps its hands off yours.</p>
+        <p><b>You first.</b> What you touch is yours at once. It goes on when you give it back, or when you are gone.</p>
+        <p><b>Nobody in between.</b> The two computers find each other and encrypt everything between them.</p>
+        <p><b>Asked once.</b> For the screen, for the mouse, for commands. Four keys stop everyone.</p>
+      </section>
+
+      <footer>
+        <p>At home on the Mac. On Windows and Linux it is young. All of it is <a href="https://github.com/willzeng274/kapc">open source</a>.</p>
+        <p><a href="https://kap.awz.run">Kap</a> <a href="https://awz.run">AWZ</a></p>
+      </footer>
+    </main>
+  </body>
+</html>
