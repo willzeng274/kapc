@@ -37,6 +37,10 @@ In kaplet and in kapc, Control, Option, Command and Escape together stop everyon
 
 kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
 
+### When something goes wrong
+
+kapc and kaplet write to a file called `journal`, in `~/Library/Application Support/kapc` on macOS, `%APPDATA%\\kapc` on Windows and `~/.local/share/kapc` on Linux. `kapc-agent` has one in its folder. It says when computers connected, by which way, and what took long, and holds the last 4 MB at most. Nothing that someone wrote, copied, saw or ran is in it, and nothing is sent anywhere.
+
 ### For agents
 
 `kapc-agent` lets an AI agent see and use devices. It is an [MCP](https://modelcontextprotocol.io) server on its standard input and output.

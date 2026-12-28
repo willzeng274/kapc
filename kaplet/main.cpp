@@ -6,6 +6,7 @@
 #include <desktop/permission.hpp>
 #include <here.hpp>
 #include <input/stop_key.hpp>
+#include <journal/journal.hpp>
 #include <requests.hpp>
 #include <started.hpp>
 #include <talks.hpp>
@@ -89,6 +90,8 @@ struct Wish {
 bool run(const Wish& wish) {
   kaplet::Events events;
   const auto folder = app::folder();
+  journal::open(folder / "journal");
+  journal::write("started", {{"program", "kaplet"}});
   auto loaded = app::load(folder / "settings");
   if (loaded.isDamaged) {
     std::cout << "The settings could not be read, so every computer has to be paired again.\n";

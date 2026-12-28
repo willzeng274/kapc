@@ -3,6 +3,8 @@
 
 #include <net/socket.hpp>
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -117,6 +119,13 @@ bool joinGroup(const Descriptor descriptor, const unsigned network) {
   std::memcpy(&group.ipv6mr_multiaddr, kGroup.data(), kGroup.size());
   group.ipv6mr_interface = network;
   return set(descriptor, IPPROTO_IPV6, IPV6_JOIN_GROUP, group) || lastError() == kAlreadyUsed;
+}
+
+bool sendFrom(const Descriptor descriptor, const Address& to, const ByteView packet) {
+  const auto raw = toRaw(to);
+  return ::sendto(descriptor, reinterpret_cast<const char*>(packet.data()),
+                  static_cast<BufferSize>(packet.size()), 0,
+                  reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)) >= 0;
 }
 
 std::optional<Wire::Received> receiveFrom(const Descriptor descriptor) {
@@ -237,6 +246,7 @@ void Socket::restartIfSilent() {
     return; // Another program was faster. It is tried again with the next wait.
   }
   ++state.restarts;
+  journal::write("socket_restarted", {{"after_ms", now() - *state.unheardSince}});
   state.unheardSince.reset();
   state.wait = std::min<Clock::duration>(state.wait * 2, kLongestWait);
 }
@@ -249,10 +259,7 @@ void Socket::send(const Address& to, const ByteView packet) {
   if (!state_->unheardSince) {
     state_->unheardSince = now();
   }
-  const auto raw = toRaw(to);
-  static_cast<void>(::sendto(state_->network, reinterpret_cast<const char*>(packet.data()),
-                             static_cast<BufferSize>(packet.size()), 0,
-                             reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)));
+  static_cast<void>(sendFrom(state_->network, to, packet));
 }
 
 bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
@@ -263,8 +270,7 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
     group.scope = network;
     if (joinGroup(state_->network, network) &&
         set(state_->network, IPPROTO_IPV6, IPV6_MULTICAST_IF, network)) {
-      send(group, packet);
-      possible = true;
+      possible |= sendFrom(state_->network, group, packet);
     }
   }
   return possible;

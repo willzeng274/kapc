@@ -3,7 +3,7 @@ kapb_schema_library(stored_schema stored.kapb)
 # Everything but the windows.
 add_library(core STATIC desk.cpp here.cpp node.cpp node_thread.cpp questions.cpp records.cpp requests.cpp settings.cpp shortcuts.cpp started.cpp talks.cpp)
 target_include_directories(core PUBLIC .)
-target_link_libraries(core PUBLIC session PRIVATE stored_schema warnings)
+target_link_libraries(core PUBLIC journal session PRIVATE stored_schema warnings)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 ShaderTools)
 # The graphics interface can change with each version, so kapc comes with its own Qt.

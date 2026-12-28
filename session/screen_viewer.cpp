@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -39,6 +41,7 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
       onPicture_(std::move(*decoded.picture));
     }
     if (decoded.wantsWhole) {
+      journal::write("picture_not_readable");
       wantsWhole_ = true;
     }
     ++done_;

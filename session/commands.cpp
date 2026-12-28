@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <utility>
 
@@ -205,6 +207,9 @@ void CommandHost::update(net::Link* const link, const net::Time now) {
       running.output += running.command->take();
       running.from += shorten(running.output);
       if (auto ended = running.command->ended()) {
+        journal::write("command_ended", {{"started", ended->how != Ended::How::notStarted},
+                                         {"stopped", ended->how == Ended::How::stopped},
+                                         {"code", ended->code}});
         running.ended = std::move(ended);
         running.isTold = false;
         running.command.reset();

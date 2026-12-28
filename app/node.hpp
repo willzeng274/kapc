@@ -333,4 +333,9 @@ private:
   net::Time published_{};
 };
 
+[[nodiscard]] std::string_view nameOf(Path path);
+
+// What people and programs call a computer. Short, but no two are the same.
+[[nodiscard]] std::string idOf(const net::Key& key);
+
 } // namespace app

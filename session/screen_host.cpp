@@ -3,6 +3,7 @@
 #include "send.hpp"
 
 #include <desktop/power.hpp>
+#include <journal/journal.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -216,6 +217,7 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   }
   // Once is normal, for example when the screen gets another size.
   if (const bool isDark = watched.failed > 1; isDark != watched.toldDark) {
+    journal::write("capture", {{"works", !isDark}});
     watched.toldDark = isDark;
     if (isDark) {
       send(StaysDark{.why = video::maySeeScreens() ? WhyDark::failed : WhyDark::not_allowed},
