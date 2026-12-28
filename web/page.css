@@ -117,6 +117,248 @@ nav {
   }
 }
 
+/* ---- two computers ---- */
+
+#two {
+  scroll-margin-top: 48px;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  align-items: end;
+  gap: 28px 44px;
+  margin-top: 32px;
+}
+
+.two figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 34px;
+  margin-top: 22px;
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+.two figcaption button {
+  padding: 5px 13px 6px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.laptop {
+  position: relative;
+  padding: 10px 10px 12px;
+  border-radius: 16px 16px 4px 4px;
+  background: #26272b;
+}
+
+.laptop::after {
+  content: "";
+  position: absolute;
+  inset: auto -5% -9px;
+  height: 10px;
+  border-radius: 2px 2px 12px 12px;
+  background: #b9bbc0;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px 7px 0 0;
+  background: #141416;
+  color: #9a9a9e;
+  font-size: 12px;
+}
+
+.title i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #47484d;
+}
+
+.title i:last-of-type {
+  margin-right: 8px;
+}
+
+.monitor {
+  position: relative;
+  padding: 9px;
+  border-radius: 12px;
+  background: #26272b;
+}
+
+.monitor::after {
+  content: "";
+  position: absolute;
+  inset: 100% 38% auto;
+  height: 22px;
+  background: linear-gradient(#8f9196, #b9bbc0 70%);
+  clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%);
+}
+
+/* Everything in it is sized by its width, so both show the same. */
+.screen {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 0 0 5px 5px;
+  background: #66727a url("sky.webp?2") center / cover;
+  color: var(--ink);
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.monitor .screen {
+  border-radius: 5px;
+}
+
+[data-here],
+[data-here] * {
+  cursor: none;
+}
+
+.note {
+  position: absolute;
+  top: 12%;
+  left: 8%;
+  width: 50%;
+  height: 62%;
+  border-radius: 2cqw;
+  background: var(--page);
+  box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 28%);
+  overflow: hidden;
+}
+
+.note b {
+  display: block;
+  padding: 1.7cqw 2.6cqw 1.5cqw;
+  border-bottom: 1px solid var(--line);
+  font-size: 2.6cqw;
+  font-weight: 600;
+}
+
+.note textarea,
+.note p {
+  display: block;
+  width: 100%;
+  height: calc(100% - 6.6cqw);
+  padding: 2.4cqw 2.6cqw;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 3.6cqw;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+  overflow: hidden;
+}
+
+.music {
+  position: absolute;
+  right: 6%;
+  bottom: 10%;
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  padding: 1.6cqw 1.8cqw 1.6cqw 2.4cqw;
+  border-radius: 99px;
+  background: #141416;
+  color: #f2f2f0;
+  font-size: 2.7cqw;
+}
+
+.music i {
+  width: 3cqw;
+  height: 3cqw;
+  background: linear-gradient(90deg, currentColor 24%, #0000 0 38%, currentColor 0 62%, #0000 0 76%, currentColor 0);
+  clip-path: inset(66% 0 0);
+}
+
+.plays .music i {
+  animation: plays 0.7s ease-in-out infinite alternate;
+}
+
+.music button,
+.music em {
+  padding: 0.9cqw 2.2cqw;
+  border: 0;
+  border-radius: 99px;
+  background: #f2f2f0;
+  color: #141416;
+  font: inherit;
+  font-style: normal;
+}
+
+.photo {
+  position: absolute;
+  top: 14%;
+  right: 9%;
+  display: grid;
+  justify-items: center;
+  gap: 1cqw;
+  color: #fff;
+  font-size: 2.6cqw;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+  animation: lands 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.photo[hidden] {
+  display: none;
+}
+
+.photo i {
+  width: 11cqw;
+  height: 9cqw;
+  border: 0.7cqw solid #fff;
+  background: linear-gradient(#7fb2d9 46%, #2b6d9b 0 62%, #e3cb94 0);
+}
+
+.arrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3.4cqw;
+  height: auto;
+  transform: translate(var(--x), var(--y));
+  pointer-events: none;
+}
+
+.arrow path {
+  fill: #111;
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+@keyframes plays {
+  from {
+    clip-path: inset(60% 0 0);
+  }
+  to {
+    clip-path: inset(8% 0 0);
+  }
+}
+
+@keyframes lands {
+  from {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
 /* ---- the small desktop ---- */
 
 main {
@@ -129,7 +371,17 @@ section {
 }
 
 #desk {
-  scroll-margin-top: 48px;
+  margin-top: 120px;
+}
+
+h3 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+code {
+  font: 400 0.88em ui-monospace, "SF Mono", Menlo, monospace;
 }
 
 h2 {
@@ -423,7 +675,7 @@ pre {
   display: grid;
   grid-template-columns: 1fr 1.35fr;
   gap: 32px 56px;
-  margin-top: 120px;
+  margin-top: 64px;
 }
 
 .talk p {
@@ -432,7 +684,12 @@ pre {
   text-wrap: pretty;
 }
 
-.talk pre {
+.talk pre.add {
+  margin-bottom: 18px;
+  white-space: pre-wrap;
+}
+
+.talk [data-log] {
   height: 400px;
   padding: 20px 22px;
   border: 1px solid var(--line);
@@ -473,7 +730,7 @@ pre {
 
 .parts > div {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 40px;
   margin-top: 28px;
 }
@@ -485,12 +742,6 @@ pre {
   border-top: 1px solid var(--ink);
 }
 
-.parts h3 {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
 .parts p {
   flex: 1;
   margin: 8px 0 20px;
@@ -499,33 +750,81 @@ pre {
 }
 
 .parts pre {
-  min-height: 3.3em;
   white-space: pre-wrap;
 }
 
 /* ---- what it may do ---- */
 
-.said {
+/* One sign and a few words for each. */
+.signs {
   margin-top: 120px;
 }
 
-.said h2 {
-  margin-bottom: 28px;
+.signs ul {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 48px 32px;
+  margin-top: 44px;
+  list-style: none;
 }
 
-.said p {
+.signs .three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.signs li {
   display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 4px 32px;
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+}
+
+.signs svg {
+  width: 40px;
+  height: 40px;
+  margin: 0 0 12px -5px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.signs .full {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.signs b {
+  font-weight: 600;
+}
+
+.signs li span {
   color: var(--quiet);
   text-wrap: pretty;
 }
 
-.said b {
+.signs .keys {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.signs kbd {
+  min-width: 30px;
+  padding: 3px 7px 4px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
   color: var(--ink);
-  font-weight: 600;
+  font: inherit;
+  font-size: 15px;
+  text-align: center;
+}
+
+.signs > p {
+  margin-top: 44px;
+  color: var(--quiet);
 }
 
 footer {
@@ -543,14 +842,27 @@ footer p:last-child {
 }
 
 @media (max-width: 760px) {
-  .said p,
   .talk,
+  .two,
   .parts > div {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .parts pre {
-    min-height: 0;
+  .signs ul,
+  .signs .three {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  /* The sign beside the words, so that the list stays short. */
+  .signs li {
+    grid-template-columns: 40px 1fr;
+    column-gap: 16px;
+  }
+
+  .signs svg {
+    grid-row: span 2;
+    margin: 0;
   }
 }
 
@@ -560,6 +872,7 @@ footer p:last-child {
   }
 
   * {
+    animation: none !important;
     transition: none !important;
   }
 }
