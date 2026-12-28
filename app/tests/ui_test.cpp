@@ -49,7 +49,7 @@ public:
 
 private:
   void set(const auto& change) {
-    const std::lock_guard lock{hands_.mutex};
+    const std::scoped_lock lock{hands_.mutex};
     change(hands_);
   }
   Hands& hands_;
@@ -346,7 +346,7 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
                         {},
                         {.onView =
                              [&](const app::View& view) {
-                               const std::lock_guard lock{mutex};
+                               const std::scoped_lock lock{mutex};
                                found =
                                    view.computers.empty() ? net::Key{} : view.computers.front().key;
                              },
@@ -359,12 +359,12 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
                          .session = [&] { return laptop.parts(); }}};
   agent.tell([&](app::Node& node) {
     node.invite({"localhost"}, std::chrono::minutes{1}, [&](const auto& made) {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       invitation = session::toText(made);
     });
   });
   const auto locked = [&](const auto& what) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return what();
   };
   REQUIRE(waitFor([&] { return locked([&] { return !invitation.empty(); }); }));

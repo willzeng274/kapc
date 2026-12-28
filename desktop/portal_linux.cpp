@@ -104,7 +104,7 @@ bool usesWayland() {
 bool isSessionLocked() {
   static std::mutex mutex;
   static Bus bus;
-  const std::lock_guard lock{mutex};
+  const std::scoped_lock lock{mutex};
   if (!bus) {
     sd_bus* opened = nullptr;
     if (sd_bus_open_system(&opened) < 0) {
@@ -275,7 +275,7 @@ struct Portal::Connection {
   // notices.
   void tell(const char* const function, const std::function<void(sd_bus_message*)>& arguments) {
     constexpr std::uint64_t kPatience = 1'000'000; // Microseconds
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     if (state != State::open) {
       return;
     }
@@ -318,7 +318,7 @@ Portal& Portal::shared() {
 Portal::State Portal::state() {
   auto& each = *connection_;
   if (each.state == State::open) {
-    const std::lock_guard lock{each.mutex};
+    const std::scoped_lock lock{each.mutex};
     each.lookForEnd();
   }
   return each.state;
@@ -345,13 +345,13 @@ void Portal::ask(const bool isInputMissing) {
   if (each.state == State::asking) {
     return; // Without the lock, which is held as long as the user thinks about it.
   }
-  const std::lock_guard lock{each.mutex};
+  const std::scoped_lock lock{each.mutex};
   each.state = State::asking;
   if (each.asking.joinable()) {
     each.asking.join();
   }
   each.asking = std::thread{[&each, isInputMissing] {
-    const std::lock_guard inner{each.mutex};
+    const std::scoped_lock inner{each.mutex};
     each.close();
     each.state = State::asking;
     // With the token the desktop would give the same again, without a question. After a no, that
@@ -379,7 +379,7 @@ std::vector<Portal::Stream> Portal::streams() {
   if (each.state != State::open) {
     return {};
   }
-  const std::lock_guard lock{each.mutex};
+  const std::scoped_lock lock{each.mutex};
   return each.streams;
 }
 
@@ -388,7 +388,7 @@ int Portal::openPipeWire() {
   if (each.state != State::open) {
     return -1;
   }
-  const std::lock_guard lock{each.mutex};
+  const std::scoped_lock lock{each.mutex};
   const auto call = each.make(kCast, "OpenPipeWireRemote");
   sd_bus_message_append(call.get(), "oa{sv}", each.session.c_str(), 0);
   sd_bus_message* answer = nullptr;

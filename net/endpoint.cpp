@@ -78,7 +78,7 @@ LinkId Endpoint::call(const Address& to) {
   Handshake handshake{Handshake::Role::caller, own_, std::as_bytes(std::span{kPrologue})};
   const auto first = handshake.write();
   calling_.emplace(id,
-                   Calling{std::move(handshake),
+                   Calling{handshake,
                            {.packet = handshakePacket(call::Call{.caller = id, .handshake = first}),
                             .address = to,
                             .since = start,
@@ -255,7 +255,7 @@ void Endpoint::onCall(const ByteView packet, const Address& from, const Time now
       id, Answering{
               .theirs = message->caller,
               .theirCall = {packet.begin(), packet.end()},
-              .handshake = std::move(handshake),
+              .handshake = handshake,
               .answer = {.packet = std::move(answer), .address = from, .since = now, .next = now}});
 }
 

@@ -1,0 +1,4 @@
+# VideoToolbox calls these on its own threads, and is done with them before it returns to us. The
+# sanitizer cannot see that it waits.
+race:video::Encoder::State::onFrame
+race:video::Decoder::State::onPicture

@@ -55,14 +55,14 @@ struct NodeThread::Inbox {
   Node* node{}; // Nothing once it is gone.
 
   void add(Task task) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     if (node != nullptr) {
       tasks.push_back(std::move(task));
       node->wake();
     }
   }
   std::vector<Task> take() {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return std::exchange(tasks, {});
   }
 };
@@ -98,7 +98,7 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
 NodeThread::~NodeThread() {
   stopping_ = true;
   {
-    const std::lock_guard lock{inbox_->mutex};
+    const std::scoped_lock lock{inbox_->mutex};
     inbox_->node = nullptr;
     node_->wake();
   }

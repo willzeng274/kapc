@@ -48,7 +48,7 @@ volatile std::sig_atomic_t isStopped = 0;
 class Tasks {
 public:
   void add(std::function<void()> task) {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     tasks_.push_back(std::move(task));
   }
   void run() {

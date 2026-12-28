@@ -131,7 +131,7 @@ public:
 
   void send(Bytes message) override {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       if (waiting_ + message.size() > kMostInTunnel) {
         return;
       }
@@ -225,7 +225,7 @@ private:
   }
 
   void takeMessages() {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     // Only as much as goes out soon, so that send knows how much waits.
     while (!messages_.empty() && leaving_.size() < kLongestMessage) {
       const auto bytes = frame(Kind::binary, messages_.front());

@@ -414,6 +414,8 @@ void openSettings(const Permission permission) {
   }
 }
 
+// The block keeps its own copy, and a reference would be gone by then.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
 void onActivate(std::function<void()> activate) {
   static id observer = nil;
   [NSNotificationCenter.defaultCenter removeObserver:observer];

@@ -51,7 +51,7 @@ public:
 
   void send(Bytes message) override {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       if (waiting_ + message.size() > kMostInTunnel) {
         return;
       }
@@ -64,7 +64,7 @@ public:
 private:
   void stop() {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       stopping_ = true;
     }
     changed_.notify_one();

@@ -98,9 +98,9 @@ struct Loopback::State {
     // Sends to itself to end a wait. Unlike a pipe, this works on Windows too.
     bell = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     auto [raw, size] = own(AF_INET, 0);
-    ::bind(bell, reinterpret_cast<const sockaddr*>(&raw), size);
+    static_cast<void>(::bind(bell, reinterpret_cast<const sockaddr*>(&raw), size));
     ::getsockname(bell, reinterpret_cast<sockaddr*>(&raw), &size);
-    ::connect(bell, reinterpret_cast<const sockaddr*>(&raw), size);
+    static_cast<void>(::connect(bell, reinterpret_cast<const sockaddr*>(&raw), size));
     setNonBlocking(bell);
     thread = std::thread{[this] {
       while (!isOver) {
@@ -134,7 +134,7 @@ struct Loopback::State {
     std::size_t listening = 0;
     bool isConnecting = false;
     {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       for (const auto& listener : listeners) {
         waiting.push_back({listener.descriptor, POLLIN, 0});
       }
@@ -167,7 +167,7 @@ struct Loopback::State {
     }
     bool isNew = false;
     {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       for (std::size_t at = 0; at < listening && at < listeners.size(); ++at) {
         if (waiting[1 + at].revents != 0 && listeners[at].descriptor == waiting[1 + at].fd) {
           accept(listeners[at]);
@@ -320,7 +320,7 @@ struct Loopback::State {
   // Calls it with the connection, if there is one.
   void change(const Id id, const auto& what) {
     {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       const auto found = connections.find(id);
       if (found == connections.end() || found->second.isDropped) {
         return;
@@ -372,7 +372,7 @@ bool Loopback::listen(const std::uint16_t port) {
     made.push_back({descriptor, port});
   }
   {
-    const std::lock_guard lock{state_->mutex};
+    const std::scoped_lock lock{state_->mutex};
     state_->listeners.insert(state_->listeners.end(), made.begin(), made.end());
   }
   state_->ring();
@@ -381,7 +381,7 @@ bool Loopback::listen(const std::uint16_t port) {
 
 void Loopback::stopListening(const std::uint16_t port) {
   {
-    const std::lock_guard lock{state_->mutex};
+    const std::scoped_lock lock{state_->mutex};
     std::erase_if(state_->listeners, [&](const auto& each) {
       if (each.port == port) {
         closeDescriptor(each.descriptor);
@@ -394,7 +394,7 @@ void Loopback::stopListening(const std::uint16_t port) {
 
 void Loopback::connect(const Id id, const std::uint16_t port) {
   {
-    const std::lock_guard lock{state_->mutex};
+    const std::scoped_lock lock{state_->mutex};
     auto& connection = state_->connections[id];
     connection.port = port;
     if (!State::begin(connection)) {
@@ -423,7 +423,7 @@ void Loopback::drop(const Id id) {
 }
 
 std::vector<Loopback::Event> Loopback::takeEvents() {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   return std::exchange(state_->events, {});
 }
 

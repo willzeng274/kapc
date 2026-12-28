@@ -33,8 +33,8 @@ private:
 };
 
 std::wstring toWide(const std::string& text) {
-  const auto size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                                        nullptr, 0);
+  const auto size =
+      MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
   std::wstring wide(static_cast<std::size_t>(size), L'\0');
   MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
   return wide;
@@ -145,12 +145,11 @@ private:
                         encoded(wish.command);
     constexpr DWORD kHow = CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
     PROCESS_INFORMATION made{};
-    const auto isMade =
-        token.get() == nullptr
-            ? CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, kHow, nullptr,
-                             folder.c_str(), &look, &made)
-            : CreateProcessWithTokenW(token.get(), 0, nullptr, line.data(), kHow, nullptr,
-                                      folder.c_str(), &look, &made);
+    const auto isMade = token.get() == nullptr
+                            ? CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, kHow,
+                                             nullptr, folder.c_str(), &look, &made)
+                            : CreateProcessWithTokenW(token.get(), 0, nullptr, line.data(), kHow,
+                                                      nullptr, folder.c_str(), &look, &made);
     if (isMade == FALSE) {
       return lastProblem();
     }

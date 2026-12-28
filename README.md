@@ -47,13 +47,15 @@ kapc-agent <folder> --name "My agent" [--address <host>]
 
 The folder keeps its key and its devices, so each folder is one agent. Devices on the same network find it, and the host is where others reach it, for example over a VPN, at UDP port 48651 unless `--port` says otherwise. Without one, they use the relay. Its tool `invite` gives an invitation, which kapc or `kaplet join` takes on the device. The person there is asked before the agent sees the screen, and again before it uses the mouse and keyboard.
 
+With `use`, an agent gives several steps at once, such as a click, some text and enter, and gets one picture at the end, or a short answer if nothing changed. With `look` it can also see only a part of the screen. Both keep the number of tokens small that a model has to read.
+
 Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
 
-With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone.
+With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone. What a command leaves running in the background ends with it.
 
 With `open_port`, a port on the localhost of a device leads to the same port of the agent, for example to show a website that it runs, or for a sign-in in the browser there that comes back to `127.0.0.1`. Someone there allows each port once, and it closes when nobody uses it. Only programs on the two computers themselves reach it, and never anything else on their networks. It is off unless `kapc-agent` is started with `--ports any`. Where several people share the computer of the agent, `--ports given` leaves the choice to the program that passes its calls on.
 
-With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, may end after some hours, and goes when that one is removed.
+With `share`, an agent brings the agent of someone else to a device. Someone there has to allow sharing once. The other agent can never do more than the one that brought it, loses what is taken from that one, may end after some hours, and goes when that one is removed.
 
 ## Build
 
@@ -62,8 +64,9 @@ You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 wit
 ```sh
 cmake --workflow --preset test           # build and test
 cmake --workflow --preset sanitize       # the same, checking memory and undefined behaviour
+cmake --workflow --preset sanitize-threads  # the same, checking that threads do not disturb each other
 cmake --workflow --preset windows-cross  # build for Windows with Zig, test in Wine
-cmake --build --preset debug --target format
+cmake --build --preset debug --target format tidy  # with clang-format and clang-tidy
 ```
 
 To make something to install, a disk image, an archive or a Debian package:

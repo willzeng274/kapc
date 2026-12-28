@@ -24,7 +24,7 @@ struct SoundShare::Outgoing {
     device = open([this, wake](const std::span<const float> samples) {
       encoder.give(samples);
       while (auto packet = encoder.take()) {
-        const std::lock_guard lock{mutex};
+        const std::scoped_lock lock{mutex};
         packets.push_back(std::move(*packet));
         if (packets.size() > kMostWaiting) {
           packets.pop_front();
@@ -35,7 +35,7 @@ struct SoundShare::Outgoing {
   }
 
   void send(const Source source, net::Link& link) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     for (const auto& packet : std::exchange(packets, {})) {
       net::Bytes data;
       const Sound sound{.source = source,

@@ -73,4 +73,5 @@ add_subdirectory(kaplet)
 add_subdirectory(agent)
 
 include(Format)
+include(Tidy)
 include(Package)

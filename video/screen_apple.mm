@@ -56,7 +56,7 @@ struct Capture::State {
   bool withPointer{};
 
   void give(std::optional<Picture> picture) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     if (onPicture) {
       const bool ended = !picture;
       onPicture(std::move(picture));
@@ -124,7 +124,7 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
     output.onEnd = ^{
       state->give(std::nullopt);
     };
-    const std::lock_guard lock{state->mutex};
+    const std::scoped_lock lock{state->mutex};
     if (!state->onPicture) {
       return; // No longer wanted.
     }
@@ -151,7 +151,7 @@ Capture::Capture(const std::uint32_t screen, const bool withPointer, const int m
 }
 
 bool Capture::showPointer(const bool shows) {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->withPointer = shows; // Also if it did not start yet.
   state_->configuration.showsCursor = shows;
   [state_->stream updateConfiguration:state_->configuration completionHandler:nil];
@@ -162,7 +162,7 @@ Capture::~Capture() {
   if (!state_) {
     return;
   }
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->onPicture = nullptr;
   [state_->stream stopCaptureWithCompletionHandler:nil];
   // The output and the state hold on to each other.

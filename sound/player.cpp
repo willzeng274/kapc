@@ -96,7 +96,7 @@ Player::~Player() = default;
 
 void Player::give(const Packet& packet) {
   auto& state = *state_;
-  const std::lock_guard lock{state.mutex};
+  const std::scoped_lock lock{state.mutex};
   const auto add = [&](const std::uint32_t number, const Bytes& sound) {
     if (state.playing && static_cast<std::int32_t>(number - state.next) < 0) {
       return false;
@@ -115,7 +115,7 @@ void Player::give(const Packet& packet) {
 
 void Player::play(std::span<float> samples) {
   auto& state = *state_;
-  const std::lock_guard lock{state.mutex};
+  const std::scoped_lock lock{state.mutex};
   while (!samples.empty()) {
     if (state.samples.empty()) {
       state.prepare();
@@ -129,7 +129,7 @@ void Player::play(std::span<float> samples) {
 }
 
 std::size_t Player::packetsWaiting() const {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   return state_->waiting.size();
 }
 

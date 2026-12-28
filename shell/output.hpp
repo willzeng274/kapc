@@ -47,7 +47,7 @@ public:
   }
   void end(Ended ended) {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       ended_ = std::move(ended);
     }
     wake_();
@@ -55,7 +55,7 @@ public:
   // Nobody will take anything any more.
   void leave() {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       isOver_ = true;
     }
     taken_.notify_one();
@@ -64,14 +64,14 @@ public:
   [[nodiscard]] std::string take() {
     std::string text;
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       text = std::exchange(text_, {});
     }
     taken_.notify_one();
     return text;
   }
   [[nodiscard]] std::optional<Ended> ended() const {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     return text_.empty() ? ended_ : std::nullopt;
   }
 

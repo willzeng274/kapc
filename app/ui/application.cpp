@@ -73,7 +73,7 @@ app::Node::Parts Application::parts() {
               },
           .onPicture =
               [this](const net::Key& key, video::Picture picture) {
-                const std::lock_guard lock{mutex_};
+                const std::scoped_lock lock{mutex_};
                 const bool isFirst = pictures_.empty();
                 pictures_.insert_or_assign(key, std::move(picture));
                 if (isFirst) {
@@ -103,7 +103,7 @@ app::Node::Parts Application::parts() {
 void Application::showPictures() {
   std::map<net::Key, video::Picture> pictures;
   {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     pictures = std::exchange(pictures_, {});
   }
   for (const auto& [key, picture] : pictures) {

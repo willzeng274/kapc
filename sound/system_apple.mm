@@ -60,7 +60,7 @@ struct State {
   KapcSoundOutput* output{};
 
   void give(const CMSampleBufferRef sample) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     if (onSamples) {
       interleave(sample, samples);
       onSamples(samples);
@@ -75,7 +75,7 @@ Device recordSystem(OnSamples onSamples) {
   state->onSamples = std::move(onSamples);
   const auto start = ^(SCShareableContent* content, NSError*) {
     SCDisplay* const display = content.displays.firstObject;
-    const std::lock_guard lock{state->mutex};
+    const std::scoped_lock lock{state->mutex};
     if (display == nil || !state->onSamples) {
       return;
     }
@@ -106,7 +106,7 @@ Device recordSystem(OnSamples onSamples) {
                                              onScreenWindowsOnly:NO
                                                completionHandler:start];
   return Device{state.get(), [state](void*) {
-                  const std::lock_guard lock{state->mutex};
+                  const std::scoped_lock lock{state->mutex};
                   state->onSamples = nullptr;
                   [state->stream stopCaptureWithCompletionHandler:nil];
                   // The output and the state hold on to each other.

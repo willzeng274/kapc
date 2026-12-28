@@ -10,7 +10,6 @@
 #include <vector>
 
 using app::Stage;
-using session::Access;
 
 namespace {
 

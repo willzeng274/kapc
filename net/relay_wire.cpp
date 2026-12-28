@@ -51,7 +51,7 @@ RelayWire::RelayWire(std::unique_ptr<Wire> wire, Relay relay)
 RelayWire::~RelayWire() = default;
 
 std::optional<Address> RelayWire::address() const {
-  const std::lock_guard lock{arrivals_->mutex};
+  const std::scoped_lock lock{arrivals_->mutex};
   return arrivals_->own;
 }
 
@@ -65,7 +65,7 @@ void RelayWire::connect() {
                               }
                               const auto address = toAddress(message);
                               {
-                                const std::lock_guard lock{arrivals.mutex};
+                                const std::scoped_lock lock{arrivals.mutex};
                                 if (!arrivals.own) {
                                   arrivals.own = address; // The first answer.
                                 } else if (arrivals.packets.size() < kMostArrived) {
@@ -78,7 +78,7 @@ void RelayWire::connect() {
                         .onClosed =
                             [this, &arrivals = *arrivals_] {
                               {
-                                const std::lock_guard lock{arrivals.mutex};
+                                const std::scoped_lock lock{arrivals.mutex};
                                 arrivals.own.reset();
                               }
                               arrivals.isClosed = true;
@@ -98,7 +98,7 @@ void RelayWire::look() {
   const bool isNeeded = relay_.isCalled || (usedAt_ != Time{} && time - usedAt_ < kUnusedFor);
   if (!isNeeded) {
     tunnel_.reset();
-    const std::lock_guard lock{arrivals_->mutex};
+    const std::scoped_lock lock{arrivals_->mutex};
     arrivals_->own.reset();
   } else if (!tunnel_ && time >= tryAgainAt_) {
     connect();
@@ -120,7 +120,7 @@ void RelayWire::send(const Address& to, const ByteView packet) {
 
 std::optional<Wire::Received> RelayWire::receive() {
   {
-    const std::lock_guard lock{arrivals_->mutex};
+    const std::scoped_lock lock{arrivals_->mutex};
     if (!arrivals_->packets.empty()) {
       auto first = std::move(arrivals_->packets.front());
       arrivals_->packets.pop_front();
@@ -137,7 +137,7 @@ std::optional<Wire::Received> RelayWire::receive() {
 bool RelayWire::wait(const Time until) {
   look();
   {
-    const std::lock_guard lock{arrivals_->mutex};
+    const std::scoped_lock lock{arrivals_->mutex};
     if (!arrivals_->packets.empty()) {
       return false;
     }
