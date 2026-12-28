@@ -139,6 +139,12 @@ message InputAlive = 66 {
   sequence: u64
 }
 
+# Right before the reply that follows them. The connection hung for so long that the screen looked
+# different by the time these clicks came, so nothing was done with them. Keys are never left out.
+message ClicksLeftOut = 105 {
+  count: u32
+}
+
 message TakeControl = 10 {
 }
 

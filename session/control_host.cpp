@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace session {
@@ -40,7 +41,9 @@ void ControlHost::start(net::Link& link) {
   checkedAt_ = net::Time::min();
   expires_ = net::Time::max();
   waiting_ = false;
-  blocked_ = false;
+  isLate_ = false;
+  letGo_.clear();
+  clicksLeftOut_ = 0;
   pointer_.reset();
   lookAt_ = {};
   send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
@@ -67,9 +70,10 @@ void ControlHost::pause(const bool on, net::Link& link) {
 
 void ControlHost::checkInput(net::Link& link, const net::Time now) {
   if (now >= expires_) {
+    std::ranges::copy(injector_->modifiersDown(), std::back_inserter(letGo_));
     injector_->releaseAll();
     later_.clear();
-    blocked_ = true;
+    isLate_ = true;
     waiting_ = false;
     expires_ = net::Time::max();
   }
@@ -88,8 +92,13 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   if (const auto reply = kapb::decode<InputAlive>(message)) {
     if (injector_ && waiting_ && reply->sequence == sequence_) {
       waiting_ = false;
-      blocked_ = false;
       expires_ = checkedAt_ + kInputLimit;
+      if (std::exchange(isLate_, false)) {
+        pressAgain();
+      }
+      if (clicksLeftOut_ > 0) {
+        send(ClicksLeftOut{.count = std::exchange(clicksLeftOut_, 0)}, net::Stream::input, link);
+      }
     }
     return true;
   }
@@ -104,8 +113,8 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     stop();
     return true;
   }
-  if (blocked_) {
-    return false;
+  if (isLate_) {
+    return useLate(message, now);
   }
   if (!later_.empty()) {
     if (!isUse(message)) {
@@ -119,6 +128,34 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     later_.emplace_back(message.begin(), message.end());
   }
   return used != Used::no;
+}
+
+void ControlHost::pressAgain() {
+  for (const auto key : std::exchange(letGo_, {})) {
+    injector_->key(key, true);
+  }
+}
+
+bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
+  if (const auto press = kapb::decode<Press>(message)) {
+    clicksLeftOut_ += press->down ? 1 : 0;
+    return true;
+  }
+  if (isOneOf<Scroll, Pinch>(message)) {
+    return true;
+  }
+  if (!isUse(message)) {
+    return false;
+  }
+  const auto type = kapb::decode<Type>(message);
+  if (type && !type->down && std::erase(letGo_, type->key) > 0) {
+    return true; // It is up already.
+  }
+  if (injector_ && !kapb::decode<Move>(message)) {
+    pressAgain();
+  }
+  static_cast<void>(use(message, now));
+  return true;
 }
 
 bool ControlHost::isUse(const net::ByteView message) {

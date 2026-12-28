@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace session {
 
@@ -28,6 +29,9 @@ public:
   // What the pointer looks like there.
   [[nodiscard]] const std::optional<desktop::Pointer>& pointer() const { return pointer_; }
 
+  // Clicks that came too late there, since the last call.
+  [[nodiscard]] std::uint32_t clicksLeftOut() { return std::exchange(clicksLeftOut_, 0); }
+
   // Only the newest place is sent when the network is busy.
   void move(const Place& place, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
@@ -47,6 +51,7 @@ private:
   std::optional<bool> allowed_;
   std::optional<desktop::Pointer> pointer_;
   std::optional<Place> place_; // Not sent yet.
+  std::uint32_t clicksLeftOut_{};
 };
 
 } // namespace session

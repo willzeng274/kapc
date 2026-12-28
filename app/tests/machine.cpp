@@ -17,6 +17,9 @@ public:
   }
   void scroll(int, int, bool) override {}
   void key(int, const input::Key key, const bool down, bool) override {
+    if (down) {
+      machine_.pressed.push_back(key);
+    }
     down ? static_cast<void>(machine_.keysDown.insert(key))
          : static_cast<void>(machine_.keysDown.erase(key));
   }

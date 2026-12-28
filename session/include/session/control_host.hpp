@@ -62,14 +62,20 @@ private:
   // Someone can allow it or take that back at any time.
   void checkPermission(net::Link& link);
 
-  // Only an answer to the current check can renew control. A late answer
-  // must never let events queued during a disconnection through.
+  // Lets go of everything when the other computer does not answer in time. Only an answer to the
+  // newest check says that nothing is late any more.
   void checkInput(net::Link& link, net::Time now);
+  // What came late. Keys count, in their order. Clicks were meant for a screen that looked
+  // different, so they do not. False if the message is about something else.
+  bool useLate(net::ByteView message, net::Time now);
+  void pressAgain();
   std::uint64_t sequence_{};
   net::Time checkedAt_{};
   net::Time expires_{net::Time::max()};
   bool waiting_{};
-  bool blocked_{};
+  bool isLate_{};
+  std::vector<input::Key> letGo_; // Modifiers that may still be down over there.
+  std::uint32_t clicksLeftOut_{};
 
   std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
   net::Time settledAt_{};                          // Before that, no button changes.

@@ -938,6 +938,9 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
       asked.mapped()(answer.content);
     }
   }
+  if (session.controller().clicksLeftOut() > 0) {
+    parts_.onNotice({Notice::What::hung, peer.key, nameOf(peer)});
+  }
   if (const auto on = session.wantsTurn()) {
     for (const auto& [id, other] : peers_) {
       if (other->session && other->session->isProgram()) {

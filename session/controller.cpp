@@ -91,6 +91,10 @@ bool Controller::on(const net::ByteView message, net::Link& link) {
     send(InputAlive{.sequence = check->sequence}, net::Stream::input, link);
     return true;
   }
+  if (const auto clicks = kapb::decode<ClicksLeftOut>(message)) {
+    clicksLeftOut_ += clicks->count;
+    return true;
+  }
   if (const auto controlled = kapb::decode<Controlled>(message)) {
     allowed_ = controlled->allowed;
     return true;

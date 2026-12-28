@@ -118,6 +118,7 @@ struct Notice {
     notSent,   // There is no such file, or no connection.
     runs,      // It started a command here.
     opened,    // A port here.
+    hung,      // The connection did, and clicks that came too late were left out.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.

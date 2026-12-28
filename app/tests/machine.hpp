@@ -63,6 +63,7 @@ public:
   int watching{}; // How many look at a screen.
   bool controlled{};
   std::set<input::Key> keysDown;
+  std::vector<input::Key> pressed; // All that were, in their order.
   std::set<input::Button> buttonsDown;
 
 private:

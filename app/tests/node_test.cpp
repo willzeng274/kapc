@@ -481,15 +481,62 @@ TEST_CASE("a held modifier and drag survive normal silence but not a dead contro
     CHECK(two.world.runUntil(released, 2s));
     CHECK(two.desk.watching == 1);
   }
-  SUBCASE("input sent during a network outage must not replay after it") {
+  SUBCASE("the network hangs") {
+    constexpr input::Key letter = 0x70004;
+    constexpr input::Key other = 0x70005;
+    const auto type = [&](const input::Key key) {
+      two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
+        controller.key(key, true, link);
+        controller.key(key, false, link);
+      });
+    };
+    const auto typed = [&] {
+      std::vector<input::Key> keys;
+      for (const auto key : two.desk.pressed) {
+        if (key == letter || key == other) {
+          keys.push_back(key);
+        }
+      }
+      return keys;
+    };
+    std::chrono::seconds time{};
+    SUBCASE("for one second") {
+      time = 1s;
+    }
+    SUBCASE("for three") {
+      time = 3s;
+    }
+    SUBCASE("for ten") {
+      time = 10s;
+    }
+    CAPTURE(time.count());
+    const bool isLong = time > 2s;
     two.world.cut(two.laptop.host(), true);
-    two.world.run(3s);
-    CHECK(released());
-    CHECK(two.isUsed());
-    hold();
-    two.world.run(200ms);
+    two.world.run(time - 500ms);
+    CHECK(released() == isLong);
+    type(letter);
+    two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
+      controller.button(input::Button::left, false, 1, link);
+      controller.button(input::Button::right, true, 1, link);
+      controller.button(input::Button::right, false, 1, link);
+    });
+    type(other);
+    two.world.run(500ms);
     two.world.cut(two.laptop.host(), false);
+    CHECK(two.eventually([&] { return typed().size() == 2; }));
+    CHECK(typed() == std::vector{letter, other});
     two.world.run(1s);
+    CHECK(two.desk.keysDown == std::set{shift}); // It still is, over there.
+    CHECK(two.desk.buttonsDown.empty());
+    CHECK(two.laptop.wasTold(Notice::What::hung) == isLong);
+    CHECK(two.isUsed());
+  }
+  SUBCASE("the connection is lost") {
+    two.world.cut(two.laptop.host(), true);
+    two.world.run(20s);
+    CHECK(released());
+    two.world.cut(two.laptop.host(), false);
+    REQUIRE(two.eventually([&] { return two.isUsed(); }));
     CHECK(released());
     hold();
     CHECK(two.world.runUntil(held, 1s));

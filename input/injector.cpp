@@ -1,5 +1,7 @@
 #include "native.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace input {
@@ -77,6 +79,12 @@ void Injector::pinch(const Phase phase, const double larger) {
   }
   pinching_ = phase != Phase::end;
   native_->pinch(phase, larger);
+}
+
+std::vector<Key> Injector::modifiersDown() const {
+  std::vector<Key> down;
+  std::ranges::copy_if(keys_, std::back_inserter(down), isModifier);
+  return down;
 }
 
 void Injector::releaseAll() {

@@ -56,6 +56,8 @@ QString toText(const app::Notice& notice) {
     return Program::tr("%1 runs: %2").arg(name, QString::fromStdString(notice.command));
   case app::Notice::What::opened:
     return Program::tr("Port %1 leads to %2 now").arg(notice.port).arg(name);
+  case app::Notice::What::hung:
+    return Program::tr("The connection hung. What you typed arrived, but your clicks did not.");
   }
   return {};
 }

@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace input {
 
@@ -46,6 +47,7 @@ public:
   // Two fingers moving apart, by a part of the size. Only on macOS.
   void pinch(Phase phase, double larger);
   void releaseAll();
+  [[nodiscard]] std::vector<Key> modifiersDown() const;
 
 private:
   std::unique_ptr<Native> native_;
