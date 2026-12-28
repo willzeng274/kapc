@@ -531,6 +531,7 @@ message ActOn = 94 {
 message Acted = 95 {
   number: u32
   why: string<500>         # Why it did not work. Empty if it did.
+  taken: bool              # Because the person there uses it now.
 }
 
 # Answered as soon as it is so, or when the time is over. The device looks by itself.

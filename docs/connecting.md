@@ -1,0 +1,29 @@
+# Connecting
+
+## Pairing
+
+1. Open kapc on two computers on the same network.
+2. On one of them press **Add a device**, then **Pair** next to the other one.
+3. Type the code that the other computer shows, and approve it there.
+
+A computer that is somewhere else can be added by its name or address, for example one from a VPN. kapc needs UDP port 48650.
+
+Someone who has an invitation can paste it in place of an address, or open it as a link on macOS. An invitation works once and for an hour. A computer that comes with one may do nothing at first.
+
+## What each device may do
+
+Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings. Running commands and sharing this computer are off until someone allows them.
+
+## Stopping
+
+Control, Option, Command and Escape together stop everyone who uses the computer, also commands and ports, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+
+While you use another computer, the same keys give the keyboard back to the one you sit at.
+
+## The relay
+
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation from an agent has an address there, and kapc connects to `relay.awz.run` only for those. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+
+## The direct way
+
+From the relay they look for a direct way, which is faster. Each asks public servers how it looks from outside (STUN) and its router for a port (PCP, NAT-PMP or UPnP), and tells the other one through the encrypted connection. Then both try all addresses at the same time. The first that answers is used, and the relay takes over again when it ends. This only happens while there is nothing but the relay. It works with most routers at home. Where one gives a new port for each destination, as in many companies and mobile networks, it needs the other side to open one, and otherwise the relay stays. `KAPC_STUN` names other servers.

@@ -76,7 +76,10 @@ json tools(const bool withPorts) {
              optional({"scroll", object({number("x"), number("y"),
                                          optional(number("down", "Steps, negative for up")),
                                          optional(number("right"))})}),
-             optional({"fill", object({element, text("text", "In place of what is in it")})}),
+             optional(
+                 {"fill",
+                  object({element,
+                          text("text", "In place of what is in it, or an option of a choice")})}),
              optional({"write",
                        {{"type", {"string", "object"}},
                         {"description", "Text at the cursor. A new line presses enter. As "
@@ -113,7 +116,8 @@ json tools(const bool withPorts) {
        tool(
            "use",
            "Does steps on the screen in order, one thing in each, and returns a picture once it is "
-           "calm. Give all steps at once that do not depend on what the ones before show. An "
+           "calm, and names windows that opened. Give all steps at once that do not depend on what "
+           "the ones before show. An "
            "element is its number in the window, or {name, role, app, steady_ms, seconds}, all "
            "optional, which waits until there is one like this. Without app, it is in the "
            "window, or the app in front. wait is for an element, or a change in part or anywhere.",

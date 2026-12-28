@@ -1,0 +1,878 @@
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("schibsted-grotesk.woff2?1") format("woff2");
+  font-weight: 400 900;
+  font-display: block;
+}
+
+/* What each means is in DESIGN.md. */
+:root {
+  --page: #fff;
+  --ink: #1c1b1a;
+  --quiet: #6f6c66;
+  --line: #e6e3dd;
+  --cap: #2563a8;
+  --oar: #c58a1f;
+  --edge: clamp(20px, 4vw, 56px);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font:
+    400 18px/1.5 "Schibsted Grotesk",
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.25em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ---- the first screen ---- */
+
+header {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  min-height: 600px;
+}
+
+/* Both rowers and the oar stay in view, however narrow it gets. */
+header > img {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 54% 72%;
+}
+
+header div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 32px;
+  padding: 22px var(--edge) 34px;
+}
+
+h1 {
+  font-size: clamp(64px, 8vw, 116px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+header p {
+  color: var(--quiet);
+  font-size: clamp(20px, 1.8vw, 26px);
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin-left: auto;
+}
+
+.main {
+  padding: 13px 26px 14px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--page);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.main:hover {
+  background: #000;
+}
+
+@media (max-width: 760px) {
+  header div {
+    flex-direction: column;
+    padding-bottom: 26px;
+  }
+
+  nav {
+    flex-direction: row-reverse;
+    margin: 20px 0 0;
+  }
+}
+
+/* ---- two computers ---- */
+
+#two {
+  scroll-margin-top: 48px;
+}
+
+.two {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  align-items: end;
+  gap: 28px 44px;
+  margin-top: 32px;
+}
+
+.two figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 34px;
+  margin-top: 22px;
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+.two figcaption button {
+  padding: 5px 13px 6px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.laptop {
+  position: relative;
+  padding: 10px 10px 12px;
+  border-radius: 16px 16px 4px 4px;
+  background: #26272b;
+}
+
+.laptop::after {
+  content: "";
+  position: absolute;
+  inset: auto -5% -9px;
+  height: 10px;
+  border-radius: 2px 2px 12px 12px;
+  background: #b9bbc0;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px 7px 0 0;
+  background: #141416;
+  color: #9a9a9e;
+  font-size: 12px;
+}
+
+.title i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #47484d;
+}
+
+.title i:last-of-type {
+  margin-right: 8px;
+}
+
+.monitor {
+  position: relative;
+  padding: 9px;
+  border-radius: 12px;
+  background: #26272b;
+}
+
+.monitor::after {
+  content: "";
+  position: absolute;
+  inset: 100% 38% auto;
+  height: 22px;
+  background: linear-gradient(#8f9196, #b9bbc0 70%);
+  clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%);
+}
+
+/* Everything in it is sized by its width, so both show the same. */
+.screen {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 0 0 5px 5px;
+  background: #66727a url("sky.webp?2") center / cover;
+  color: var(--ink);
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.monitor .screen {
+  border-radius: 5px;
+}
+
+[data-here],
+[data-here] * {
+  cursor: none;
+}
+
+.note {
+  position: absolute;
+  top: 12%;
+  left: 8%;
+  width: 50%;
+  height: 62%;
+  border-radius: 2cqw;
+  background: var(--page);
+  box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 28%);
+  overflow: hidden;
+}
+
+.note b {
+  display: block;
+  padding: 1.7cqw 2.6cqw 1.5cqw;
+  border-bottom: 1px solid var(--line);
+  font-size: 2.6cqw;
+  font-weight: 600;
+}
+
+.note textarea,
+.note p {
+  display: block;
+  width: 100%;
+  height: calc(100% - 6.6cqw);
+  padding: 2.4cqw 2.6cqw;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 3.6cqw;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: none;
+  overflow: hidden;
+}
+
+.music {
+  position: absolute;
+  right: 6%;
+  bottom: 10%;
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+  padding: 1.6cqw 1.8cqw 1.6cqw 2.4cqw;
+  border-radius: 99px;
+  background: #141416;
+  color: #f2f2f0;
+  font-size: 2.7cqw;
+}
+
+.music i {
+  width: 3cqw;
+  height: 3cqw;
+  background: linear-gradient(90deg, currentColor 24%, #0000 0 38%, currentColor 0 62%, #0000 0 76%, currentColor 0);
+  clip-path: inset(66% 0 0);
+}
+
+.plays .music i {
+  animation: plays 0.7s ease-in-out infinite alternate;
+}
+
+.music button,
+.music em {
+  padding: 0.9cqw 2.2cqw;
+  border: 0;
+  border-radius: 99px;
+  background: #f2f2f0;
+  color: #141416;
+  font: inherit;
+  font-style: normal;
+}
+
+.photo {
+  position: absolute;
+  top: 14%;
+  right: 9%;
+  display: grid;
+  justify-items: center;
+  gap: 1cqw;
+  color: #fff;
+  font-size: 2.6cqw;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+  animation: lands 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.photo[hidden] {
+  display: none;
+}
+
+.photo i {
+  width: 11cqw;
+  height: 9cqw;
+  border: 0.7cqw solid #fff;
+  background: linear-gradient(#7fb2d9 46%, #2b6d9b 0 62%, #e3cb94 0);
+}
+
+.arrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3.4cqw;
+  height: auto;
+  transform: translate(var(--x), var(--y));
+  pointer-events: none;
+}
+
+.arrow path {
+  fill: #111;
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+@keyframes plays {
+  from {
+    clip-path: inset(60% 0 0);
+  }
+  to {
+    clip-path: inset(8% 0 0);
+  }
+}
+
+@keyframes lands {
+  from {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+/* ---- the small desktop ---- */
+
+main {
+  padding: 96px var(--edge) 40px;
+}
+
+section {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+#desk {
+  margin-top: 120px;
+}
+
+h3 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+code {
+  font: 400 0.88em ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+h2 {
+  font-size: clamp(28px, 3vw, 42px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.desk {
+  position: relative;
+  height: 560px;
+  margin-top: 28px;
+  border-radius: 14px;
+  background: #66727a url("sky.webp?2") center / cover;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow: hidden;
+}
+
+.bar {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 8px 0 15px;
+  border: 1px solid #1e1f22;
+  border-radius: 20px;
+  background: #141416;
+  color: #9a9a9e;
+  font-size: 13px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.bar i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30d158;
+}
+
+.waits .bar i {
+  background: var(--oar);
+}
+
+.desk button {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid #2a2b2f;
+  border-radius: 8px;
+  background: #191a1d;
+  color: #f2f2f0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.desk button[data-back] {
+  border-color: var(--cap);
+  background: var(--cap);
+}
+
+.window {
+  position: absolute;
+  z-index: 1;
+  border-radius: 11px;
+  background: var(--page);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 28%);
+  overflow: hidden;
+}
+
+.window.front {
+  z-index: 3;
+}
+
+.window > b {
+  display: block;
+  padding: 10px 14px 9px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.flights {
+  top: 74px;
+  right: 6%;
+  width: 54%;
+  height: 420px;
+}
+
+.flights form {
+  display: grid;
+  gap: 13px;
+  padding: 22px 26px 0 38%;
+}
+
+.route {
+  position: absolute;
+  top: 84px;
+  left: 3%;
+  width: 31%;
+  height: 260px;
+}
+
+.route path {
+  fill: none;
+  stroke: #a19c93;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+  stroke-linecap: round;
+}
+
+.route circle {
+  fill: var(--ink);
+}
+
+.route text {
+  fill: var(--quiet);
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.flights label {
+  display: grid;
+  gap: 5px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+.flights label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.flights input:not([type]) {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+}
+
+.flights input.now {
+  border-color: var(--cap);
+}
+
+.flights input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ink);
+}
+
+.flights button {
+  height: 34px;
+  border: 0;
+  background: var(--ink);
+}
+
+.flights p {
+  min-height: 1.4em;
+  margin-top: 12px;
+  color: var(--quiet);
+}
+
+.letter {
+  top: 150px;
+  left: 5%;
+  width: 52%;
+  height: 350px;
+}
+
+.letter textarea {
+  display: block;
+  width: 100%;
+  height: calc(100% - 38px);
+  padding: 18px 20px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  line-height: 1.5;
+  resize: none;
+}
+
+/* Right above Kap's window, and below what is above that. */
+.pointer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.waits .pointer,
+.paused .pointer {
+  opacity: 0;
+}
+
+.pointer path {
+  fill: var(--cap);
+  stroke: #fff;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.pointer span {
+  position: absolute;
+  top: 16px;
+  left: 13px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--cap);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.next {
+  min-height: 1.5em;
+  margin-top: 16px;
+  color: var(--quiet);
+}
+
+@media (max-width: 760px) {
+  .desk {
+    height: 620px;
+    margin-inline: calc(12px - var(--edge));
+  }
+
+  .flights {
+    top: 64px;
+    right: 12px;
+    width: calc(100% - 40px);
+    height: 372px;
+  }
+
+  .flights form {
+    gap: 9px;
+    padding: 14px 16px 0;
+  }
+
+  .route {
+    display: none;
+  }
+
+  .letter {
+    top: 404px;
+    left: 12px;
+    width: calc(100% - 44px);
+    height: 200px;
+  }
+
+  /* Or the phone makes everything larger once someone writes. */
+  .flights input:not([type]) {
+    font-size: 16px;
+  }
+}
+
+/* ---- what the agent says and hears ---- */
+
+.lead {
+  margin-top: 12px;
+  color: var(--quiet);
+}
+
+pre {
+  font:
+    400 13.5px/1.65 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
+.talk {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 32px 56px;
+  margin-top: 64px;
+}
+
+.talk p {
+  margin: 16px 0;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.talk pre.add {
+  margin-bottom: 18px;
+  white-space: pre-wrap;
+}
+
+.talk [data-log] {
+  height: 400px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--quiet);
+  white-space: pre-wrap;
+  overflow: auto;
+}
+
+/* What the agent sends. What comes back is quiet. */
+.talk pre b {
+  display: block;
+  margin-top: 14px;
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.talk pre b:first-child {
+  margin-top: 0;
+}
+
+.talk pre i {
+  border-radius: 4px;
+  font-style: normal;
+}
+
+.talk pre i.now {
+  background: var(--cap);
+  box-shadow: 0 0 0 3px var(--cap);
+  color: #fff;
+}
+
+/* ---- the programs ---- */
+
+.parts {
+  margin-top: 120px;
+}
+
+.parts > div {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 40px;
+  margin-top: 28px;
+}
+
+.parts article {
+  display: flex;
+  flex-direction: column;
+  padding-top: 18px;
+  border-top: 1px solid var(--ink);
+}
+
+.parts p {
+  flex: 1;
+  margin: 8px 0 20px;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.parts pre {
+  white-space: pre-wrap;
+}
+
+/* ---- what it may do ---- */
+
+/* One sign and a few words for each. */
+.signs {
+  margin-top: 120px;
+}
+
+.signs ul {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 48px 32px;
+  margin-top: 44px;
+  list-style: none;
+}
+
+.signs .three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.signs li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+}
+
+.signs svg {
+  width: 40px;
+  height: 40px;
+  margin: 0 0 12px -5px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.signs .full {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.signs b {
+  font-weight: 600;
+}
+
+.signs li span {
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.signs .keys {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.signs kbd {
+  min-width: 30px;
+  padding: 3px 7px 4px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: center;
+}
+
+.signs > p {
+  margin-top: 44px;
+  color: var(--quiet);
+}
+
+footer {
+  display: grid;
+  gap: 10px;
+  max-width: 1040px;
+  margin: 88px auto 0;
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+footer p:last-child {
+  display: flex;
+  gap: 20px;
+}
+
+@media (max-width: 760px) {
+  .talk,
+  .two,
+  .parts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signs ul,
+  .signs .three {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  /* The sign beside the words, so that the list stays short. */
+  .signs li {
+    grid-template-columns: 40px 1fr;
+    column-gap: 16px;
+  }
+
+  .signs svg {
+    grid-row: span 2;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

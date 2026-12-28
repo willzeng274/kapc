@@ -123,6 +123,28 @@ bool isChromium(const pid_t program) {
   return result;
 }
 
+// Whether a row of a list made with AppKit is there. A drag of one follows the real mouse.
+bool isInList(const pid_t program, const CGPoint place) {
+  const auto take = [](CFTypeRef value) { return CFBridgingRelease(value); };
+  const id app = take(AXUIElementCreateApplication(program));
+  AXUIElementRef found = nullptr;
+  AXUIElementCopyElementAtPosition((__bridge AXUIElementRef)app, static_cast<float>(place.x),
+                                   static_cast<float>(place.y), &found);
+  constexpr int kMostLevels = 8;
+  id each = take(found);
+  for (int level = 0; each != nil && level < kMostLevels; ++level) {
+    CFTypeRef role = nullptr;
+    CFTypeRef parent = nullptr;
+    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)each, kAXRoleAttribute, &role);
+    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)each, kAXParentAttribute, &parent);
+    if ([take(role) isEqual:(__bridge NSString*)kAXRowRole]) {
+      return true;
+    }
+    each = take(parent);
+  }
+  return false;
+}
+
 // Lets the program believe that it is in front, for as long as this lives. Nothing else learns of
 // it. Without that, most only take the first click to come to the front.
 class Active {
@@ -191,9 +213,9 @@ public:
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
     constexpr int kSteps = 20;
     const auto target = begin(window.id);
-    if (isChromium(target.program)) {
-      // It asks the real mouse whether a button is down.
-      throw Problem{"a drag in this app needs the real mouse, so bring the window to the front"};
+    // Chromium asks the real mouse whether a button is down.
+    if (isChromium(target.program) || isInList(target.program, on(target, from))) {
+      throw Problem{"this drag needs the real mouse, so bring the window to the front"};
     }
     const Active active{target};
     prepare(target, on(target, from), Button::left);

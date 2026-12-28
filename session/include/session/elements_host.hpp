@@ -25,8 +25,8 @@ public:
   ~ElementsHost();
 
   void allow(bool reading, bool acting);
-  // Asked before anything is done in a window. Not empty if it may not be, and why.
-  using Ask = std::function<std::string(std::uint32_t window)>;
+  // Asked before anything is done in a window. False if the person there uses it now.
+  using Ask = std::function<bool(std::uint32_t window)>;
   void askFirst(Ask ask) { ask_ = std::move(ask); }
 
   // Where something was done last.

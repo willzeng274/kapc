@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -92,6 +93,66 @@ std::string textOf(const id value) {
 
 bool isYes(const id value) {
   return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+// False if it did not happen in time.
+bool waitUntil(const std::function<bool()>& happened) {
+  constexpr std::chrono::seconds kMost{1};
+  constexpr std::chrono::milliseconds kLookEvery{5};
+  for (const auto end = std::chrono::steady_clock::now() + kMost; !happened();) {
+    if (std::chrono::steady_clock::now() >= end) {
+      return false;
+    }
+    std::this_thread::sleep_for(kLookEvery);
+  }
+  return true;
+}
+
+// An app that opens a menu also puts its window above all others. This puts the one that the person
+// uses back where it was.
+class Order {
+public:
+  Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier}, top_{top()} {}
+  ~Order() {
+    const bool isStillThere =
+        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_;
+    // Windows of our own can only be moved on the main thread.
+    if (top_ != app_ || app_ == getpid() || !isStillThere || top() == app_) {
+      return;
+    }
+    const Node app{CFBridgingRelease(AXUIElementCreateApplication(app_))};
+    if (const id window = valueOf(app, @"AXFocusedWindow"); isElement(window)) {
+      AXUIElementPerformAction(Node{window}.get(), CFSTR("AXRaise"));
+    }
+  }
+  Order(const Order&) = delete;
+  Order& operator=(const Order&) = delete;
+
+private:
+  // The program with the first ordinary window.
+  static pid_t top() {
+    NSArray* const all = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    for (NSDictionary* const each in all) {
+      if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0) {
+        return [each[(__bridge NSString*)kCGWindowOwnerPID] intValue];
+      }
+    }
+    return 0;
+  }
+
+  pid_t app_;
+  pid_t top_;
+};
+
+// Of a choice, once it is open.
+std::optional<Node> openMenuOf(const Node& choice) {
+  for (const auto& each : nodesIn(valueOf(choice, @"AXChildren"))) {
+    if ([valueOf(each, @"AXRole") isEqual:@"AXMenu"] && [valueOf(each, @"AXChildren") count] != 0) {
+      return each;
+    }
+  }
+  return {};
 }
 
 Place placeOf(const id position, const id size) {
@@ -261,8 +322,47 @@ public:
       return AXUIElementSetAttributeValue(node->get(), (__bridge CFStringRef)name,
                                           (__bridge CFTypeRef)value);
     };
+    // An open menu has the keyboard, wherever the person writes. So none stays open.
+    const auto choose = [&](const std::optional<std::string>& wanted) {
+      perform(@"AXPress");
+      std::optional<Node> menu;
+      if (!waitUntil([&] { return (menu = openMenuOf(*node)).has_value(); })) {
+        if (wanted) {
+          throw Problem{"it is open now, but its options cannot be read"};
+        }
+        return; // Drawn by the app itself.
+      }
+      std::string all;
+      for (const auto& item : nodesIn(valueOf(*menu, @"AXChildren"))) {
+        const auto name = textOf(valueOf(item, @"AXTitle"));
+        if (name == wanted) {
+          const bool isPossible = isYes(valueOf(item, @"AXEnabled"));
+          if (isPossible) {
+            AXUIElementPerformAction(item.get(), CFSTR("AXPress"));
+          }
+          // It is chosen already. Otherwise the menu would blink first, for 0.4 seconds.
+          AXUIElementPerformAction(menu->get(), CFSTR("AXCancel"));
+          waitUntil([&] { return !openMenuOf(*node); });
+          if (!isPossible) {
+            throw Problem{"this option cannot be chosen now"};
+          }
+          return;
+        }
+        all += name.empty() ? "" : (all.empty() ? "" : ", ") + name;
+      }
+      AXUIElementPerformAction(menu->get(), CFSTR("AXCancel"));
+      throw Problem{"this is a choice, so fill it with one of these: " + all};
+    };
+    const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
+    std::optional<Order> order;
+    if (act == Act::press || act == Act::menu || isChoice) {
+      order.emplace();
+    }
     switch (act) {
     case Act::press: {
+      if (isChoice) {
+        return choose({});
+      }
       if (can(*node, @"AXPress")) {
         return perform(@"AXPress");
       }
@@ -292,6 +392,9 @@ public:
     case Act::show:
       return perform(@"AXScrollToVisible");
     case Act::fill:
+      if (isChoice) {
+        return choose(text);
+      }
       set(@"AXFocused", @YES); // Some only listen then.
       if (const auto error = set(@"AXValue", @(text.c_str())); error != kAXErrorSuccess) {
         fail(error);

@@ -522,11 +522,14 @@ std::optional<LastInput> lastInput() {
       .sinceMove = since({kCGEventMouseMoved, kCGEventLeftMouseDragged, kCGEventScrollWheel}),
       .sincePress = since({kCGEventLeftMouseDown, kCGEventRightMouseDown, kCGEventOtherMouseDown,
                            kCGEventKeyDown, kCGEventFlagsChanged})};
-  // From front to back. The first ordinary one has the keyboard.
+  // From front to back. The first ordinary one of the app in front has the keyboard. One of an
+  // app behind it can lie above, for example while an agent uses that.
+  const pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
   NSArray* const windows = CFBridgingRelease(CGWindowListCopyWindowInfo(
       kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
   for (NSDictionary* const each in windows) {
-    if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0) {
+    if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0 &&
+        [each[(__bridge NSString*)kCGWindowOwnerPID] intValue] == front) {
       result.front = [each[(__bridge NSString*)kCGWindowNumber] unsignedIntValue];
       break;
     }

@@ -62,6 +62,13 @@ TEST_CASE("two computers pair, and remember it") {
 TEST_CASE("paired computers connect by themselves, whichever starts first") {
   Two two;
   two.pair();
+  // A window that shows pairing would take the keyboard from someone.
+  const auto looksPaired = [](const Machine& one, const Machine& other) {
+    const auto stage = one.sees(other).stage;
+    return stage == Stage::away || stage == Stage::connected;
+  };
+  two.desk.onView = [&] { CHECK(looksPaired(two.desk, two.laptop)); };
+  two.laptop.onView = [&] { CHECK(looksPaired(two.laptop, two.desk)); };
   SUBCASE("after one was away") {
     two.desk.stop();
     CHECK(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::away; }));

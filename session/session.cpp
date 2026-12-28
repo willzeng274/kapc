@@ -22,11 +22,8 @@ Session::Session(const Parts& parts)
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices},
       elementsHere_{parts.wake, parts.makeReader, parts.makeInjector, parts.makeHands},
       courtesy_{parts.lookForPerson} {
-  elementsHere_.askFirst([this](const std::uint32_t window) -> std::string {
-    if (!isProgram_ || courtesy_.mayUse(window, net::Clock::now())) {
-      return {};
-    }
-    return "the person there took it over";
+  elementsHere_.askFirst([this](const std::uint32_t window) {
+    return !isProgram_ || courtesy_.mayUse(window, net::Clock::now());
   });
 }
 

@@ -1,6 +1,7 @@
 #include <session/elements_host.hpp>
 
 #include <image/image.hpp>
+#include <input/key_guard.hpp>
 
 #include "send.hpp"
 
@@ -390,7 +391,19 @@ struct ElementsHost::Tools {
   const MakeHands& makeHands;
   Work& work;
   std::unique_ptr<behind::Hands> made{};
+  std::optional<input::KeyGuard> guard{};
 
+  // Before something is done in a window behind others.
+  void keepKeyboard(const std::uint32_t window) {
+    const auto found = memory.find(window);
+    if (!found || found->isFront || found->process == 0) {
+      return;
+    }
+    if (!guard) {
+      guard.emplace();
+    }
+    guard->watch(static_cast<int>(found->process));
+  }
   behind::Hands& hands() {
     if (!made) {
       made = makeHands();
@@ -527,11 +540,13 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     });
   };
   const auto refuses = [&](const std::uint32_t number, const std::uint32_t window) {
-    const auto why = ask_ && mayAct_ ? ask_(window) : std::string{};
-    if (!why.empty()) {
-      link.send(net::Stream::bulk, sorry(number, why));
+    if (!ask_ || !mayAct_ || ask_(window)) {
+      return false;
     }
-    return !why.empty();
+    link.send(
+        net::Stream::bulk,
+        toBytes(Acted{.number = number, .why = "the person there took it over", .taken = true}));
+    return true;
   };
   if (const auto ask = kapb::decode<AskWindows>(message)) {
     start(ask->number, mayRead_,
@@ -572,6 +587,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
                      tools.work.typedAt}
                   .run(text);
             } else {
+              if (what != What::focus) { // That comes to the front.
+                tools.keepKeyboard(window);
+              }
               reader.act(window, element, static_cast<elements::Act>(what), text);
             }
             return sorry(number, {});
@@ -619,6 +637,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
                                                  .top = top + static_cast<int>(at.y * height)});
             } else {
               tools.show(window, std::nullopt);
+            }
+            if (what != InWindow::front) {
+              tools.keepKeyboard(window);
             }
             switch (what) {
             case InWindow::click:

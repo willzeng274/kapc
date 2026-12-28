@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iterator>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -96,6 +97,10 @@ json toJson(const image::Image& image) {
 // Letters that are not UTF-8 can come from the name of a device, or from a command.
 std::string write(const json& what) {
   return what.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+std::string nameOf(const elements::Window& window) {
+  return std::to_string(window.id) + " " + window.app + ": " + window.title;
 }
 
 json serverInfo() {
@@ -247,6 +252,9 @@ json Server::use(const std::string& device, const json& given) {
   if (isIn(given, "go_on", false)) {
     devices_.goOn(device);
   }
+  if (window && !knowsWindows(device)) {
+    windowsOf(device);
+  }
   const auto before = devices_.newest(device);
   auto beforeStep = before; // The last one that did something.
   std::string late;         // A step that waited for nothing.
@@ -307,6 +315,11 @@ json Server::use(const std::string& device, const json& given) {
     return show(device, after);
   };
   auto result = answer();
+  if (window) {
+    for (auto& each : newWindows(device, *window)) {
+      result.push_back(std::move(each));
+    }
+  }
   if (!late.empty()) {
     result.insert(result.begin(), text(late));
   }
@@ -318,11 +331,44 @@ json Server::read(const std::string& device, const json& given) {
     return outlineOf(device, idIn(given, "window"), isIn(given, "all", false));
   }
   std::string lines;
-  for (const auto& window : devices_.windows(device)) {
-    lines += std::to_string(window.id) + " " + window.app + ": " + window.title +
-             (window.isFront ? " (in front)\n" : "\n");
+  for (const auto& window : windowsOf(device)) {
+    lines += nameOf(window) + (window.isFront ? " (in front)\n" : "\n");
   }
   return json::array({text(lines.empty() ? "There are no windows." : lines)});
+}
+
+bool Server::knowsWindows(const std::string& device) {
+  const std::scoped_lock lock{mutex_};
+  return windows_.contains(devices_.idFor(device));
+}
+
+std::vector<elements::Window> Server::windowsOf(const std::string& device) {
+  auto all = devices_.windows(device);
+  std::set<std::uint32_t> ids;
+  std::ranges::transform(all, std::inserter(ids, ids.end()), &elements::Window::id);
+  const std::scoped_lock lock{mutex_};
+  windows_[devices_.idFor(device)] = std::move(ids);
+  return all;
+}
+
+json Server::newWindows(const std::string& device, const std::uint32_t window) {
+  std::set<std::uint32_t> known;
+  {
+    const std::scoped_lock lock{mutex_};
+    known = windows_[devices_.idFor(device)];
+  }
+  auto all = windowsOf(device);
+  const auto used = std::ranges::find(all, window, &elements::Window::id);
+  const auto app = used == all.end() ? std::string{} : used->app;
+  std::erase_if(all, [&](const auto& each) { return known.contains(each.id); });
+  auto result = json::array();
+  for (const auto& each : all) {
+    result.push_back(text("New window: " + nameOf(each) + "\n"));
+  }
+  if (all.size() == 1 && all.front().app == app) {
+    result.push_back(outlineOf(device, all.front().id, true).front());
+  }
+  return result;
 }
 
 json Server::outlineOf(const std::string& device, const std::uint32_t window, const bool all) {
