@@ -4,6 +4,7 @@
 #include "rows.hpp"
 
 #include <QObject>
+#include <QPoint>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
@@ -49,6 +50,9 @@ class Device final : public QObject {
   Q_PROPERTY(QStringList screens READ screens NOTIFY changed)
   Q_PROPERTY(int screen READ screen WRITE setScreen NOTIFY changed)
   Q_PROPERTY(QVariantMap statistics READ statistics NOTIFY changed)
+  // A program that uses it at the same time, and in which app. Empty if none does.
+  Q_PROPERTY(QString whoWorks READ whoWorks NOTIFY changed)
+  Q_PROPERTY(bool whoWaits READ whoWaits NOTIFY changed)
 
   // While it uses us.
   // What it asks for, and nobody answered yet.
@@ -56,6 +60,14 @@ class Device final : public QObject {
   Q_PROPERTY(bool usesUs READ usesUs NOTIFY changed)
   Q_PROPERTY(bool watchesUs READ watchesUs NOTIFY changed)
   Q_PROPERTY(bool controlsUs READ controlsUs NOTIFY changed)
+  // If it is a program: the app and the window that it is in now, and where on the desktop. The app
+  // is empty while it uses the mouse here. Nothing of it means anything unless isWorking.
+  Q_PROPERTY(bool isWorking READ isWorking NOTIFY changed)
+  Q_PROPERTY(QString workingApp READ workingApp NOTIFY changed)
+  Q_PROPERTY(int workingWindow READ workingWindow NOTIFY changed)
+  Q_PROPERTY(QPoint workingAt READ workingAt NOTIFY changed)
+  // It waits, because a person has what it was using.
+  Q_PROPERTY(bool yields READ yields NOTIFY changed)
   Q_PROPERTY(bool heldBack READ isHeldBack WRITE setHeldBack NOTIFY changed)
   Q_PROPERTY(bool pausedItself READ pausedItself NOTIFY changed)
 
@@ -145,6 +157,13 @@ public:
   [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
   [[nodiscard]] bool watchesUs() const { return computer_.watchesUs; }
   [[nodiscard]] bool controlsUs() const { return computer_.controlsUs; }
+  [[nodiscard]] bool isWorking() const { return computer_.working.has_value(); }
+  [[nodiscard]] QString workingApp() const;
+  [[nodiscard]] int workingWindow() const;
+  [[nodiscard]] QPoint workingAt() const;
+  [[nodiscard]] bool yields() const { return computer_.yields; }
+  [[nodiscard]] QString whoWorks() const;
+  [[nodiscard]] bool whoWaits() const;
   [[nodiscard]] bool isHeldBack() const { return computer_.pausedForThem.byUs; }
   [[nodiscard]] bool pausedItself() const { return computer_.pausedForThem.byThem; }
 
@@ -216,6 +235,8 @@ public slots:
   void nextScreen();
   void stopShowing();
   void takeBack();
+  void yield(bool on);
+  void takeOver(bool on);
 
   void enter(const QString& code);
   void approve();

@@ -313,6 +313,31 @@ void Device::setQuestion(const Question question) {
 void Device::stopShowing() {
   tell_([key = key_](app::Node& node) { node.stopShowing(key); });
 }
+QString Device::workingApp() const {
+  return computer_.working ? QString::fromStdString(computer_.working->app) : QString{};
+}
+int Device::workingWindow() const {
+  return computer_.working ? static_cast<int>(computer_.working->window) : 0;
+}
+QPoint Device::workingAt() const {
+  if (!computer_.working) {
+    return {};
+  }
+  const auto& [left, top, width, height] = computer_.working->at;
+  return {left + width / 2, top + height / 2};
+}
+QString Device::whoWorks() const {
+  return computer_.about ? QString::fromStdString(computer_.about->working) : QString{};
+}
+bool Device::whoWaits() const {
+  return computer_.about && computer_.about->waits;
+}
+void Device::yield(const bool on) {
+  tell_([key = key_, on](app::Node& node) { node.yield(key, on); });
+}
+void Device::takeOver(const bool on) {
+  tell_([key = key_, on](app::Node& node) { node.takeOver(key, on); });
+}
 void Device::takeBack() {
   tell_([key = key_](app::Node& node) { node.takeBack(key); });
 }

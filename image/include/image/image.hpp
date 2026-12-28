@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace agent {
+namespace image {
 
 struct Image {
   std::string jpeg;
@@ -33,4 +33,4 @@ struct Part {
 
 [[nodiscard]] std::string toBase64(const std::string& bytes);
 
-} // namespace agent
+} // namespace image

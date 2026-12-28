@@ -108,7 +108,7 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     return false;
   }
   if (!later_.empty()) {
-    if (!isOneOf<Move, Press, Type, Write, Scroll, Pinch>(message)) {
+    if (!isUse(message)) {
       return false;
     }
     later_.emplace_back(message.begin(), message.end());
@@ -121,6 +121,17 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   return used != Used::no;
 }
 
+bool ControlHost::isUse(const net::ByteView message) {
+  return isOneOf<Move, Press, Type, Write, Scroll, Pinch>(message);
+}
+
+void ControlHost::letGoOfKeys() {
+  later_.clear();
+  if (injector_) {
+    injector_->releaseAll();
+  }
+}
+
 void ControlHost::useLater(const net::Time now) {
   while (!later_.empty()) {
     if (use(later_.front(), now) == Used::later) {
@@ -131,6 +142,14 @@ void ControlHost::useLater(const net::Time now) {
 }
 
 ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time now) {
+  const auto used = useNow(message, now);
+  if (used == Used::yes) {
+    usedAt_ = now;
+  }
+  return used;
+}
+
+ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Time now) {
   if (const auto move = kapb::decode<Move>(message)) {
     const auto screen = std::ranges::find(screens_, move->screen, &video::Screen::id);
     if (injector_ && screen != screens_.end()) {

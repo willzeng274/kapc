@@ -3,6 +3,7 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 
@@ -82,6 +83,53 @@ std::uint32_t ElementsGuest::act(const std::uint32_t window, const std::uint32_t
   return number_;
 }
 
+std::uint32_t ElementsGuest::askPicture(const std::uint32_t window, net::Link& link) {
+  send(AskPicture{.number = ++number_, .window = window}, net::Stream::input, link);
+  return number_;
+}
+
+std::uint32_t ElementsGuest::use(const std::uint32_t window, const Use& what, net::Link& link) {
+  UseWindow message{.number = ++number_, .window = window};
+  const auto scaled = [](const double part) {
+    constexpr double kWhole = 65536;
+    return static_cast<std::uint32_t>(std::lround(std::clamp(part, 0.0, 1.0) * kWhole));
+  };
+  const auto place = [&](const behind::Place& at) {
+    message.x = scaled(at.x);
+    message.y = scaled(at.y);
+  };
+  std::vector<Stroke> keys; // Until it is sent.
+  if (const auto* const click = std::get_if<Click>(&what)) {
+    message.what = InWindow::click;
+    message.button = static_cast<std::uint8_t>(click->button);
+    message.times = static_cast<std::uint8_t>(click->times);
+    place(click->at);
+  } else if (const auto* const drag = std::get_if<Drag>(&what)) {
+    message.what = InWindow::drag;
+    place(drag->from);
+    message.toX = scaled(drag->to.x);
+    message.toY = scaled(drag->to.y);
+  } else if (const auto* const scrolling = std::get_if<Scrolling>(&what)) {
+    message.what = InWindow::scroll;
+    message.right = scrolling->right;
+    message.down = scrolling->down;
+    place(scrolling->at);
+  } else if (const auto* const pressed = std::get_if<Keys>(&what)) {
+    message.what = InWindow::press;
+    for (const auto key : *pressed) {
+      keys.push_back({.key = key});
+    }
+    message.keys = keys;
+  } else if (const auto* const text = std::get_if<std::string>(&what)) {
+    message.what = InWindow::write;
+    message.text = *text;
+  } else {
+    message.what = InWindow::front;
+  }
+  send(message, net::Stream::input, link);
+  return number_;
+}
+
 std::optional<ElementsGuest::Answer> ElementsGuest::on(const net::ByteView message) {
   if (const auto acted = kapb::decode<Acted>(message)) {
     return Answer{acted->number, Outcome{std::string{acted->why}}};
@@ -90,6 +138,12 @@ std::optional<ElementsGuest::Answer> ElementsGuest::on(const net::ByteView messa
     return Answer{awaited->number, Awaited{.happened = awaited->happened,
                                            .window = awaited->window,
                                            .element = awaited->element}};
+  }
+  if (const auto told = kapb::decode<WindowPicture>(message)) {
+    return Answer{
+        told->number,
+        image::Image{.jpeg = {reinterpret_cast<const char*>(told->jpeg.data()), told->jpeg.size()},
+                     .size = {static_cast<int>(told->width), static_cast<int>(told->height)}}};
   }
   if (const auto told = kapb::decode<Windows>(message)) {
     std::vector<elements::Window> windows;

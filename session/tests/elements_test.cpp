@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -104,6 +105,10 @@ public:
             .hasKeyboard = state_.owner == "field",
             .letters = lettersIn(state_.text)};
   }
+  void bringToFront(std::uint32_t) override {
+    const std::scoped_lock lock{state_.mutex};
+    state_.done = "front";
+  }
   std::string keyboardOwner() override {
     const std::scoped_lock lock{state_.mutex};
     return state_.owner;
@@ -144,6 +149,43 @@ private:
   Form::State& state_;
 };
 
+// Writes down what it is told to do.
+class PaperHands final : public behind::Hands {
+public:
+  explicit PaperHands(Form::State& state) : state_{state} {}
+  video::Picture picture(const std::uint32_t window) override {
+    if (window != 7) {
+      throw elements::Problem{"there is no picture of this window"};
+    }
+    return video::fromPixels(std::vector<std::uint32_t>(60 * 40, 0xFF336699), {60, 40});
+  }
+  void click(std::uint32_t, const behind::Place& at, const input::Button button,
+             const int times) override {
+    note("click " + toText(at) + " " + std::to_string(static_cast<int>(button)) + " " +
+         std::to_string(times));
+  }
+  void drag(std::uint32_t, const behind::Place& from, const behind::Place& to) override {
+    note("drag " + toText(from) + " " + toText(to));
+  }
+  void scroll(std::uint32_t, const behind::Place& at, const int right, const int down) override {
+    note("scroll " + toText(at) + " " + std::to_string(right) + " " + std::to_string(down));
+  }
+  void press(std::uint32_t, const std::vector<input::Key>& keys) override {
+    note("press " + std::to_string(keys.size()) + " " + std::to_string(keys.back() & 0xFF));
+  }
+  void write(std::uint32_t, const std::string& text) override { note("write " + text); }
+
+private:
+  static std::string toText(const behind::Place& at) {
+    return std::to_string(std::lround(at.x * 100)) + "," + std::to_string(std::lround(at.y * 100));
+  }
+  void note(const std::string& what) {
+    const std::scoped_lock lock{state_.mutex};
+    state_.done = what;
+  }
+  Form::State& state_;
+};
+
 // Side a has the window, and side b wants to know what is in it.
 struct Asking {
   Connected both;
@@ -155,7 +197,8 @@ struct Asking {
   Asking() {
     host.emplace([this] { both.a.endpoint.wake(); },
                  [this] { return std::make_unique<Form>(form); },
-                 [this] { return input::Injector{std::make_unique<Keys>(form)}; });
+                 [this] { return input::Injector{std::make_unique<Keys>(form)}; },
+                 [this] { return std::make_unique<PaperHands>(form); });
     host->allow(true, true);
     both.a.onMessage = [this](const auto& received) {
       CHECK(host->on(received.message, both.a.link()));
@@ -207,6 +250,34 @@ TEST_CASE("and can use it, as far as it may") {
   test.host->allow(false, true);
   CHECK(!test.whyNot(test.guest.askWindows(link)).empty());
   CHECK(!test.whyNot(test.guest.act(7, 3, Act::press, "", link)).empty());
+}
+
+TEST_CASE("a window behind others can be seen and used, and only that") {
+  Asking test;
+  auto& link = test.both.b.link();
+  const auto picture = std::get<image::Image>(test.wait(test.guest.askPicture(7, link)));
+  CHECK(picture.size == video::Size{60, 40});
+  CHECK(picture.jpeg.starts_with("\xFF\xD8"));
+  CHECK(test.whyNot(test.guest.askPicture(8, link)) == "there is no picture of this window");
+  const auto use = [&](const ElementsGuest::Use& what) {
+    CHECK(test.whyNot(test.guest.use(7, what, link)).empty());
+    return test.form.done;
+  };
+  CHECK(use(ElementsGuest::Click{.at = {0.5, 1}, .button = input::Button::right, .times = 2}) ==
+        "click 50,100 2 2");
+  CHECK(use(ElementsGuest::Drag{.from = {0, 0.1}, .to = {2, -1}}) == "drag 0,10 100,0");
+  CHECK(use(ElementsGuest::Scrolling{.at = {0.2, 0.2}, .right = -5, .down = 240}) ==
+        "scroll 20,20 -5 240");
+  CHECK(use(ElementsGuest::Keys{0x700E3, 0x70004}) == "press 2 4");
+  CHECK(use(std::string{"grüezi"}) == "write grüezi");
+  CHECK(use(ElementsGuest::ToFront{}) == "front");
+
+  test.form.done.clear();
+  test.host->allow(true, false);
+  CHECK(!test.whyNot(test.guest.use(7, std::string{"no"}, link)).empty());
+  CHECK(test.form.done.empty());
+  test.host->allow(false, false);
+  CHECK(!test.whyNot(test.guest.askPicture(7, link)).empty());
 }
 
 TEST_CASE("an app that hangs holds up nobody") {

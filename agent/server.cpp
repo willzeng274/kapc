@@ -2,7 +2,6 @@
 
 #include "answers.hpp"
 #include "given.hpp"
-#include "image.hpp"
 #include "keys.hpp"
 #include "outline.hpp"
 #include "tools.hpp"
@@ -75,8 +74,23 @@ std::string wordIn(const json& given, const char* const name) {
   return found != given.end() && found->is_string() ? found->get<std::string>() : std::string{};
 }
 
-json toJson(const Image& image) {
-  return {{"type", "image"}, {"data", toBase64(image.jpeg)}, {"mimeType", "image/jpeg"}};
+int scrolledIn(const json& given, const char* const name) {
+  constexpr std::int64_t kMost = 100; // Steps of a mouse wheel
+  return static_cast<int>(std::clamp(numberIn(given, name, 0), -kMost, kMost));
+}
+int timesIn(const json& given) {
+  return static_cast<int>(std::clamp<std::int64_t>(numberIn(given, "times", 1), 1, 3));
+}
+std::vector<input::Key> keysIn(const json& given) {
+  auto keys = toKeys(textIn(given, "keys"));
+  if (!keys) {
+    throw Problem{"These are not keys. Write them like enter, cmd+c or ctrl+shift+t."};
+  }
+  return std::move(*keys);
+}
+
+json toJson(const image::Image& image) {
+  return {{"type", "image"}, {"data", image::toBase64(image.jpeg)}, {"mimeType", "image/jpeg"}};
 }
 
 // Letters that are not UTF-8 can come from the name of a device, or from a command.
@@ -230,9 +244,13 @@ json Server::use(const std::string& device, const json& given) {
   if (given.contains("window")) {
     window = idIn(given, "window");
   }
+  if (isIn(given, "go_on", false)) {
+    devices_.goOn(device);
+  }
   const auto before = devices_.newest(device);
   auto beforeStep = before; // The last one that did something.
   std::string late;         // A step that waited for nothing.
+  bool usedPlace = false;   // Of a window. What changed there may be no element.
   std::size_t done = 0;
   for (const auto& each : *steps) {
     try {
@@ -249,6 +267,7 @@ json Server::use(const std::string& device, const json& given) {
         }
       } else {
         beforeStep = devices_.newest(device);
+        usedPlace = usedPlace || (window && input.contains("x"));
         if (!step(device, window, what, input)) {
           throw Problem{"There is no step called " + what + "."};
         }
@@ -262,7 +281,13 @@ json Server::use(const std::string& device, const json& given) {
   const auto answer = [&]() -> json {
     if (window) {
       try {
-        return outlineOf(device, *window, false);
+        auto result = outlineOf(device, *window, false);
+        if (usedPlace) {
+          for (auto& each : showWindow(device, *window)) {
+            result.push_back(std::move(each));
+          }
+        }
+        return result;
       } catch (const Problem&) {
         if (isOpen(device, *window)) {
           throw;
@@ -271,7 +296,7 @@ json Server::use(const std::string& device, const json& given) {
       }
     }
     const auto after = devices_.look(device, std::nullopt);
-    if (before && looksSame(*before, after)) {
+    if (before && image::looksSame(*before, after)) {
       return json::array({text("Done. The screen looks the same as before.")});
     }
     return show(device, after);
@@ -381,21 +406,55 @@ bool Server::wait(const std::string& device, std::optional<std::uint32_t>& windo
     return awaited.happened;
   }
   constexpr std::int64_t kMost = 60;
+  const bool isForPerson = isIn(given, "person", false);
   const std::chrono::seconds most{
-      std::clamp<std::int64_t>(numberIn(given, "seconds", 5), 0, kMost)};
+      std::clamp<std::int64_t>(numberIn(given, "seconds", isForPerson ? kMost : 5), 0, kMost)};
+  if (isForPerson) {
+    return devices_.awaitTurn(device, most);
+  }
   const auto part = given.contains("part") ? objectIn(given, "part") : json{};
   return devices_.awaitPicture(device, most, [&](const video::Picture& now) {
     if (!before) {
       before = now;
     }
-    return part.is_null() ? !looksSame(*before, now)
-                          : !looksSame(*before, now, partIn(device, part, now.size()));
+    return part.is_null() ? !image::looksSame(*before, now)
+                          : !image::looksSame(*before, now, partIn(device, part, now.size()));
   });
 }
 
 bool Server::isOpen(const std::string& device, const std::uint32_t window) {
   const auto open = devices_.windows(device);
   return std::ranges::find(open, window, &elements::Window::id) != open.end();
+}
+
+bool Server::stepIn(const std::string& device, const std::uint32_t window, const std::string& what,
+                    const json& given) {
+  using Guest = session::ElementsGuest;
+  const auto place = [&](const char* const x = "x", const char* const y = "y") {
+    const auto point = pointIn(device, given, x, y, window);
+    return behind::Place{point.x, point.y};
+  };
+  const auto use = [&](const Devices::Use& wanted) { devices_.use(device, window, wanted); };
+  if (what == "click") {
+    use(Guest::Click{.at = place(), .button = buttonIn(given), .times = timesIn(given)});
+  } else if (what == "drag") {
+    use(Guest::Drag{.from = place(), .to = place("to_x", "to_y")});
+  } else if (what == "scroll") {
+    use(Guest::Scrolling{.at = place(),
+                         .right = scrolledIn(given, "right") * input::kScrollStep,
+                         .down = scrolledIn(given, "down") * input::kScrollStep});
+  } else if (what == "press") {
+    use(keysIn(given));
+  } else if (what == "write") {
+    use(textIn(given, "text"));
+  } else if (what == "front") {
+    use(Guest::ToFront{});
+  } else if (what == "move") {
+    throw Problem{"There is only one mouse, so this step goes without a window."};
+  } else {
+    return false;
+  }
+  return true;
 }
 
 bool Server::step(const std::string& device, std::optional<std::uint32_t>& window,
@@ -429,27 +488,22 @@ bool Server::step(const std::string& device, std::optional<std::uint32_t>& windo
   if (what == "secret" || what == "fill") {
     throw Problem{"It needs the element that it goes into."};
   }
-  constexpr std::int64_t kMostScrolled = 100; // Steps of a mouse wheel
-  const auto scrolled = [&](const char* const name) {
-    return static_cast<int>(std::clamp(numberIn(given, name, 0), -kMostScrolled, kMostScrolled));
-  };
+  if (window) {
+    return stepIn(device, *window, what, given);
+  }
   if (what == "click") {
-    const auto times = std::clamp<std::int64_t>(numberIn(given, "times", 1), 1, 3);
-    devices_.click(device, pointIn(device, given), buttonIn(given), static_cast<int>(times));
+    devices_.click(device, pointIn(device, given), buttonIn(given), timesIn(given));
   } else if (what == "move") {
     devices_.move(device, pointIn(device, given));
   } else if (what == "drag") {
     devices_.drag(device, pointIn(device, given), pointIn(device, given, "to_x", "to_y"));
   } else if (what == "scroll") {
-    devices_.scroll(device, pointIn(device, given), scrolled("right"), scrolled("down"));
+    devices_.scroll(device, pointIn(device, given), scrolledIn(given, "right"),
+                    scrolledIn(given, "down"));
   } else if (what == "write") {
     devices_.write(device, textIn(given, "text"));
   } else if (what == "press") {
-    const auto keys = toKeys(textIn(given, "keys"));
-    if (!keys) {
-      throw Problem{"These are not keys. Write them like enter, cmd+c or ctrl+shift+t."};
-    }
-    devices_.press(device, *keys);
+    devices_.press(device, keysIn(given));
   } else {
     return false;
   }
@@ -557,6 +611,12 @@ json Server::share(const std::string& device, const json& given) {
 }
 
 json Server::look(const std::string& device, const json& given) {
+  if (given.contains("window")) {
+    if (given.contains("part")) {
+      throw Problem{"A part is only of the whole screen."};
+    }
+    return showWindow(device, idIn(given, "window"));
+  }
   std::optional<std::uint32_t> screen;
   if (const auto number = numberIn(given, "screen", -1); number >= 0) {
     screen = static_cast<std::uint32_t>(std::min<std::int64_t>(number, UINT32_MAX));
@@ -567,13 +627,14 @@ json Server::look(const std::string& device, const json& given) {
     return show(device, picture);
   }
   checkForSecrets(device);
-  return json::array({toJson(toImage(picture, partIn(device, *part, picture.size())))});
+  return json::array({toJson(image::toImage(picture, partIn(device, *part, picture.size())))});
 }
 
-Part Server::partIn(const std::string& device, const json& given, const video::Size whole) const {
+image::Part Server::partIn(const std::string& device, const json& given,
+                           const video::Size whole) const {
   const auto [width, height] = whole;
   const auto first = pointIn(device, given);
-  const auto seen = sizeFor(whole);
+  const auto seen = image::sizeFor(whole);
   const auto wanted = [&](const char* const name, const int most, const int all) {
     const auto pixels = std::clamp<std::int64_t>(numberIn(given, name, most), 1, most);
     return static_cast<int>(pixels * all / most);
@@ -616,22 +677,35 @@ void Server::checkForSecrets(const std::string& device) {
 
 json Server::show(const std::string& device, const video::Picture& picture) {
   checkForSecrets(device);
-  const auto image = toImage(picture);
+  const auto image = image::toImage(picture);
   {
     const std::scoped_lock lock{mutex_};
-    sizes_[devices_.idFor(device)] = image.size;
+    sizes_[{devices_.idFor(device), 0}] = image.size;
   }
   return json::array({toJson(image), text(std::to_string(image.size.width) + " x " +
                                           std::to_string(image.size.height) + " pixels")});
 }
 
+json Server::showWindow(const std::string& device, const std::uint32_t window) {
+  checkForSecrets(device);
+  const auto image = devices_.look(device, window);
+  {
+    const std::scoped_lock lock{mutex_};
+    sizes_[{devices_.idFor(device), window}] = image.size;
+  }
+  return json::array({toJson(image), text("window " + std::to_string(window) + ", " +
+                                          std::to_string(image.size.width) + " x " +
+                                          std::to_string(image.size.height) + " pixels")});
+}
+
 Point Server::pointIn(const std::string& device, const json& given, const char* const x,
-                      const char* const y) const {
+                      const char* const y, const std::uint32_t window) const {
   const auto id = devices_.idFor(device);
   const std::scoped_lock lock{mutex_};
-  const auto size = sizes_.find(id);
+  const auto size = sizes_.find({id, window});
   if (size == sizes_.end()) {
-    throw Problem{"Take a picture of " + device + " first, because places are in its pixels."};
+    throw Problem{"Take a picture of " + (window == 0 ? device : "this window") +
+                  " first, because places are in its pixels."};
   }
   const auto [width, height] = size->second;
   const auto left = numberIn(given, x, -1);

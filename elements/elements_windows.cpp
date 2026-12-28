@@ -277,6 +277,15 @@ public:
     }
   }
 
+  void bringToFront(const std::uint32_t window) override {
+    find(window);
+    ComPtr<IUIAutomationElement> top;
+    check(automation_->ElementFromHandle(toHandle(window), &top));
+    if (top) {
+      check(top->SetFocus());
+    }
+  }
+
   Field field(const std::uint32_t window, const std::uint32_t element) override {
     find(window);
     const auto* const node = ids_.find(window, element);

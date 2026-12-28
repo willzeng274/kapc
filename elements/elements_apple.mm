@@ -284,9 +284,7 @@ public:
     case Act::menu:
       return perform(@"AXShowMenu");
     case Act::focus:
-      // Only the window in front gets keys.
-      AXUIElementSetAttributeValue(found.program.get(), CFSTR("AXFrontmost"), kCFBooleanTrue);
-      AXUIElementPerformAction(found.window.get(), CFSTR("AXRaise"));
+      bringToFront(window); // Only that gets keys.
       if (const auto error = set(@"AXFocused", @YES); error != kAXErrorSuccess) {
         fail(error);
       }
@@ -300,6 +298,12 @@ public:
       }
       return;
     }
+  }
+
+  void bringToFront(const std::uint32_t window) override {
+    const auto& found = find(window);
+    AXUIElementSetAttributeValue(found.program.get(), CFSTR("AXFrontmost"), kCFBooleanTrue);
+    AXUIElementPerformAction(found.window.get(), CFSTR("AXRaise"));
   }
 
   Field field(const std::uint32_t window, const std::uint32_t element) override {

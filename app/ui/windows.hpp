@@ -46,11 +46,13 @@ class FloatingWindow : public QQuickWindow {
   Q_PROPERTY(Place place MEMBER place_ NOTIFY placeChanged)
   Q_PROPERTY(int row MEMBER row_ NOTIFY placeChanged) // From the edge, if there are several.
   Q_PROPERTY(QRect beside MEMBER beside_ NOTIFY placeChanged) // On the desktop.
+  Q_PROPERTY(int above MEMBER above_ NOTIFY placeChanged)     // As elements::Window counts them.
   Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY floatingChanged)
 
 public:
-  // Beside is for a hint. The mouse goes through that.
-  enum Place { Top, Bottom, Beside };
+  // Beside is for a hint. With At, its corner is there, right above another window and below what
+  // is above that. The mouse goes through both.
+  enum Place { Top, Bottom, Beside, At };
   Q_ENUM(Place)
 
   explicit FloatingWindow(QWindow* parent = nullptr);
@@ -80,6 +82,7 @@ private:
   Place place_{};
   int row_{};
   QRect beside_;
+  int above_{};
   bool isFloating_{};
   bool wasMoved_{};
 };

@@ -84,9 +84,12 @@ json tools(const bool withPorts) {
                                         "keyboard"}}}),
              optional({"secret", object({element, text("name", "Of a password that you never see. "
                                                                "It goes into a password field")})}),
-             optional({"wait", object({optional(element), optional(part),
-                                       choice("gone", "Until the element is not there", false),
-                                       optional(number("seconds", "At most. 5 if left out"))})}),
+             optional({"wait",
+                       object({optional(element), optional(part),
+                               choice("gone", "Until the element is not there", false),
+                               choice("person", "Until they give back what they took over", false),
+                               optional(number("seconds", "At most. 5 if left out"))})}),
+             optional({"front", object({})}),
              optional(text("press", "Keys together, like enter or cmd+shift+t"))})}}};
 
   auto all = json::array(
@@ -98,7 +101,8 @@ json tools(const bool withPorts) {
             "Takes a picture of the screen. With part, only of that place in the last whole one, "
             "which is cheaper and can be sharper.",
             {device, optional(number("screen", "From devices. The last one if left out")),
-             optional(part)}),
+             optional(part),
+             optional(number("window", "From read. Only this one, also behind others"))}),
        tool("read",
             "Lists the windows, or what is in one, as text with numbers. That is surer than a "
             "picture, and later only what changed. Works for apps behind others too.",
@@ -111,9 +115,12 @@ json tools(const bool withPorts) {
            "element is its number in the window, or {name, role, app, steady_ms, seconds}, all "
            "optional, which waits until there is one like this. Without app, it is in the "
            "window, or the app in front. wait is for an element, or a change in part or anywhere.",
-           {device, steps,
-            optional(number("window", "That the elements are in. Then you get what changed "
-                                      "in it as text"))}),
+           {device, steps, choice("go_on", "The person told you to, after they took over", false),
+            optional(number("window", "Then all of it only happens in this one, also behind "
+                                      "others, and the person keeps their mouse and keyboard. "
+                                      "Elements are in it, places are in its last picture, and "
+                                      "you get what changed in it as text. The step front "
+                                      "brings it to the front, if something needs that"))}),
        tool("stop", "Stops using a device now. Happens by itself after a minute.", {device}),
        tool("run",
             "Runs a command in the person's shell there, PowerShell on Windows. It goes on when "

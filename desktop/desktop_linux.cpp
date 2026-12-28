@@ -1,6 +1,7 @@
 #include "solid.hpp"
 
 #include <desktop/permission.hpp>
+#include <desktop/person.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/portal.hpp>
 #include <desktop/power.hpp>
@@ -257,6 +258,52 @@ Status currentStatus() {
   Status status{.system = system, .isLocked = isSessionLocked()};
   addBattery(status);
   return status;
+}
+
+// ---- the person ----
+
+std::optional<LastInput> lastInput() {
+  // Only X11 tells. Windows have no numbers there that elements::Reader would know, so front stays
+  // empty, and only what someone does with the mouse of the person has to stop for them.
+  struct Seen {
+    OwnedDisplay display{open()};
+    int x{};
+    int y{};
+    std::chrono::steady_clock::time_point moved{};
+  };
+  static Seen seen;
+  auto* const display = seen.display.get();
+  const std::unique_ptr<XScreenSaverInfo, int (*)(void*)> info{
+      display == nullptr ? nullptr : XScreenSaverAllocInfo(), XFree};
+  if (!info || usesWayland() ||
+      XScreenSaverQueryInfo(display, DefaultRootWindow(display), info.get()) == 0) {
+    return std::nullopt;
+  }
+  Window root{};
+  Window child{};
+  int x{};
+  int y{};
+  int unused{};
+  unsigned buttons{};
+  XQueryPointer(display, DefaultRootWindow(display), &root, &child, &x, &y, &unused, &unused,
+                &buttons);
+  const auto now = std::chrono::steady_clock::now();
+  if (x != seen.x || y != seen.y) {
+    seen.x = x;
+    seen.y = y;
+    seen.moved = now;
+  }
+  const std::chrono::milliseconds idle{info->idle};
+  const auto sinceMove = std::chrono::duration_cast<std::chrono::milliseconds>(now - seen.moved);
+  constexpr std::chrono::milliseconds kSame{200};
+  // What was no move was a key or a button.
+  static auto pressed = now - std::chrono::hours{1};
+  if (idle + kSame < sinceMove || buttons != 0) {
+    pressed = now - idle;
+  }
+  return LastInput{.sinceMove = sinceMove,
+                   .sincePress =
+                       std::chrono::duration_cast<std::chrono::milliseconds>(now - pressed)};
 }
 
 } // namespace desktop

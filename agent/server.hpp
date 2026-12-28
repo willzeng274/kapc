@@ -1,10 +1,10 @@
 #pragma once
 
 #include "devices.hpp"
-#include "image.hpp"
 #include "outline.hpp"
 #include "secrets.hpp"
 
+#include <image/image.hpp>
 #include <nlohmann/json_fwd.hpp>
 
 #include <map>
@@ -74,20 +74,26 @@ private:
   bool step(const std::string& device, std::optional<std::uint32_t>& window,
             const std::string& what, const nlohmann::json& given);
   // Where that is in the newest picture, which can have more pixels than the agent saw.
-  [[nodiscard]] Part partIn(const std::string& device, const nlohmann::json& given,
-                            video::Size whole) const;
+  [[nodiscard]] image::Part partIn(const std::string& device, const nlohmann::json& given,
+                                   video::Size whole) const;
   // Throws a Problem if someone could read a secret in a picture of this device.
   void checkForSecrets(const std::string& device);
   [[nodiscard]] nlohmann::json show(const std::string& device, const video::Picture& picture);
-  // In pixels of the last whole picture that the agent got of this device.
+  [[nodiscard]] nlohmann::json showWindow(const std::string& device, std::uint32_t window);
+  // In pixels of the last whole picture that the agent got of this device, or of this window.
   [[nodiscard]] Point pointIn(const std::string& device, const nlohmann::json& given,
-                              const char* x = "x", const char* y = "y") const;
+                              const char* x = "x", const char* y = "y",
+                              std::uint32_t window = 0) const;
+  // Only for that window. False if there is no such step.
+  bool stepIn(const std::string& device, std::uint32_t window, const std::string& what,
+              const nlohmann::json& given);
 
   Devices& devices_;
   const std::vector<std::string> addresses_;
   const Ports ports_;
-  mutable std::mutex mutex_;                 // For these.
-  std::map<std::string, video::Size> sizes_; // By id.
+  mutable std::mutex mutex_; // For these.
+  // Of the last pictures, by the id of the device and the window, which is 0 for the screen.
+  std::map<std::pair<std::string, std::uint32_t>, video::Size> sizes_;
   // What the agent read last, by the id of the device and the window.
   std::map<std::pair<std::string, std::uint32_t>, std::vector<Line>> outlines_;
   // Where a secret was put, by the id of the device.

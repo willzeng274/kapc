@@ -106,6 +106,9 @@ public:
   virtual void act(std::uint32_t window, std::uint32_t element, Act act,
                    const std::string& text) = 0;
 
+  // For what only works there. Whoever sits there notices.
+  virtual void bringToFront(std::uint32_t window) = 0;
+
   // How a field is right now.
   struct Field {
     Role role{Role::other};

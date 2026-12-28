@@ -334,6 +334,8 @@ message Report = 68 {
   charging: bool
   added share: Reported
   added shell: Reported
+  added working: string<200>  # The program that uses it now, and in which app. Empty if none does.
+  added waits: bool        # It stopped, because a person has what it was using.
 }
 
 # ---- commands ----
@@ -548,4 +550,69 @@ message Awaited = 97 {
   happened: bool           # False if the time was over.
   window: u32              # With the element that is there, or 0.
   element: u32
+}
+
+# ---- windows behind others ----
+
+# May be asked by whoever may see the screen. Answered with WindowPicture or Acted.
+message AskPicture = 98 {
+  number: u32
+  window: u32
+}
+
+message WindowPicture = 99 {
+  number: u32
+  width: u32
+  height: u32
+  jpeg: bytes<4000000>
+}
+
+enum InWindow : u8 {
+  click = 1
+  drag = 2
+  scroll = 3
+  press = 4                # Keys, all at once.
+  write = 5
+  front = 6                # Brings it there, for what only works there.
+}
+
+struct Stroke {
+  key: u32
+}
+
+# As with the mouse and the keyboard, but only for this window, and wherever it is. The mouse of
+# the person stays where it is. Answered with Acted.
+message UseWindow = 100 {
+  number: u32
+  window: u32
+  what: InWindow
+  button: u8               # Of the mouse
+  times: u8                # 2 for a double click.
+  x: u32                   # From 0 at the left to 65536 at the right of the window.
+  y: u32
+  toX: u32                 # Where a drag ends.
+  toY: u32
+  right: i32               # Scrolling, in 120ths of a step of a mouse wheel.
+  down: i32
+  keys: list<Stroke, 16>
+  text: string<100000>
+}
+
+# ---- taking turns ----
+
+# From a program that uses this computer, before anything else. A person who sits here then never
+# has to wait for it.
+message Program = 101 {}
+
+# To that program, whenever it changes.
+message Turn = 102 {
+  yours: bool              # False while the person has what it was using.
+}
+
+# From that program: the person told it to go on.
+message GoOn = 103 {}
+
+# From a person who uses this computer from elsewhere, for all programs here.
+message TakeOver = 104 {
+  on: bool                 # False gives it back.
 }

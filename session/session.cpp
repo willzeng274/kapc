@@ -20,7 +20,44 @@ constexpr std::uint64_t kLastEnd = 100'000'000'000;
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
       control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices},
-      elementsHere_{parts.wake, parts.makeReader, parts.makeInjector} {}
+      elementsHere_{parts.wake, parts.makeReader, parts.makeInjector, parts.makeHands},
+      courtesy_{parts.lookForPerson} {
+  elementsHere_.askFirst([this](const std::uint32_t window) -> std::string {
+    if (!isProgram_ || courtesy_.mayUse(window, net::Clock::now())) {
+      return {};
+    }
+    return "the person there took it over";
+  });
+}
+
+void Session::sayProgram(net::Link& link) {
+  send(Program{}, net::Stream::control, link);
+}
+
+void Session::goOn(net::Link& link) {
+  isOurTurn_ = true;
+  send(GoOn{}, net::Stream::input, link);
+}
+
+void Session::takeOver(const bool on, net::Link& link) {
+  send(TakeOver{.on = on}, net::Stream::control, link);
+}
+
+std::optional<ElementsHost::Working> Session::working(const net::Time now) const {
+  if (!isProgram_ || !courtesy_.isWorking(now)) {
+    return std::nullopt;
+  }
+  return courtesy_.window() == 0 ? ElementsHost::Working{} : elementsHere_.working();
+}
+
+void Session::yield(const bool on, const net::Time now) {
+  if (on) {
+    courtesy_.yield(now);
+    control_.letGoOfKeys();
+  } else {
+    courtesy_.goOn(now);
+  }
+}
 
 void Session::askToUse(net::Link& link) {
   ours_ = Access::asked;
@@ -102,7 +139,9 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .battery = static_cast<std::uint8_t>(status.battery.value_or(kNoBattery)),
               .charging = status.isCharging,
               .share = static_cast<Reported>(about.share),
-              .shell = static_cast<Reported>(about.shell)},
+              .shell = static_cast<Reported>(about.shell),
+              .working = about.working.substr(0, 2 * kLongest),
+              .waits = about.waits},
        net::Stream::control, link);
 }
 
@@ -199,7 +238,9 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .clipboard = static_cast<Allows>(about->clipboard),
               .share = static_cast<Allows>(about->share.value_or(Reported::no)),
               .shell = static_cast<Allows>(about->shell.value_or(Reported::no)),
-              .isClosed = about->closed};
+              .isClosed = about->closed,
+              .working = std::string{about->working.value_or("")},
+              .waits = about->waits.value_or(false)};
     return true;
   }
   if (const auto told = kapb::decode<Reach>(message)) {
@@ -234,6 +275,20 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     staysAwake_ = stays->on;
     return true;
   }
+  if (kapb::decode<Program>(message)) {
+    isProgram_ = true;
+    return true;
+  }
+  if (const auto turn = kapb::decode<Turn>(message)) {
+    isOurTurn_ = turn->yours;
+    return true;
+  }
+  if (const auto over = kapb::decode<TakeOver>(message)) {
+    if (theirs_ == Access::allowed && may_.input) {
+      wantsTurn_ = over->on;
+    }
+    return true;
+  }
   if (kapb::decode<StopShowing>(message)) {
     stoppedShowing_ = true;
     return true;
@@ -248,6 +303,13 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
 bool Session::onUse(const net::ByteView message, net::Link& link, const net::Time now) {
   if (theirs_ != Access::allowed) {
     return false;
+  }
+  if (isProgram_ && kapb::decode<GoOn>(message)) {
+    courtesy_.goOn(now);
+    return true;
+  }
+  if (isProgram_ && ControlHost::isUse(message) && !courtesy_.mayUse(std::nullopt, now)) {
+    return true;
   }
   if (control_.on(message, link, now)) {
     showControl();
@@ -280,7 +342,18 @@ net::Time Session::update(net::Link& link, const net::Time now) {
   sound_.update(link);
   elementsHere_.update(link);
   const bool wasControlled = control_.isControlled();
-  const auto next = control_.update(link, now);
+  auto next = control_.update(link, now);
+  if (isProgram_) {
+    courtesy_.used(std::max(control_.usedAt(), elementsHere_.typedAt()));
+    next = std::min(next, courtesy_.update(now));
+    if (const bool isTurn = !courtesy_.isYielding(); isTurn != toldTurn_) {
+      toldTurn_ = isTurn;
+      send(Turn{.yours = isTurn}, net::Stream::input, link);
+      if (!isTurn) {
+        control_.letGoOfKeys();
+      }
+    }
+  }
   if (control_.isControlled() != wasControlled) {
     showControl();
   }

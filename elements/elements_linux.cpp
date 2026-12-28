@@ -281,6 +281,13 @@ public:
     }
   }
 
+  void bringToFront(const std::uint32_t window) override {
+    const Owned component{atspi_accessible_get_component_iface(find(window).element.get())};
+    if (!component || atspi_component_grab_focus(component.get(), nullptr) == FALSE) {
+      throw Problem{"the app does not come to the front by itself"};
+    }
+  }
+
   Field field(const std::uint32_t window, const std::uint32_t element) override {
     const auto& top = find(window);
     const auto* const node = ids_.find(window, element);

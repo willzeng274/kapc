@@ -1,5 +1,7 @@
 #include <session/elements_host.hpp>
 
+#include <image/image.hpp>
+
 #include "send.hpp"
 
 #include <algorithm>
@@ -8,8 +10,8 @@
 #include <condition_variable>
 #include <map>
 #include <mutex>
+#include <span>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -17,6 +19,7 @@ namespace session {
 namespace {
 
 constexpr std::size_t kLongestWhy = 500;
+constexpr double kWhole = 65536; // As places are sent.
 // More than that only comes from someone who does not wait for answers.
 constexpr std::size_t kMostWaiting = 32;
 
@@ -75,6 +78,47 @@ net::Bytes sorry(const std::uint32_t number, const std::string_view why) {
   return toBytes(Acted{.number = number, .why = why.substr(0, kLongestWhy)});
 }
 
+// Remembers what it read, to know later where that is.
+class Memory {
+public:
+  explicit Memory(elements::Reader& reader) : reader_{reader} {}
+  [[nodiscard]] elements::Reader& reader() const { return reader_; }
+
+  std::vector<elements::Window> windows() {
+    windows_ = reader_.windows();
+    return windows_;
+  }
+  elements::Tree read(const std::uint32_t window) {
+    auto tree = reader_.read(window);
+    auto& places = places_[window];
+    places.clear();
+    for (const auto& element : tree.elements) {
+      places[element.id] = element.place;
+    }
+    return tree;
+  }
+  // The window as it was a moment ago. Nothing if there is none.
+  std::optional<elements::Window> find(const std::uint32_t window) {
+    const auto known = [&] { return std::ranges::find(windows_, window, &elements::Window::id); };
+    if (known() == windows_.end() || net::Clock::now() - at_ > std::chrono::seconds{2}) {
+      at_ = net::Clock::now();
+      windows();
+    }
+    return known() == windows_.end() ? std::nullopt : std::optional{*known()};
+  }
+  std::optional<elements::Place> placeOf(const std::uint32_t window, const std::uint32_t element) {
+    const auto& places = places_[window];
+    const auto place = places.find(element);
+    return place == places.end() ? std::nullopt : std::optional{place->second};
+  }
+
+private:
+  elements::Reader& reader_;
+  std::vector<elements::Window> windows_;
+  net::Time at_{};
+  std::map<std::uint32_t, std::map<std::uint32_t, elements::Place>> places_;
+};
+
 // Until something is there, or is gone.
 class Awaiting {
 public:
@@ -83,8 +127,8 @@ public:
         steady_{wanted.steady}, until_{net::Clock::now() + std::chrono::milliseconds{wanted.most}},
         app_{lower(wanted.app)}, name_{lower(wanted.name)} {}
 
-  std::optional<net::Bytes> look(elements::Reader& reader) {
-    const auto found = find(reader);
+  std::optional<net::Bytes> look(Memory& memory) {
+    const auto found = find(memory);
     const auto now = net::Clock::now();
     const bool isSo = found.has_value() != isGone_;
     if (!isSo || found != last_) {
@@ -128,10 +172,10 @@ private:
     return best;
   }
 
-  [[nodiscard]] std::optional<Place> find(elements::Reader& reader) const {
+  [[nodiscard]] std::optional<Place> find(Memory& memory) const {
     std::vector<std::uint32_t> windows{window_};
     if (window_ == 0) {
-      const auto all = reader.windows();
+      const auto all = memory.windows();
       const auto front = std::ranges::find_if(all, &elements::Window::isFront);
       windows.clear();
       for (const auto& each : all) {
@@ -146,7 +190,7 @@ private:
     auto best = Match::none;
     for (const auto window : windows) {
       try {
-        for (const auto& element : reader.read(window).elements) {
+        for (const auto& element : memory.read(window).elements) {
           if (const auto match = compare(element); match > best) {
             found = Place{window, element.id};
             best = match;
@@ -178,8 +222,8 @@ public:
       : number_{ask.number}, window_{ask.window}, calm_{ask.calm},
         until_{net::Clock::now() + std::chrono::milliseconds{ask.most}} {}
 
-  std::optional<net::Bytes> look(elements::Reader& reader) {
-    auto tree = reader.read(window_);
+  std::optional<net::Bytes> look(Memory& memory) {
+    auto tree = memory.read(window_);
     const auto now = net::Clock::now();
     if (!last_ || tree.elements != last_->elements) {
       since_ = now;
@@ -202,9 +246,10 @@ private:
 class Typing {
 public:
   Typing(elements::Reader& reader, input::Injector& injector, const std::uint32_t window,
-         const std::uint32_t element, const bool isSecret, const std::atomic<bool>& mayAct)
+         const std::uint32_t element, const bool isSecret, const std::atomic<bool>& mayAct,
+         std::atomic<net::Time>& typedAt)
       : reader_{reader}, injector_{injector}, window_{window}, element_{element},
-        isSecret_{isSecret}, mayAct_{mayAct} {}
+        isSecret_{isSecret}, mayAct_{mayAct}, typedAt_{typedAt} {}
 
   void run(const std::string& text) {
     const auto before = check();
@@ -227,6 +272,7 @@ public:
       if (!now.hasKeyboard && !within(kHesitation, [&] { return (now = check()).hasKeyboard; })) {
         lostAfter(done);
       }
+      typedAt_ = net::Clock::now();
       injector_.write(text.substr(at, end - at));
       done += count(text, at, end);
       // Nothing should be on its way when something takes the keyboard.
@@ -333,23 +379,43 @@ private:
   std::uint32_t element_;
   bool isSecret_;
   const std::atomic<bool>& mayAct_;
+  std::atomic<net::Time>& typedAt_;
 };
 
 } // namespace
 
+// All on one thread.
+struct ElementsHost::Tools {
+  Memory memory;
+  const MakeHands& makeHands;
+  Work& work;
+  std::unique_ptr<behind::Hands> made{};
+
+  behind::Hands& hands() {
+    if (!made) {
+      made = makeHands();
+    }
+    return *made;
+  }
+  void show(std::uint32_t window, const std::optional<elements::Place>& at);
+};
+
 struct ElementsHost::Work {
   std::atomic<bool> mayAct{};
+  std::atomic<net::Time> typedAt{net::Time::min()};
   std::mutex mutex; // For the rest.
+  Working working;
   std::condition_variable changed;
   bool isOver{};
   std::function<void()> wake;           // Nothing once it is over.
   std::multimap<net::Time, Task> tasks; // By when it is their turn.
   std::vector<net::Bytes> answers;
 
-  void run(const Make& make) {
+  void run(const Make& make, const MakeHands& makeHands) {
     // One that waits does not hold up the others.
     constexpr auto kTryAgainAfter = std::chrono::milliseconds{50};
     const auto reader = make();
+    Tools tools{.memory = Memory{*reader}, .makeHands = makeHands, .work = *this};
     std::unique_lock lock{mutex};
     while (!isOver) {
       if (tasks.empty()) {
@@ -363,7 +429,7 @@ struct ElementsHost::Work {
       auto task = std::move(tasks.begin()->second);
       tasks.erase(tasks.begin());
       lock.unlock();
-      auto answer = task(*reader, mayAct);
+      auto answer = task(tools);
       lock.lock();
       if (isOver) {
         return;
@@ -378,8 +444,34 @@ struct ElementsHost::Work {
   }
 };
 
-ElementsHost::ElementsHost(std::function<void()> wake, Make make, MakeInjector makeInjector)
-    : wake_{std::move(wake)}, make_{std::move(make)}, makeInjector_{std::move(makeInjector)} {}
+void ElementsHost::Tools::show(const std::uint32_t window,
+                               const std::optional<elements::Place>& at) {
+  const auto found = memory.find(window);
+  const std::scoped_lock lock{work.mutex};
+  // Keys have no place, so it stays where it was.
+  const auto before = work.working.window == window ? work.working.at
+                      : found                       ? found->place
+                                                    : elements::Place{};
+  work.working = {
+      .window = window, .app = found ? found->app : std::string{}, .at = at.value_or(before)};
+}
+
+ElementsHost::Working ElementsHost::working() const {
+  if (!work_) {
+    return {};
+  }
+  const std::scoped_lock lock{work_->mutex};
+  return work_->working;
+}
+
+net::Time ElementsHost::typedAt() const {
+  return work_ ? work_->typedAt.load() : net::Time::min();
+}
+
+ElementsHost::ElementsHost(std::function<void()> wake, Make make, MakeInjector makeInjector,
+                           MakeHands makeHands)
+    : wake_{std::move(wake)}, make_{std::move(make)}, makeInjector_{std::move(makeInjector)},
+      makeHands_{std::move(makeHands)} {}
 
 ElementsHost::~ElementsHost() {
   if (work_) {
@@ -403,7 +495,9 @@ void ElementsHost::add(Task task) {
     work_ = std::make_shared<Work>();
     work_->wake = wake_;
     work_->mayAct = mayAct_;
-    std::thread{[work = work_, make = make_] { work->run(make); }}.detach();
+    std::thread{[work = work_, make = make_, makeHands = makeHands_] {
+      work->run(make, makeHands);
+    }}.detach();
   }
   const std::scoped_lock lock{work_->mutex};
   if (work_->tasks.size() < kMostWaiting) {
@@ -418,52 +512,123 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
       link.send(net::Stream::bulk, sorry(number, "someone there has to allow it first"));
       return;
     }
-    add([number, what = std::move(what)](
-            elements::Reader& reader,
-            const std::atomic<bool>& mayAct) mutable -> std::optional<net::Bytes> {
+    add([number, what = std::move(what)](Tools& tools) mutable -> std::optional<net::Bytes> {
       try {
-        if constexpr (std::is_invocable_v<decltype(what), elements::Reader&>) {
-          return what(reader);
-        } else {
-          return what(reader, mayAct);
-        }
+        return what(tools);
       } catch (const elements::Problem& problem) {
         return sorry(number, problem.what());
       }
     });
   };
+  const auto refuses = [&](const std::uint32_t number, const std::uint32_t window) {
+    const auto why = ask_ && mayAct_ ? ask_(window) : std::string{};
+    if (!why.empty()) {
+      link.send(net::Stream::bulk, sorry(number, why));
+    }
+    return !why.empty();
+  };
   if (const auto ask = kapb::decode<AskWindows>(message)) {
-    start(ask->number, mayRead_, [number = ask->number](elements::Reader& reader) {
-      return toBytes(number, reader.windows());
-    });
+    start(ask->number, mayRead_,
+          [number = ask->number](Tools& tools) { return toBytes(number, tools.memory.windows()); });
     return true;
   }
   if (const auto ask = kapb::decode<AskElements>(message)) {
-    start(ask->number, mayRead_, [calming = Calming{*ask}](elements::Reader& reader) mutable {
-      return calming.look(reader);
-    });
+    start(ask->number, mayRead_,
+          [calming = Calming{*ask}](Tools& tools) mutable { return calming.look(tools.memory); });
     return true;
   }
   if (const auto wanted = kapb::decode<AwaitElement>(message)) {
-    start(wanted->number, mayRead_,
-          [awaiting = Awaiting{*wanted}](elements::Reader& reader) mutable {
-            return awaiting.look(reader);
-          });
+    start(wanted->number, mayRead_, [awaiting = Awaiting{*wanted}](Tools& tools) mutable {
+      return awaiting.look(tools.memory);
+    });
     return true;
   }
   if (const auto act = kapb::decode<ActOn>(message)) {
+    if (refuses(act->number, act->window)) {
+      return true;
+    }
     start(act->number, mayAct_,
           [number = act->number, window = act->window, element = act->element, what = act->what,
-           text = std::string{act->text}, makeInjector = makeInjector_](
-              elements::Reader& reader, const std::atomic<bool>& mayAct) {
+           text = std::string{act->text}, makeInjector = makeInjector_](Tools& tools) {
+            auto& reader = tools.memory.reader();
+            tools.show(window, tools.memory.placeOf(window, element));
             if (what == What::type || what == What::secret) {
               auto injector = makeInjector();
               if (!injector) {
                 throw elements::Problem{"the system does not allow the keyboard yet"};
               }
-              Typing{reader, *injector, window, element, what == What::secret, mayAct}.run(text);
+              Typing{reader,
+                     *injector,
+                     window,
+                     element,
+                     what == What::secret,
+                     tools.work.mayAct,
+                     tools.work.typedAt}
+                  .run(text);
             } else {
               reader.act(window, element, static_cast<elements::Act>(what), text);
+            }
+            return sorry(number, {});
+          });
+    return true;
+  }
+  if (const auto ask = kapb::decode<AskPicture>(message)) {
+    start(ask->number, mayRead_, [number = ask->number, window = ask->window](Tools& tools) {
+      const auto picture = image::toImage(tools.hands().picture(window));
+      return toBytes(WindowPicture{.number = number,
+                                   .width = static_cast<std::uint32_t>(picture.size.width),
+                                   .height = static_cast<std::uint32_t>(picture.size.height),
+                                   .jpeg = std::as_bytes(std::span{picture.jpeg})});
+    });
+    return true;
+  }
+  if (const auto use = kapb::decode<UseWindow>(message)) {
+    std::vector<input::Key> keys;
+    for (const auto each : use->keys) {
+      keys.push_back(each.key);
+    }
+    const auto place = [](const std::uint32_t x, const std::uint32_t y) {
+      return behind::Place{std::min(x / kWhole, 1.0), std::min(y / kWhole, 1.0)};
+    };
+    if (refuses(use->number, use->window)) {
+      return true;
+    }
+    start(use->number, mayAct_,
+          [number = use->number, window = use->window, what = use->what,
+           button = static_cast<input::Button>(use->button),
+           times = std::clamp<int>(use->times, 1, 3), at = place(use->x, use->y),
+           to = place(use->toX, use->toY), right = use->right, down = use->down, keys,
+           text = std::string{use->text}](Tools& tools) {
+            auto& hands = tools.hands();
+            const auto found = tools.memory.find(window);
+            const bool hasPlace =
+                what == InWindow::click || what == InWindow::drag || what == InWindow::scroll;
+            if (found && hasPlace) {
+              const auto& [left, top, width, height] = found->place;
+              tools.show(window, elements::Place{.left = left + static_cast<int>(at.x * width),
+                                                 .top = top + static_cast<int>(at.y * height)});
+            } else {
+              tools.show(window, std::nullopt);
+            }
+            switch (what) {
+            case InWindow::click:
+              hands.click(window, at, button, times);
+              break;
+            case InWindow::drag:
+              hands.drag(window, at, to);
+              break;
+            case InWindow::scroll:
+              hands.scroll(window, at, right, down);
+              break;
+            case InWindow::press:
+              hands.press(window, keys);
+              break;
+            case InWindow::write:
+              hands.write(window, text);
+              break;
+            case InWindow::front:
+              tools.memory.reader().bringToFront(window);
+              break;
             }
             return sorry(number, {});
           });

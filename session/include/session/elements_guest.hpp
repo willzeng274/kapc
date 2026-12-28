@@ -1,6 +1,8 @@
 #pragma once
 
+#include <behind/behind.hpp>
 #include <elements/elements.hpp>
+#include <image/image.hpp>
 #include <net/link.hpp>
 
 #include <chrono>
@@ -26,7 +28,8 @@ public:
     std::uint32_t window{};
     std::uint32_t element{};
   };
-  using Content = std::variant<Outcome, std::vector<elements::Window>, elements::Tree, Awaited>;
+  using Content =
+      std::variant<Outcome, std::vector<elements::Window>, elements::Tree, Awaited, image::Image>;
   struct Answer {
     std::uint32_t number{};
     Content content{};
@@ -53,6 +56,28 @@ public:
                      bool isSecret, net::Link& link);
   std::uint32_t act(std::uint32_t window, std::uint32_t element, elements::Act what,
                     const std::string& text, net::Link& link);
+  // How a window looks, also behind others.
+  std::uint32_t askPicture(std::uint32_t window, net::Link& link);
+  // What someone does with the mouse and the keyboard, only for this window. The person there goes
+  // on with their own.
+  struct Click {
+    behind::Place at{};
+    input::Button button{input::Button::left};
+    int times{1};
+  };
+  struct Drag {
+    behind::Place from{};
+    behind::Place to{};
+  };
+  struct Scrolling {
+    behind::Place at{};
+    int right{}; // As input::Injector counts it.
+    int down{};
+  };
+  using Keys = std::vector<input::Key>;
+  struct ToFront {}; // For what only works there.
+  using Use = std::variant<Click, Drag, Scrolling, Keys, std::string, ToFront>; // A string is text.
+  std::uint32_t use(std::uint32_t window, const Use& what, net::Link& link);
 
   // Nothing if the message is about something else.
   [[nodiscard]] static std::optional<Answer> on(net::ByteView message);

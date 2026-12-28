@@ -1,6 +1,6 @@
 #include <answers.hpp>
 #include <calls.hpp>
-#include <image.hpp>
+#include <image/image.hpp>
 #include <server.hpp>
 
 #include <native.hpp>
@@ -119,6 +119,7 @@ public:
             .hasKeyboard = element == 2};
   }
   std::string keyboardOwner() override { return "field in Notes"; }
+  void bringToFront(std::uint32_t) override { log_.add("front"); }
 
 private:
   Log& log_;
@@ -128,9 +129,38 @@ private:
   std::vector<std::string> notes_;
 };
 
+// Its window, behind others.
+class NotesBehind final : public behind::Hands {
+public:
+  explicit NotesBehind(Log& log) : log_{log} {}
+  video::Picture picture(std::uint32_t) override {
+    return video::fromPixels(std::vector<std::uint32_t>(200 * 100, 0xFFFFFFFF), {200, 100});
+  }
+  void click(std::uint32_t, const behind::Place& at, input::Button, int) override {
+    log_.add("behind click " + std::to_string(std::lround(at.x * 1000)) + " " +
+             std::to_string(std::lround(at.y * 1000)));
+  }
+  void drag(std::uint32_t, const behind::Place&, const behind::Place&) override {
+    log_.add("behind drag");
+  }
+  void scroll(std::uint32_t, const behind::Place&, int, const int down) override {
+    log_.add("behind scroll " + std::to_string(down));
+  }
+  void press(std::uint32_t, const std::vector<input::Key>& keys) override {
+    log_.add("behind press " + std::to_string(keys.size()));
+  }
+  void write(std::uint32_t, const std::string& text) override { log_.add("behind write " + text); }
+
+private:
+  Log& log_;
+};
+
 // A device whose person allows what a test wants.
 struct Device {
   Log log;
+  // What someone there does by themselves.
+  std::atomic<net::Time> pressedAt{net::Clock::now() - 1h};
+  std::atomic<std::uint32_t> pressedIn{1};
   std::atomic<int> width{640};
   app::NodeThread node;
 
@@ -170,7 +200,14 @@ struct Device {
         .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
         .look = [] { return std::nullopt; },
         .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
-        .makeReader = [this] { return std::make_unique<Notes>(log); }};
+        .makeReader = [this] { return std::make_unique<Notes>(log); },
+        .makeHands = [this] { return std::make_unique<NotesBehind>(log); },
+        .lookForPerson =
+            [this] {
+              const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(
+                  net::Clock::now() - pressedAt.load());
+              return desktop::LastInput{.sinceMove = 1h, .sincePress = since, .front = pressedIn};
+            }};
   }
   void allow(const session::May& may) {
     node.tell([may](app::Node& each) {
@@ -443,6 +480,94 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
   CHECK(use(json::array({write}))["isError"] == true);
 }
 
+TEST_CASE("an agent uses a window behind others without the mouse of the person") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& log = pair.laptop.log;
+  const auto use = [&](const json& steps) {
+    return pair.call("use", {{"device", "Laptop"}, {"window", 5}, {"steps", steps}});
+  };
+  const json click{{"click", {{"x", 100}, {"y", 50}}}};
+  CHECK(use(json::array({click}))["isError"] == true); // In which picture?
+  const auto seen = pair.call("look", {{"device", "Laptop"}, {"window", 5}});
+  CHECK(seen["content"][0]["type"] == "image");
+  CHECK(Pair::textOf(seen) == "window 5, 200 x 100 pixels");
+  const auto done = use({click,
+                         {{"scroll", {{"x", 1}, {"y", 1}, {"down", 2}}}},
+                         {{"drag", {{"x", 1}, {"y", 1}, {"to_x", 9}, {"to_y", 9}}}},
+                         {{"write", "hello"}},
+                         {{"press", "cmd+a"}},
+                         {{"front", json::object()}}});
+  CHECK(!done.contains("isError"));
+  CHECK(Pair::textOf(done) == "window 5, 200 x 100 pixels"); // After its text.
+  for (const auto* const line : {"behind click 503 505", "behind scroll 240", "behind drag",
+                                 "behind write hello", "behind press 2", "front"}) {
+    CAPTURE(line);
+    CHECK(log.has(line));
+  }
+  CHECK(!log.has("write hello"));
+  CHECK(use(json::array({{{"move", {{"x", 1}, {"y", 1}}}}}))["isError"] == true);
+  CHECK(use(json::array({{{"click", {{"x", 200}, {"y", 1}}}}}))["isError"] == true);
+  // The screen has a picture of its own.
+  CHECK(pair.call("click", {{"device", "Laptop"}, {"x", 1}, {"y", 1}})["isError"] == true);
+}
+
+TEST_CASE("a person can take over what an agent uses, and give it back") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& laptop = pair.laptop;
+  const auto use = [&](const json& steps, const bool withWindow = true, const bool goOn = false) {
+    json given{{"device", "Laptop"}, {"steps", steps}, {"go_on", goOn}};
+    if (withWindow) {
+      given["window"] = 5;
+    }
+    return pair.call("use", given);
+  };
+  const auto press = [&](const std::uint32_t window) {
+    laptop.pressedIn = window;
+    laptop.pressedAt = net::Clock::now();
+  };
+  const json write = json::array({{{"write", "one"}}});
+  const json wait = json::array({{{"wait", {{"person", true}, {"seconds", 5}}}}});
+  CHECK(!use(write).contains("isError"));
+  press(1); // Somewhere else.
+  std::this_thread::sleep_for(300ms);
+  CHECK(!use(write).contains("isError"));
+
+  press(5);
+  std::this_thread::sleep_for(300ms);
+  auto refused = use(json::array({{{"write", "two"}}}));
+  CHECK(refused["isError"] == true);
+  CHECK(Pair::textOf(refused).find("The person there took it over. Wait with") !=
+        std::string::npos);
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError")); // It may still look.
+  refused = use(json::array({{{"click", {{"x", 1}, {"y", 1}}}}}), false);
+  CHECK(Pair::textOf(refused).find("took it over") != std::string::npos);
+  CHECK(!laptop.log.has("behind write two"));
+
+  SUBCASE("with the button") {
+    std::thread later{[&] {
+      std::this_thread::sleep_for(300ms);
+      laptop.node.tell([](app::Node& node) {
+        net::Key agent{};
+        node.changeSettings(
+            [&](const app::Settings& settings) { agent = settings.known.front().key; });
+        node.yield(agent, false);
+      });
+    }};
+    const auto waited = use(wait);
+    later.join();
+    CHECK(Pair::textOf(waited).find("did not happen in time") == std::string::npos);
+  }
+  SUBCASE("by telling the agent") {
+    CHECK(!use(write, true, true).contains("isError"));
+  }
+  CHECK(!use(json::array({{{"write", "two"}}})).contains("isError"));
+  CHECK(laptop.log.has("behind write two"));
+}
+
 TEST_CASE("an agent can wait for something in the middle of its steps") {
   Pair pair;
   pair.join();
@@ -583,11 +708,11 @@ TEST_CASE("a picture is the same unless someone would see a difference") {
   for (std::size_t at = 0; at < pixels.size(); at += 2) {
     pixels[at] = 0xFF818181; // As after compressing it again.
   }
-  CHECK(agent::looksSame(before, video::fromPixels(pixels, kSize)));
+  CHECK(image::looksSame(before, video::fromPixels(pixels, kSize)));
   for (std::size_t row = 100; row < 110; ++row) { // A cursor.
     pixels[row * 640 + 300] = pixels[row * 640 + 301] = 0xFF000000;
   }
-  CHECK(!agent::looksSame(before, video::fromPixels(pixels, kSize)));
+  CHECK(!image::looksSame(before, video::fromPixels(pixels, kSize)));
 }
 
 TEST_CASE("an agent reads what a terminal shows in the end") {
@@ -621,12 +746,12 @@ TEST_CASE("large pictures get smaller, and small ones stay") {
         {width, height});
   };
   // As https://platform.claude.com/docs/en/build-with-claude/vision says.
-  CHECK(agent::toImage(make(1920, 1080)).size == video::Size{1456, 819});
-  CHECK(agent::sizeFor({1000, 1000}) == video::Size{1000, 1000});
-  CHECK(agent::toImage(make(300, 200)).size == video::Size{300, 200});
-  CHECK(agent::toBase64("Man") == "TWFu");
-  CHECK(agent::toBase64("Ma") == "TWE=");
-  CHECK(agent::toBase64("M") == "TQ==");
+  CHECK(image::toImage(make(1920, 1080)).size == video::Size{1456, 819});
+  CHECK(image::sizeFor({1000, 1000}) == video::Size{1000, 1000});
+  CHECK(image::toImage(make(300, 200)).size == video::Size{300, 200});
+  CHECK(image::toBase64("Man") == "TWFu");
+  CHECK(image::toBase64("Ma") == "TWE=");
+  CHECK(image::toBase64("M") == "TQ==");
 }
 
 TEST_CASE("an agent lets another one use a device") {

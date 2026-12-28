@@ -586,6 +586,48 @@ void Node::stopShowing(const net::Key& key) {
   }
 }
 
+void Node::yield(const net::Key& key, const bool on) {
+  if (linkTo(key) != nullptr) {
+    find(key)->session->yield(on, endpoint_.now());
+    changed_ = true;
+  }
+}
+
+void Node::takeOver(const net::Key& key, const bool on) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->takeOver(on, *link);
+  }
+}
+
+void Node::goOn(const net::Key& key) {
+  if (auto* const link = linkTo(key)) {
+    find(key)->session->goOn(*link);
+    changed_ = true;
+  }
+}
+
+void Node::tellWhoWorks(const Time now) {
+  std::string working;
+  bool waits = false;
+  for (const auto& [id, peer] : peers_) {
+    if (const auto what = peer->session ? peer->session->working(now) : std::nullopt) {
+      waits = peer->session->isYielding();
+      working = waits || what->app.empty() ? nameOf(*peer) : nameOf(*peer) + " in " + what->app;
+    }
+  }
+  if (working == working_ && waits == waits_) {
+    return;
+  }
+  working_ = working;
+  waits_ = waits;
+  changed_ = true;
+  for (const auto& [id, peer] : peers_) {
+    if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
+      tellAbout(*peer, *link);
+    }
+  }
+}
+
 void Node::takeBack(const net::Key& key) {
   if (auto* const link = linkTo(key)) {
     find(key)->session->takeBack(*link);
@@ -685,7 +727,9 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
                            .clipboard = combine(known->may.clipboard, true),
                            .share = combine(known->may.share, true),
                            .shell = combine(known->may.shell, true),
-                           .isClosed = isClosed_},
+                           .isClosed = isClosed_,
+                           .working = known->may.screen ? working_ : std::string{},
+                           .waits = waits_},
                           link);
 }
 
@@ -741,6 +785,7 @@ void Node::run() {
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }
   }
+  tellWhoWorks(now);
   until = std::min(until, publish(now));
   if (std::ranges::any_of(
           peers_, [](const auto& each) { return pathTo(each.second->address) == Path::relay; })) {
@@ -889,6 +934,13 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   for (const auto& answer : session.answers()) {
     if (const auto asked = peer.asked.extract(answer.number)) {
       asked.mapped()(answer.content);
+    }
+  }
+  if (const auto on = session.wantsTurn()) {
+    for (const auto& [id, other] : peers_) {
+      if (other->session && other->session->isProgram()) {
+        other->session->yield(*on, now);
+      }
     }
   }
   followIntroduction(peer);
@@ -1259,6 +1311,9 @@ void Node::startSession(Peer& peer) {
       doors->second->reconnect(*link);
     }
     peer.session->setMay(known->may, *link);
+    if (parts_.isProgram) {
+      peer.session->sayProgram(*link);
+    }
     tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
@@ -1393,6 +1448,9 @@ std::vector<Computer> Node::describe() {
     computer.pausedForThem = session.pausedForThem();
     computer.watchesUs = session.isWatched();
     computer.controlsUs = session.isControlled();
+    computer.working = session.working(now);
+    computer.yields = session.isYielding();
+    computer.isOurTurn = session.isOurTurn();
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
     computer.wantsShare = session.wantsShare();

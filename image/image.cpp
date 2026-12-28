@@ -1,4 +1,4 @@
-#include "image.hpp"
+#include <image/image.hpp>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace agent {
+namespace image {
 namespace {
 
 constexpr int kColours = 3;
@@ -143,4 +143,4 @@ std::string toBase64(const std::string& bytes) {
   return text;
 }
 
-} // namespace agent
+} // namespace image

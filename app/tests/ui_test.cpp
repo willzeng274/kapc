@@ -96,21 +96,20 @@ struct Computer {
   }
   session::Session::Parts parts() {
     const auto silence = [](const auto&) { return std::make_shared<int>(); };
-    return {.wake = {},
-            .onPicture = {},
-            .take =
-                [](const auto& wanted, const auto& onPicture) {
-                  std::vector<std::uint32_t> pixels(640 * 360,
-                                                    wanted.screen == 7 ? 0xFF2F5D8A : 0xFF8A5D2F);
-                  onPicture(video::fromPixels(pixels, {640, 360}));
-                  return std::make_shared<session::ScreenHost::Pictures>();
-                },
-            .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
-            .look = [] { return std::nullopt; },
-            .devices = {.system = silence,
-                        .microphone = silence,
-                        .speaker = silence,
-                        .voice = silence}};
+    return {
+        .wake = {},
+        .onPicture = {},
+        .take =
+            [](const auto& wanted, const auto& onPicture) {
+              std::vector<std::uint32_t> pixels(640 * 360,
+                                                wanted.screen == 7 ? 0xFF2F5D8A : 0xFF8A5D2F);
+              onPicture(video::fromPixels(pixels, {640, 360}));
+              return std::make_shared<session::ScreenHost::Pictures>();
+            },
+        .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
+        .look = [] { return std::nullopt; },
+        .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
+        .lookForPerson = [] { return std::nullopt; }};
   }
   [[nodiscard]] Person person() const { return Person{program->window()}; }
   // In front of the bar above all other windows. Fails the test if there is none.

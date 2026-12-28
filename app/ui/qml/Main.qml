@@ -221,4 +221,8 @@ MainWindow {
             }
         }
     }
+    Instantiator {
+        model: window.program.users
+        ProgramPointer {}
+    }
 }

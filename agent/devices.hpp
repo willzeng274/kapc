@@ -88,6 +88,15 @@ public:
   // With an element of a window that was read before.
   void act(const std::string& device, std::uint32_t window, std::uint32_t element,
            elements::Act what, const std::string& text = {});
+  // A window as it looks now, also behind others.
+  [[nodiscard]] image::Image look(const std::string& device, std::uint32_t window);
+  // The mouse and the keyboard only for this window. The person goes on with their own.
+  using Use = session::ElementsGuest::Use;
+  void use(const std::string& device, std::uint32_t window, const Use& what);
+  // A person can take over what the agent uses. False if they still have it after this time.
+  [[nodiscard]] bool awaitTurn(const std::string& device, std::chrono::milliseconds most);
+  // The person said that it may go on.
+  void goOn(const std::string& device);
   // Presses keys only while that element has the keyboard. A secret only goes into a password
   // field.
   void type(const std::string& device, std::uint32_t window, std::uint32_t element,
