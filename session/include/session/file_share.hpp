@@ -1,5 +1,6 @@
 #pragma once
 
+#include <net/crypto.hpp>
 #include <net/link.hpp>
 
 #include <cstdint>
@@ -73,7 +74,8 @@ private:
   void sendPart(Transfer& transfer, net::Link& link);
 
   std::vector<std::unique_ptr<Transfer>> transfers_;
-  std::uint32_t lastId_{};
+  // Not from the start, because the other computer may remember those from before a restart.
+  std::uint32_t lastId_;
 };
 
 // What a file may be called here, whatever the other computer said.

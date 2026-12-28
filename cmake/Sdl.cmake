@@ -13,4 +13,7 @@ set(SDL_TEST_LIBRARY OFF)
 foreach(PART CAMERA HAPTIC HIDAPI JOYSTICK POWER SENSOR)
   set(SDL_${PART} OFF)
 endforeach()
-FetchContent_MakeAvailable(sdl)
+block()
+  set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON) # ccache cannot keep what uses one.
+  FetchContent_MakeAvailable(sdl)
+endblock()

@@ -25,8 +25,7 @@ constexpr const char* kSlow = "echo started; sleep 60";
 // The PowerShell of Wine does nothing.
 bool hasShell() {
 #ifdef _WIN32
-  const bool isWine =
-      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+  const bool isWine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
   if (isWine) {
     MESSAGE("not tested, because Wine has no PowerShell");
   }
@@ -108,8 +107,7 @@ TEST_CASE("everything that it started ends with it") {
   std::filesystem::remove(mark);
   {
     const auto command = shell::start(
-        {"(trap '' TERM; sleep 4; touch '" + mark.string() + "') & echo started; wait", {}},
-        [] {});
+        {"(trap '' TERM; sleep 4; touch '" + mark.string() + "') & echo started; wait", {}}, [] {});
     waitForOutput(*command);
   }
   std::this_thread::sleep_for(2s);
@@ -122,6 +120,11 @@ TEST_CASE("something left in the background does not keep a command going") {
   CHECK(output == "done\n");
   CHECK(ended.how == Ended::How::exited);
   CHECK(std::chrono::steady_clock::now() - before < 10s);
+}
+
+TEST_CASE("nor when it never stops writing") {
+  const auto [output, ended] = run("(yes & yes & yes & yes &); echo done");
+  CHECK(ended.how == Ended::How::exited);
 }
 
 TEST_CASE("much output waits until someone takes it, and none is lost") {

@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -38,6 +39,7 @@ using namespace std::chrono_literals;
 // Enough to save something.
 constexpr auto kPatience = 3s;
 constexpr auto kLookEvery = 50ms;
+constexpr std::size_t kInPipe = 65'536; // What fits, on macOS and Linux.
 
 struct Person {
   std::string shell{"/bin/sh"};
@@ -175,8 +177,7 @@ private:
       arguments.push_back(word.data());
     }
     arguments.push_back(nullptr);
-    const int problem =
-        posix_spawn(&child_, arguments[0], &files, &how, arguments.data(), environ);
+    const int problem = posix_spawn(&child_, arguments[0], &files, &how, arguments.data(), environ);
     posix_spawnattr_destroy(&how);
     posix_spawn_file_actions_destroy(&files);
     close(pipe[1]);
@@ -190,22 +191,20 @@ private:
 
   void read(const int from) {
     std::optional<std::chrono::steady_clock::time_point> killAt;
-    bool wasStopped = false;
     int status = 0;
     bool hasEnded = false;
+    auto left = kInPipe; // To read after the end.
     for (bool isOpen = true; isOpen || !hasEnded;) {
       if (isStopping_ && !hasEnded) {
         const auto now = std::chrono::steady_clock::now();
         if (!killAt) {
-          wasStopped = true;
           killAt = now + kPatience;
           kill(-child_, SIGTERM);
         } else if (now >= *killAt) {
           kill(-child_, SIGKILL);
         }
       }
-      // What it left running in the background may keep the output open. That is not
-      // waited for.
+      // Something that left its group may keep the output open. That is not waited for.
       pollfd waiting{from, POLLIN, 0};
       const auto patience =
           static_cast<int>(std::chrono::milliseconds{hasEnded ? 0ms : kLookEvery}.count());
@@ -213,7 +212,11 @@ private:
         std::array<char, 16'384> part;
         const auto size = ::read(from, part.data(), part.size());
         isOpen = size > 0;
-        if (isOpen && !output_.add({part.data(), static_cast<std::size_t>(size)})) {
+        if (hasEnded && isOpen) {
+          left -= std::min(left, static_cast<std::size_t>(size));
+          isOpen = left > 0;
+        }
+        if (size > 0 && !output_.add({part.data(), static_cast<std::size_t>(size)})) {
           isStopping_ = true;
         }
       } else if (hasEnded) {
@@ -221,16 +224,26 @@ private:
       } else if (!isOpen) {
         std::this_thread::sleep_for(kLookEvery);
       }
-      hasEnded = hasEnded || waitpid(child_, &status, WNOHANG) == child_;
+      hasEnded = hasEnded || end(status);
     }
     close(from);
-    if (wasStopped) {
-      kill(-child_, SIGKILL); // Whatever did not listen.
+    if (killAt) {
       return output_.end({.how = Ended::How::stopped});
     }
     constexpr int kSignals = 128; // As shells do.
     output_.end({.how = Ended::How::exited,
                  .code = WIFSIGNALED(status) ? kSignals + WTERMSIG(status) : WEXITSTATUS(status)});
+  }
+
+  // Whether it is over. Then so is whatever it left running, because nobody could stop that later.
+  bool end(int& status) const {
+    siginfo_t info{};
+    if (waitid(P_PID, static_cast<id_t>(child_), &info, WEXITED | WNOHANG | WNOWAIT) != 0 ||
+        info.si_pid != child_) {
+      return false;
+    }
+    kill(-child_, SIGKILL); // Before anything else can get its number.
+    return waitpid(child_, &status, 0) == child_;
   }
 
   Output output_;

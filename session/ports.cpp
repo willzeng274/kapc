@@ -54,21 +54,20 @@ void Pipes::drop(const std::optional<std::uint16_t> port, net::Link* const link)
 }
 
 bool Pipes::on(const net::ByteView message) {
-  const auto isKnown = [&](const Loopback::Id id) { return ports_.contains(id); };
   if (const auto data = kapb::decode<PortData>(message); data && data->ours != hasPorts_) {
-    if (isKnown(data->id)) {
+    if (has(data->id)) {
       loopback().write(data->id, {data->data.begin(), data->data.end()});
     }
     return true;
   }
   if (const auto read = kapb::decode<PortRead>(message); read && read->ours != hasPorts_) {
-    if (isKnown(read->id)) {
+    if (has(read->id)) {
       loopback().mayRead(read->id, std::min<std::size_t>(read->more, kWindow));
     }
     return true;
   }
   if (const auto end = kapb::decode<PortEnd>(message); end && end->ours != hasPorts_) {
-    if (isKnown(end->id)) {
+    if (has(end->id)) {
       loopback().end(end->id);
     }
     return true;
@@ -82,17 +81,19 @@ bool Pipes::on(const net::ByteView message) {
   return false;
 }
 
-std::vector<Loopback::Event> Pipes::update(net::Link& link) {
-  std::vector<Loopback::Event> came;
+void Pipes::update(net::Link& link, const std::function<bool(std::uint16_t port)>& mayCome) {
   if (!loopback_) {
-    return came;
+    return;
   }
   constexpr auto kStream = net::Stream::bulk;
   for (auto& event : loopback_->takeEvents()) {
     if (event.what == Loopback::Event::What::came) {
-      came.push_back(std::move(event));
-      begin(came.back().id, came.back().port); // Before what it says, which may follow at once.
-      send(PortConnect{.id = came.back().id, .port = came.back().port}, kStream, link);
+      if (mayCome(event.port)) {
+        begin(event.id, event.port); // Before what it says, which may follow at once.
+        send(PortConnect{.id = event.id, .port = event.port}, kStream, link);
+      } else {
+        loopback_->drop(event.id);
+      }
       continue;
     }
     if (!ports_.contains(event.id)) {
@@ -119,7 +120,6 @@ std::vector<Loopback::Event> Pipes::update(net::Link& link) {
       break;
     }
   }
-  return came;
 }
 
 // ---- where the port is ----
@@ -220,13 +220,11 @@ bool PortHost::on(const net::ByteView message, const net::Time now) {
 net::Time PortHost::update(net::Link& link, const net::Time now) {
   now_ = now;
   auto next = net::Time::max();
-  for (const auto& event : pipes_.update(link)) {
-    const auto port = ports_.find(event.port);
-    if (port == ports_.end() || port->second.state != State::open ||
-        pipes_.count(event.port) > kMostConnections) {
-      pipes_.loopback().drop(event.id);
-    }
-  }
+  pipes_.update(link, [&](const std::uint16_t number) {
+    const auto port = ports_.find(number);
+    return port != ports_.end() && port->second.state == State::open &&
+           pipes_.count(number) < kMostConnections;
+  });
   for (auto& [number, port] : ports_) {
     if (port.state == State::open) {
       if (pipes_.count(number) > 0) {
@@ -310,12 +308,19 @@ PortGuest::Heard PortGuest::on(const net::ByteView message, net::Link& link) {
       found->second.state = State::closed;
       break;
     }
+    if (found->second.state > State::open && pipes_.isUsed()) {
+      pipes_.drop(told->port, nullptr); // They are gone there.
+    }
     return {.isOurs = true, .isNews = true};
   }
   if (const auto connect = kapb::decode<PortConnect>(message)) {
     // Only to what was offered, whatever the other computer says.
     const auto found = ports_.find(connect->port);
-    if (found == ports_.end() || pipes_.count(connect->port) >= kMostConnections) {
+    if (pipes_.has(connect->id)) {
+      return {.isOurs = true}; // Each only comes once.
+    }
+    if (found == ports_.end() || found->second.state > State::open ||
+        pipes_.count(connect->port) >= kMostConnections) {
       send(PortGone{.id = connect->id, .ours = false}, net::Stream::bulk, link);
     } else {
       pipes_.loopback().connect(connect->id, found->second.target);
@@ -327,7 +332,7 @@ PortGuest::Heard PortGuest::on(const net::ByteView message, net::Link& link) {
 }
 
 void PortGuest::update(net::Link& link) {
-  static_cast<void>(pipes_.update(link));
+  pipes_.update(link, [](const auto) { return false; }); // It listens to none.
 }
 
 } // namespace session

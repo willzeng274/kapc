@@ -27,12 +27,13 @@ public:
   net::Loopback& loopback();
   [[nodiscard]] bool isUsed() const { return loopback_ != nullptr; }
   void begin(net::Loopback::Id id, std::uint16_t port);
+  [[nodiscard]] bool has(net::Loopback::Id id) const { return ports_.contains(id); }
   [[nodiscard]] std::size_t count(std::uint16_t port) const;
-  // Those of one port, or all.
+  // Those of one port, or all. With a link, the other side hears of it.
   void drop(std::optional<std::uint16_t> port, net::Link* link);
   bool on(net::ByteView message);
-  // Gives those that came to a port here.
-  [[nodiscard]] std::vector<net::Loopback::Event> update(net::Link& link);
+  // Asks whether a program may connect to a port here.
+  void update(net::Link& link, const std::function<bool(std::uint16_t port)>& mayCome);
 
 private:
   const bool hasPorts_;

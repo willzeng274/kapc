@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <fstream>
 #include <set>
+#include <span>
 #include <system_error>
 
 namespace session {
@@ -19,6 +20,8 @@ constexpr std::size_t kPart = 262'144; // As in FilePart.
 constexpr std::chrono::duration<double> kReadAhead = 100ms;
 constexpr auto kLookAgainAfter = 1ms;
 
+// More that nobody answered are only there to annoy.
+constexpr std::ptrdiff_t kMostOffers = 100;
 constexpr std::size_t kLongestName = 255; // On most disks, and as in OfferFile.
 
 fs::path partOf(const fs::path& path) {
@@ -64,7 +67,9 @@ struct FileShare::Transfer {
   }
 };
 
-FileShare::FileShare() = default;
+FileShare::FileShare() {
+  net::fillRandom(std::as_writable_bytes(std::span{&lastId_, 1}));
+}
 FileShare::~FileShare() {
   for (const auto& transfer : transfers_) {
     if (!isOver(transfer->file.state)) {
@@ -249,6 +254,14 @@ bool FileShare::on(const net::ByteView message, net::Link& link) {
     return true;
   }
   if (const auto offer = kapb::decode<OfferFile>(message)) {
+    const auto open = std::ranges::count_if(transfers_, [](const auto& transfer) {
+      return transfer->file.state == FileState::offered && !transfer->file.sending;
+    });
+    if (open >= kMostOffers) {
+      send(StopFile{.id = offer->id, .sending = false, .why = Why::declined}, net::Stream::control,
+           link);
+      return true;
+    }
     auto transfer = std::make_unique<Transfer>();
     transfer->file = {.id = offer->id, .name = safeName(offer->name), .size = offer->size};
     transfers_.push_back(std::move(transfer));
