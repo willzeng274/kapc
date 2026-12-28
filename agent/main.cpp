@@ -3,13 +3,17 @@
 
 #include <here.hpp>
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -76,8 +80,10 @@ void run(const Wish& wish) {
   addresses.push_back(app::computerName() + ".local"); // On the same network.
   for (auto& address : addresses) {
     if (!net::split(address).port) {
-      const bool isIpv6 = address.find(':') != std::string::npos;
-      address = (isIpv6 ? "[" + address + "]" : address) + ":" + std::to_string(wish.port);
+      if (address.find(':') != std::string::npos) { // IPv6
+        address.insert(0, 1, '[').push_back(']');
+      }
+      address.append(":").append(std::to_string(wish.port));
     }
   }
   agent::Server server{devices, addresses, wish.ports};
@@ -93,7 +99,7 @@ void run(const Wish& wish) {
   {
     agent::Calls calls{[&](const std::string& message) {
       if (const auto answer = server.handle(message)) {
-        const std::lock_guard lock{writing};
+        const std::scoped_lock lock{writing};
         std::cout << *answer << std::endl;
       }
     }};

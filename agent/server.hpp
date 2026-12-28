@@ -34,6 +34,8 @@ public:
   [[nodiscard]] std::optional<std::string> handle(const std::string& message);
 
 private:
+  [[nodiscard]] nlohmann::json answer(const nlohmann::json& id, const std::string& method,
+                                      const nlohmann::json& given);
   [[nodiscard]] nlohmann::json call(const std::string& tool, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json list();
   [[nodiscard]] nlohmann::json invite();
@@ -41,15 +43,20 @@ private:
   [[nodiscard]] nlohmann::json run(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json share(const std::string& device, const nlohmann::json& given);
   [[nodiscard]] nlohmann::json look(const std::string& device, const nlohmann::json& given);
-  // In pixels of the last picture that the agent got of this device.
+  // Does several things, and shows what came of it.
+  [[nodiscard]] nlohmann::json use(const std::string& device, const nlohmann::json& given);
+  // False if there is no such step.
+  bool step(const std::string& device, const std::string& what, const nlohmann::json& given);
+  [[nodiscard]] nlohmann::json show(const std::string& device, const video::Picture& picture);
+  // In pixels of the last whole picture that the agent got of this device.
   [[nodiscard]] Point pointIn(const std::string& device, const nlohmann::json& given,
                               const char* x = "x", const char* y = "y") const;
 
   Devices& devices_;
   const std::vector<std::string> addresses_;
   const Ports ports_;
-  mutable std::mutex mutex_; // For these.
-  std::map<std::string, video::Size> sizes_;
+  mutable std::mutex mutex_;                 // For these.
+  std::map<std::string, video::Size> sizes_; // By id.
 };
 
 } // namespace agent

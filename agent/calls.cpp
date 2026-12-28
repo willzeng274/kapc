@@ -21,7 +21,7 @@ void Calls::start(std::function<void()> work) {
   ++threads_;
   std::thread{[this, work = std::move(work)] {
     work();
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     --threads_;
     changed_.notify_all(); // With the lock, because this may be gone right after.
   }}.detach();
