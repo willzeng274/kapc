@@ -7,6 +7,7 @@ import kapc.view
 Flickable {
     id: page
 
+    required property Program program
     required property Preferences preferences
     required property Updates updates
 
@@ -106,9 +107,17 @@ Flickable {
                 onAsked: on => page.preferences.detailedJournal = on
             }
             FormRow {
-                visible: page.updates.works
+                text: qsTr("Problems")
+                ActionButton {
+                    text: qsTr("Save the log")
+                    hint: qsTr("One file in your downloads, for whoever helps you. Nothing is sent by itself")
+                    onTriggered: page.program.saveLog()
+                }
+            }
+            FormRow {
                 text: qsTr("Version %1").arg(Qt.application.version)
                 ActionButton {
+                    visible: page.updates.works
                     text: qsTr("Look for updates")
                     onTriggered: page.updates.look()
                 }

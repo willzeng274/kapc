@@ -1,8 +1,9 @@
 #include "../here.hpp"
+#include "../run.hpp"
 #include "application.hpp"
 
 #include <SDL3/SDL.h>
-#include <journal/journal.hpp>
+#include <journal/build.hpp>
 
 #include <QGuiApplication>
 #include <QMessageLogger>
@@ -21,7 +22,8 @@ int main(int count, char** arguments) {
 #endif
   QGuiApplication application{count, arguments};
   QGuiApplication::setApplicationName(QStringLiteral("kapc"));
-  QGuiApplication::setApplicationVersion(QStringLiteral(KAPC_VERSION));
+  QGuiApplication::setApplicationVersion(
+      QStringLiteral(KAPC_VERSION " (%1)").arg(QString::fromUtf8(journal::commit())));
   QGuiApplication::setQuitOnLastWindowClosed(false); // Others can still use this computer.
   QQuickStyle::setStyle(QStringLiteral("Basic"));
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"); // Or nothing but a kill ends this.
@@ -39,8 +41,7 @@ int main(int count, char** arguments) {
     options.folder = given[1].toStdU16String();
     options.port = given[2].toUShort();
   }
-  journal::open(options.folder / "journal");
-  journal::write("started", {{"program", "kapc"}, {"version", KAPC_VERSION}});
+  const app::Run run{options.folder, "kapc", KAPC_VERSION};
   try {
     ui::Application program{std::move(options)};
 #ifndef Q_OS_MACOS

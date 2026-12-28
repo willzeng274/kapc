@@ -152,6 +152,8 @@ TEST_CASE("a computer that was invited is asked for each thing when the other on
   REQUIRE(eventually([&] { return server.machine.watching == 0; }));
   server.lines.clear();
   agent.node().use(server.machine.key());
+  REQUIRE(eventually([&] { return server.shows("wants to use this computer"); }));
+  server.conversation.answer("y");
   REQUIRE(eventually([&] { return server.shows("wants to use the mouse and the keyboard"); }));
   server.conversation.answer("y");
   CHECK(eventually([&] { return server.machine.controlled; }));

@@ -1,15 +1,22 @@
 #include "application.hpp"
 
 #include "../here.hpp"
+#include "../run.hpp"
 #include "../started.hpp"
 #include "../talks.hpp"
 #include "keys.hpp"
 #include "remote_screen.hpp"
 
 #include <QClipboard>
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
 #include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QQuickWindow>
+#include <QStandardPaths>
+#include <QUrl>
 
 #include <algorithm>
 #include <memory>
@@ -61,6 +68,7 @@ Application::Application(Options options)
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
   desk_ = std::make_unique<app::Desk>(*node_, options_.screens);
   connect(&program_, &view::Program::inviteAsked, this, &Application::invite);
+  connect(&program_, &view::Program::logAsked, this, &Application::saveLog);
   inviteTimer_.setSingleShot(true);
   connect(&inviteTimer_, &QTimer::timeout, &program_, [this] {
     program_.say(tr("No invitation yet, because relay.awz.run cannot be reached. Check the "
@@ -142,6 +150,21 @@ void Application::invite() {
           tr("The invitation is copied. Send it to one person. It works once, for an hour."));
     });
   });
+}
+
+void Application::saveLog() {
+  const QDir folder{QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)};
+  const auto time = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm"));
+  QFile file{folder.filePath(QStringLiteral("kapc log %1.txt").arg(time))};
+  const auto text =
+      app::report(options_.folder, QGuiApplication::applicationVersion().toStdString());
+  if (!file.open(QIODevice::WriteOnly) || file.write(text.data(), std::ssize(text)) < 0) {
+    program_.say(tr("The log cannot be written to %1.").arg(folder.path()),
+                 view::Program::MessageKind::Problem);
+    return;
+  }
+  program_.say(tr("The log is in your downloads. Send it to whoever helps you."));
+  QDesktopServices::openUrl(QUrl::fromLocalFile(folder.path()));
 }
 
 void Application::showPictures() {

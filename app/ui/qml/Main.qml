@@ -180,6 +180,7 @@ MainWindow {
             anchors.fill: parent
             active: window.page === Main.Settings
             sourceComponent: SettingsPage {
+                program: window.program
                 preferences: window.program.preferences
                 updates: window.updates
             }

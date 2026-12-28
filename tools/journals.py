@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Puts what happened on several computers next to each other, by time.
 
-    tools/journals.py usersM4-Pro.local [other hosts] [--minutes 30] [--about second,trouble]
+    tools/journals.py usersM4-Pro.local [others] [--minutes 30] [--about second,trouble]
+    tools/journals.py "kapc log 2026-12-28 18.20.txt" --minutes 600
 
-The first column is this computer, and the others come over ssh. Clocks that differ are not put
-right, but each file says at the same moment that they connected.
+The first column is this computer. The others come over ssh, or are files that someone made with
+Save the log. Clocks that differ are not put right, but each says at the same moment that they
+connected.
 """
 
 import argparse
@@ -20,6 +22,8 @@ def lines_of(host: str | None) -> list[str]:
         folder = pathlib.Path.home()
         parts = [folder / (JOURNAL + end) for end in (".old", "")]
         return "".join(part.read_text() for part in parts if part.exists()).splitlines()
+    if pathlib.Path(host).is_file():
+        return pathlib.Path(host).read_text(errors="replace").splitlines()
     command = f"cat '{JOURNAL}.old' '{JOURNAL}' 2>/dev/null"
     done = subprocess.run(["ssh", host, command], capture_output=True, text=True, check=False)
     return done.stdout.splitlines()
@@ -36,10 +40,10 @@ def main() -> None:
     start = since.strftime("%Y-%m-%dT%H:%M:%S")
     about = set(given.about.split(",")) if given.about else None
     found = []
-    for name, host in [("here", None), *((host.split(".")[0], host) for host in given.hosts)]:
+    for name, host in [("here", None), *((pathlib.Path(host).stem.split(".")[0], host) for host in given.hosts)]:
         for line in lines_of(host):
             time, _, rest = line.partition(" ")
-            if time >= start and (about is None or rest.split(" ")[0] in about):
+            if len(time) == len("2026-12-28T00:00:00.000Z") and time >= start and (about is None or rest.split(" ")[0] in about):
                 found.append((time, name, rest))
     widest = max((len(name) for _, name, _ in found), default=0)
     for time, name, rest in sorted(found):

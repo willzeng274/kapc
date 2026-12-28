@@ -9,6 +9,7 @@ add_executable(
   node_thread_test.cpp
   person.cpp
   requests_test.cpp
+  run_test.cpp
   settings_test.cpp
   trouble_test.cpp
   shortcuts_test.cpp

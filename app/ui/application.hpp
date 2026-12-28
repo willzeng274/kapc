@@ -50,6 +50,7 @@ private:
   [[nodiscard]] app::Node::Parts parts();
   void showPictures();
   void invite();
+  void saveLog();
   void look();
 
   const Options options_;

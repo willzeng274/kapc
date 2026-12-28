@@ -3,6 +3,7 @@
 
 #include <here.hpp>
 #include <journal/journal.hpp>
+#include <run.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -75,8 +76,7 @@ std::optional<Wish> toWish(const std::vector<std::string>& given) {
 
 void run(const Wish& wish) {
   const auto file = wish.folder / "settings";
-  journal::open(wish.folder / "journal");
-  journal::write("started", {{"program", "kapc-agent"}});
+  const app::Run thisRun{wish.folder, "kapc-agent", KAPC_VERSION};
   auto settings = app::load(file).settings;
   if (!wish.name.empty() || settings.name.empty()) {
     settings.name = wish.name.empty() ? "Agent on " + app::computerName() : wish.name;

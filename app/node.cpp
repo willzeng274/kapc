@@ -1317,6 +1317,7 @@ void Node::startSession(Peer& peer) {
     if (peer.introduced) {
       known->may = peer.introduced->may;
       known->sharedBy = peer.introduced->by;
+      known->withoutAsking = peer.weCalled; // Someone allowed that already, by allowing to share.
       known->until = peer.introduced->until;
     }
   }

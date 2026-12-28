@@ -1,7 +1,14 @@
 kapb_schema_library(stored_schema stored.kapb)
 
 # Everything but the windows.
-add_library(core STATIC desk.cpp here.cpp node.cpp node_thread.cpp questions.cpp records.cpp requests.cpp settings.cpp shortcuts.cpp started.cpp talks.cpp trouble.cpp)
+add_library(core STATIC desk.cpp here.cpp node.cpp node_thread.cpp questions.cpp records.cpp requests.cpp run.cpp settings.cpp shortcuts.cpp started.cpp talks.cpp trouble.cpp)
+if(APPLE)
+  target_sources(core PRIVATE crash_apple.cpp)
+elseif(WIN32)
+  target_sources(core PRIVATE crash_windows.cpp)
+else()
+  target_sources(core PRIVATE crash_linux.cpp)
+endif()
 target_include_directories(core PUBLIC .)
 target_link_libraries(core PUBLIC journal session PRIVATE stored_schema warnings)
 

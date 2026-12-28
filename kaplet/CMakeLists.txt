@@ -3,7 +3,7 @@ add_library(
   kaplet_core STATIC conversation.cpp update.cpp
                      $<IF:$<BOOL:${WIN32}>,update_windows.cpp,update_posix.cpp>
 )
-target_compile_definitions(kaplet_core PRIVATE KAPC_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(kaplet_core PUBLIC KAPC_VERSION="${PROJECT_VERSION}")
 target_include_directories(kaplet_core PUBLIC .)
 target_link_libraries(kaplet_core PUBLIC core PRIVATE warnings)
 
