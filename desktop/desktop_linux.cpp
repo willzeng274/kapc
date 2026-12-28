@@ -7,6 +7,7 @@
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
+#include <desktop/wifi.hpp>
 
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/dpms.h>
@@ -252,6 +253,10 @@ void addBattery(Status& status) {
 }
 
 } // namespace
+
+std::optional<Wifi> currentWifi() {
+  return {};
+}
 
 Status currentStatus() {
   static const auto system = systemName();

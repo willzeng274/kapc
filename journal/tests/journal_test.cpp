@@ -33,6 +33,7 @@ TEST_CASE("each thing that happened is one line, whatever is in it") {
   journal::write("too early");
   journal::open(file);
   journal::write("connected", {{"route", "local network\n2"}, {"delay_ms", 1500us}, {"new", true}});
+  journal::close();
   const auto text = read(file);
   CHECK(text.ends_with("Z connected route=local_network_2 delay_ms=2 new=yes\n"));
   CHECK(text.find("early") == std::string::npos);
@@ -46,6 +47,7 @@ TEST_CASE("it never gets large, and keeps what was just before") {
   for (int each = 0; each < 100; ++each) {
     journal::write("line", {{"number", each}});
   }
+  journal::close();
   CHECK(fs::file_size(file) <= 1000);
   CHECK(fs::file_size(file.string() + ".old") <= 1000);
   CHECK(read(file).find("number=99\n") != std::string::npos);

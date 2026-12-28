@@ -135,6 +135,7 @@ public:
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }
+  [[nodiscard]] ControlHost::Lately usedLately() { return control_.lately(); }
   [[nodiscard]] bool isWatched() const { return may_.screen && host_.isWatched(); }
   void pauseForThem(bool on, net::Link& link);
   [[nodiscard]] const Pause& pausedForThem() const { return pausedForThem_; }

@@ -13,6 +13,8 @@ Item {
     readonly property Device device: program.used
     readonly property int state_: device ? device.state : Device.Unused
     readonly property size pictureSize: screen.pictureSize
+    // Nothing of ours lies on it.
+    readonly property bool isShown: state_ === Device.Shown && screen.hasPicture
     readonly property real covered: talk.covers
 
     RemoteScreen {
@@ -40,7 +42,7 @@ Item {
             case Device.Shown:
                 if (page.device.whyDark)
                     return page.device.whyDark;
-                return screen.hasPicture ? "" : qsTr("Starting screen…");
+                return screen.hasPicture ? "" : page.device.trouble || qsTr("Starting screen…");
             }
             return "";
         }

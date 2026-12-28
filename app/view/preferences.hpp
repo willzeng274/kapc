@@ -20,6 +20,7 @@ class Preferences final : public QObject {
   Q_PROPERTY(int leastPerSecond READ leastPerSecond WRITE setLeastPerSecond NOTIFY changed)
   Q_PROPERTY(Prefer prefer READ prefer WRITE setPrefer NOTIFY changed)
   Q_PROPERTY(bool clipboard READ clipboard WRITE setClipboard NOTIFY changed)
+  Q_PROPERTY(bool detailedJournal READ detailedJournal WRITE setDetailedJournal NOTIFY changed)
   Q_PROPERTY(bool sound READ sound WRITE setSound NOTIFY changed)
   Q_PROPERTY(bool background READ background WRITE setBackground NOTIFY changed)
   Q_PROPERTY(bool virtualScreen READ virtualScreen WRITE setVirtualScreen NOTIFY changed)
@@ -45,6 +46,7 @@ public:
   [[nodiscard]] int leastPerSecond() const { return settings_.stream.leastPerSecond; }
   [[nodiscard]] Prefer prefer() const { return static_cast<Prefer>(settings_.prefer); }
   [[nodiscard]] bool clipboard() const { return settings_.clipboard; }
+  [[nodiscard]] bool detailedJournal() const { return settings_.detailedJournal; }
   [[nodiscard]] bool sound() const { return settings_.sound; }
   [[nodiscard]] bool background() const { return settings_.background; }
   [[nodiscard]] bool virtualScreen() const { return settings_.virtualScreen; }
@@ -56,6 +58,7 @@ public:
   void setLeastPerSecond(int leastPerSecond);
   void setPrefer(Prefer prefer);
   void setClipboard(bool on);
+  void setDetailedJournal(bool on);
   void setSound(bool on);
   void setBackground(bool on);
   void setVirtualScreen(bool on);

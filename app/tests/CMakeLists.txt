@@ -10,6 +10,7 @@ add_executable(
   person.cpp
   requests_test.cpp
   settings_test.cpp
+  trouble_test.cpp
   shortcuts_test.cpp
   ui_test.cpp
   view_test.cpp

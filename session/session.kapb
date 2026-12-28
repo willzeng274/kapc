@@ -87,6 +87,11 @@ message StaysDark = 9 {
   why: WhyDark
 }
 
+# While someone watches, and whenever it changed much. How fast pictures can be sent.
+message Room = 106 {
+  kilobits: u32            # Per second.
+}
+
 message WantWhole = 4 {
 }
 

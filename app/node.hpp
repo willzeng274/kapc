@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings.hpp"
+#include "trouble.hpp"
 
 #include <net/endpoint.hpp>
 #include <session/chat.hpp>
@@ -102,6 +103,7 @@ struct Computer {
   std::chrono::microseconds roundTrip{};
   session::ViewerStatistics video{};
   double megabits{}; // That the network carries, per second.
+  Trouble trouble{};
   bool operator==(const Computer&) const = default;
 };
 
@@ -329,6 +331,11 @@ private:
   void tellAbout(Peer& peer, net::Link& link) const;
   // To everyone who sees this computer.
   void tellWhoWorks(net::Time now);
+  // Once a second into the journal, how each connection does that someone uses. Returns when to
+  // call it again.
+  net::Time noteUse(net::Time now);
+  net::Time noteAt_{};
+  net::Time noteWifiAt_{};
 
   std::vector<video::Screen> screens_;
   desktop::Status status_;

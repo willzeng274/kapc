@@ -30,6 +30,14 @@ public:
   [[nodiscard]] static bool isUse(net::ByteView message);
   // When that last happened here.
   [[nodiscard]] net::Time usedAt() const { return usedAt_; }
+  // What came since the last call, and the longest time that it took from here to the other
+  // computer and back, behind everything that waited to be sent.
+  struct Lately {
+    int used{};
+    std::uint32_t clicksLeftOut{};
+    std::chrono::microseconds longest{};
+  };
+  [[nodiscard]] Lately lately() { return std::exchange(lately_, {}); }
   // Until the next use.
   void letGoOfKeys();
   // Lets go of everything.
@@ -74,8 +82,10 @@ private:
   net::Time expires_{net::Time::max()};
   bool waiting_{};
   bool isLate_{};
+  net::Time lateSince_{};
   std::vector<input::Key> letGo_; // Modifiers that may still be down over there.
   std::uint32_t clicksLeftOut_{};
+  Lately lately_;
 
   std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
   net::Time settledAt_{};                          // Before that, no button changes.

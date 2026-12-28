@@ -26,6 +26,7 @@ Settings example() {
                     .sound = true,
                     .virtualScreen = true,
                     .background = false,
+                    .detailedJournal = false,
                     .stream = {app::Quality::balanced, 30, 5},
                     .prefer = session::Prefer::sharp,
                     .known = {}};

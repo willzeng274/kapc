@@ -121,6 +121,11 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
     }
     return true;
   }
+  if (const auto room = kapb::decode<Room>(message)) {
+    const std::scoped_lock lock{mutex_};
+    statistics_.room = static_cast<int>(room->kilobits);
+    return true;
+  }
   if (const auto stays = kapb::decode<StaysDark>(message)) {
     dark_ = stays->why == WhyDark::not_allowed ? Dark::notAllowed : Dark::failed;
     return true;

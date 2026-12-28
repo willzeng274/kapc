@@ -73,6 +73,7 @@ void ControlHost::checkInput(net::Link& link, const net::Time now) {
     std::ranges::copy(injector_->modifiersDown(), std::back_inserter(letGo_));
     injector_->releaseAll();
     later_.clear();
+    lateSince_ = isLate_ ? lateSince_ : checkedAt_;
     isLate_ = true;
     waiting_ = false;
     expires_ = net::Time::max();
@@ -91,6 +92,9 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   }
   if (const auto reply = kapb::decode<InputAlive>(message)) {
     if (injector_ && waiting_ && reply->sequence == sequence_) {
+      lately_.longest =
+          std::max(lately_.longest, std::chrono::duration_cast<std::chrono::microseconds>(
+                                        now - (isLate_ ? lateSince_ : checkedAt_)));
       waiting_ = false;
       expires_ = checkedAt_ + kInputLimit;
       if (std::exchange(isLate_, false)) {
@@ -139,6 +143,7 @@ void ControlHost::pressAgain() {
 bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
   if (const auto press = kapb::decode<Press>(message)) {
     clicksLeftOut_ += press->down ? 1 : 0;
+    lately_.clicksLeftOut += press->down ? 1 : 0;
     return true;
   }
   if (isOneOf<Scroll, Pinch>(message)) {
@@ -181,6 +186,7 @@ void ControlHost::useLater(const net::Time now) {
 ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time now) {
   const auto used = useNow(message, now);
   if (used == Used::yes) {
+    ++lately_.used;
     usedAt_ = now;
   }
   return used;

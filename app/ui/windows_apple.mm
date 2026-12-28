@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 
 #include <chrono>
+#include <utility>
 
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
@@ -40,6 +41,7 @@ MainWindow::MainWindow(QWindow* const parent) : QQuickWindow{parent} {
     if (isShown && QGuiApplication::platformName() == QLatin1String{"cocoa"}) {
       auto* const view = (__bridge NSView*)reinterpret_cast<void*>(winId());
       view.window.titleVisibility = NSWindowTitleHidden;
+      showButtons();
     }
   });
   timer_.setInterval(kLookEvery);
@@ -51,6 +53,23 @@ MainWindow::MainWindow(QWindow* const parent) : QQuickWindow{parent} {
   });
   connect(this, &QWindow::activeChanged, this,
           [this] { isActive() ? timer_.start() : timer_.stop(); });
+}
+
+void MainWindow::setHasButtons(const bool on) {
+  if (std::exchange(hasButtons_, on) != on) {
+    showButtons();
+    emit hasButtonsChanged();
+  }
+}
+
+void MainWindow::showButtons() {
+  if (handle() == nullptr || QGuiApplication::platformName() != QLatin1String{"cocoa"}) {
+    return;
+  }
+  auto* const view = (__bridge NSView*)reinterpret_cast<void*>(winId());
+  for (const auto button : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton}) {
+    [view.window standardWindowButton:button].hidden = !hasButtons_;
+  }
 }
 
 int MainWindow::titleInset() {

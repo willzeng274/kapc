@@ -32,6 +32,9 @@ public:
   // Clicks that came too late there, since the last call.
   [[nodiscard]] std::uint32_t clicksLeftOut() { return std::exchange(clicksLeftOut_, 0); }
 
+  // Everything that was sent, since the last call.
+  [[nodiscard]] int sentLately() { return std::exchange(sent_, 0); }
+
   // Only the newest place is sent when the network is busy.
   void move(const Place& place, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
@@ -52,6 +55,7 @@ private:
   std::optional<desktop::Pointer> pointer_;
   std::optional<Place> place_; // Not sent yet.
   std::uint32_t clicksLeftOut_{};
+  int sent_{};
 };
 
 } // namespace session

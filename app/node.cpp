@@ -1,11 +1,15 @@
 #include "node.hpp"
 
+#include <desktop/wifi.hpp>
 #include <journal/journal.hpp>
 #include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <set>
+#include <thread>
 
 namespace app {
 namespace {
@@ -140,6 +144,16 @@ struct Node::Peer {
   };
   Applied applied;
   std::shared_ptr<const desktop::Pointer> pointer;
+  TroubleWatch trouble;
+  Trouble noted;
+  // As it was at the last note.
+  struct {
+    bool wasUsed{};
+    Time since{};
+    std::chrono::microseconds roundTrip{};
+    std::uint64_t sent{};
+    std::uint64_t lost{};
+  } note;
   Time since{};
   std::vector<std::pair<std::uint32_t, OnSettled>> settling;
   std::map<std::uint32_t, OnAnswer> asked;
@@ -172,6 +186,7 @@ Node::~Node() = default;
 void Node::changeSettings(const std::function<void(Settings&)>& change) {
   const auto before = settings_;
   change(settings_);
+  journal::setDetailed(settings_.detailedJournal);
   settings_.secret = before.secret;
   takeFromShared(before);
   endpoint_.beFoundAs(settings_.name);
@@ -786,7 +801,7 @@ void Node::run() {
     }
   }
   tellWhoWorks(now);
-  until = std::min(until, publish(now));
+  until = std::min({until, publish(now), noteUse(now)});
   if (std::ranges::any_of(
           peers_, [](const auto& each) { return pathTo(each.second->address) == Path::relay; })) {
     until = std::min(until, now + kLookOutsideEvery);
@@ -1487,6 +1502,23 @@ std::vector<Computer> Node::describe() {
       const auto statistics = link->statistics();
       computer.roundTrip = statistics.roundTrip;
       computer.megabits = statistics.bytesPerSecond * 8 / 1e6;
+      if (peer->applied.watch && !computer.paused.byThem) {
+        computer.trouble = peer->trouble.look(
+            {.quiet = computer.mayControl == true
+                          ? std::chrono::duration_cast<std::chrono::microseconds>(
+                                now - statistics.heardAt)
+                          : 0us,
+             .kilobits = computer.video.room,
+             .late = std::max(statistics.roundTrip, computer.video.delay)},
+            now);
+        if (std::exchange(peer->noted, computer.trouble) != computer.trouble) {
+          constexpr std::array<std::string_view, 4> kNames{"none", "silent", "narrow", "late"};
+          journal::write("trouble",
+                         {{"id", idOf(peer->key)},
+                          {"what", kNames.at(static_cast<std::size_t>(computer.trouble.what))},
+                          {"amount", computer.trouble.amount}});
+        }
+      }
     }
   }
   for (auto& computer : result) {
@@ -1498,6 +1530,82 @@ std::vector<Computer> Node::describe() {
     }
   }
   return result;
+}
+
+Time Node::noteUse(const Time now) {
+  constexpr auto kNoteEvery = 1s;
+  constexpr auto kNoteWifiEvery = 30s;
+  if (now < noteAt_) {
+    return noteAt_;
+  }
+  bool isAnyUsed = false;
+  for (const auto& [id, peer] : peers_) {
+    const auto* const link = endpoint_.link(id);
+    if (link == nullptr || !peer->session) {
+      continue;
+    }
+    auto& session = *peer->session;
+    auto& note = peer->note;
+    const bool uses = peer->applied.watch || peer->applied.control;
+    const bool isUsed = uses || session.isWatched() || session.isControlled();
+    isAnyUsed |= isUsed;
+    if (isUsed != note.wasUsed) {
+      note.wasUsed = isUsed;
+      if (isUsed) {
+        note.since = now;
+        journal::write("session_started", {{"id", idOf(peer->key)},
+                                           {"we_use_it", uses},
+                                           {"route", app::nameOf(pathTo(peer->address))}});
+      } else {
+        journal::write("session_ended", {{"id", idOf(peer->key)}, {"after_ms", now - note.since}});
+      }
+    }
+    if (!isUsed || !journal::isDetailed()) {
+      continue;
+    }
+    const auto statistics = link->statistics();
+    const auto video = session.viewer().statistics(now);
+    const auto used = session.usedLately();
+    const auto change = statistics.roundTrip - note.roundTrip;
+    journal::write("second", {{"id", idOf(peer->key)},
+                              {"we_use_it", uses},
+                              {"round_trip_ms", statistics.roundTrip},
+                              {"changed_ms", change < 0us ? -change : change},
+                              {"queue_ms", statistics.waiting},
+                              {"heard_ms", now - statistics.heardAt},
+                              {"room_kbps", std::llround(statistics.bytesPerSecond * 8 / 1000)},
+                              {"sent", statistics.packetsSent - note.sent},
+                              {"lost", statistics.packetsLost - note.lost},
+                              {"unsent_input", link->unsent(net::Stream::input)},
+                              {"unsent_video", link->unsent(net::Stream::video)},
+                              {"unsent_other", link->unsent(net::Stream::control) +
+                                                   link->unsent(net::Stream::bulk)},
+                              {"input_sent", session.controller().sentLately()},
+                              {"input_used", used.used},
+                              {"input_ms", used.longest},
+                              {"clicks_left_out", used.clicksLeftOut},
+                              {"pictures", video.pictures},
+                              {"picture_kbps", video.bytes * 8 / 1000},
+                              {"picture_ms", video.delay}});
+    note.roundTrip = statistics.roundTrip;
+    note.sent = statistics.packetsSent;
+    note.lost = statistics.packetsLost;
+  }
+  if (isAnyUsed && journal::isDetailed() && now >= noteWifiAt_) {
+    noteWifiAt_ = now + kNoteWifiEvery;
+    std::thread{[] { // The system can take its time.
+      if (const auto wifi = desktop::currentWifi()) {
+        journal::write("wifi", {{"channel", wifi->channel},
+                                {"ghz", wifi->gigahertz},
+                                {"signal_dbm", wifi->signal},
+                                {"noise_dbm", wifi->noise},
+                                {"mbps", wifi->megabits}});
+      }
+    }}
+        .detach();
+  }
+  noteAt_ = now + kNoteEvery;
+  return isAnyUsed ? noteAt_ : Time::max();
 }
 
 Time Node::publish(const Time now) {

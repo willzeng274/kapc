@@ -19,14 +19,17 @@ SessionBar {
 
     place: FloatingWindow.Bottom
     floating: device !== null && device.state !== Device.Asking
-    dotColor: isShown ? Theme.color.online : Theme.color.busy
+    readonly property string trouble: isShown ? device.trouble : ""
+
+    dotColor: isShown && !trouble ? Theme.color.online : Theme.color.busy
     dotName: isShown ? qsTr("Connected") : qsTr("Not shown now")
     text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
+        : trouble ? trouble
         : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
         : device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
         : device?.whoWorks ? qsTr("%1, %2").arg(device.name).arg(device.whoWorks)
         : device?.name ?? ""
-    textColor: isKeyboardKept || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
+    textColor: isKeyboardKept || trouble || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
 
     BarDivider {}
     ActionButton {

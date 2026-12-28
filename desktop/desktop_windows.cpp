@@ -6,6 +6,7 @@
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
+#include <desktop/wifi.hpp>
 
 #include <windows.h>
 
@@ -235,6 +236,10 @@ bool isLocked() {
 }
 
 } // namespace
+
+std::optional<Wifi> currentWifi() {
+  return {};
+}
 
 Status currentStatus() {
   static const auto system = systemName();

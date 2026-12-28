@@ -188,6 +188,21 @@ QString Device::whyDark() const {
   return {};
 }
 
+QString Device::trouble() const {
+  const auto& [what, amount] = computer_.trouble;
+  switch (what) {
+  case app::Trouble::What::none:
+    return {};
+  case app::Trouble::What::silent:
+    return tr("Waiting for %1…").arg(name());
+  case app::Trouble::What::narrow:
+    return tr("Slow connection, %1 Mbit/s").arg(amount / 1000.0, 0, 'f', 1);
+  case app::Trouble::What::late:
+    return tr("Slow, %1 ms").arg(amount);
+  }
+  return {};
+}
+
 QVariantMap Device::statistics() const {
   const auto& video = computer_.video;
   return {{QStringLiteral("width"), video.size.width},

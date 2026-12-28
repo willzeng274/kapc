@@ -38,6 +38,7 @@ struct ViewerStatistics {
   bool inHardware{};
   // How long a recent picture took from the other screen to here.
   std::chrono::microseconds delay{};
+  int room{}; // Kilobits per second that the other computer can send. 0 if it did not say.
   bool operator==(const ViewerStatistics&) const = default;
 };
 

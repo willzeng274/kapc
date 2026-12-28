@@ -1,12 +1,17 @@
 #include <journal/journal.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
 #include <mutex>
 #include <sstream>
 #include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace journal {
 namespace {
@@ -15,23 +20,59 @@ namespace fs = std::filesystem;
 
 class File {
 public:
+  ~File() { close(); }
   void open(const fs::path& path, const std::size_t largest) {
-    const std::scoped_lock lock{mutex_};
+    close();
     path_ = path;
     largest_ = largest;
     std::error_code ignored;
     fs::create_directories(path.parent_path(), ignored);
     start();
+    isOpen_ = out_.is_open();
+    if (isOpen_) {
+      thread_ = std::thread{[this] { run(); }};
+    }
   }
   void close() {
-    const std::scoped_lock lock{mutex_};
+    {
+      const std::scoped_lock lock{mutex_};
+      isOpen_ = false;
+      changed_.notify_one();
+    }
+    if (thread_.joinable()) {
+      thread_.join();
+    }
     out_.close();
   }
-  void write(const std::string& line) {
+  void write(std::string line) {
+    constexpr std::size_t kMostWaiting = 10'000; // While the disk hangs.
     const std::scoped_lock lock{mutex_};
-    if (!out_.is_open()) {
-      return;
+    if (isOpen_ && lines_.size() < kMostWaiting) {
+      lines_.push_back(std::move(line));
+      changed_.notify_one();
     }
+  }
+
+private:
+  void run() {
+    std::unique_lock lock{mutex_};
+    while (isOpen_ || !lines_.empty()) {
+      if (lines_.empty()) {
+        changed_.wait(lock);
+        continue;
+      }
+      const auto lines = std::exchange(lines_, {});
+      lock.unlock();
+      for (const auto& line : lines) {
+        add(line);
+      }
+      out_ << std::flush; // It matters most right before a crash.
+      lock.lock();
+    }
+  }
+
+  // The rest is only used by the thread while there is one.
+  void add(const std::string& line) {
     if (size_ + line.size() > largest_) {
       out_.close();
       auto before = path_;
@@ -40,12 +81,9 @@ public:
       fs::rename(path_, before, ignored);
       start();
     }
-    out_ << line << std::flush; // It matters most right before a crash.
+    out_ << line;
     size_ += line.size();
   }
-
-private:
-  // The lock has to be held.
   void start() {
     std::error_code error;
     const auto size = fs::file_size(path_, error);
@@ -53,12 +91,19 @@ private:
     out_.open(path_, std::ios::app);
   }
 
-  std::mutex mutex_;
+  std::mutex mutex_; // For these.
+  std::condition_variable changed_;
+  std::vector<std::string> lines_;
+  bool isOpen_{};
+
   fs::path path_;
   std::size_t largest_{};
   std::size_t size_{};
   std::ofstream out_;
+  std::thread thread_;
 };
+
+std::atomic<bool> detailed{true};
 
 File& file() {
   static File only;
@@ -88,7 +133,14 @@ void write(const std::string_view what, const std::initializer_list<Field> field
     line.append(" ").append(field.name).append("=").append(toWord(field.value));
   }
   line += '\n';
-  file().write(line);
+  file().write(std::move(line));
+}
+
+void setDetailed(const bool on) {
+  detailed = on;
+}
+bool isDetailed() {
+  return detailed;
 }
 
 std::string toText(const std::chrono::system_clock::time_point time) {

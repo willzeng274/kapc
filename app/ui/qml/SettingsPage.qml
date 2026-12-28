@@ -99,6 +99,12 @@ Flickable {
                 on: page.updates.automatic
                 onAsked: on => page.updates.automatic = on
             }
+            ToggleRow {
+                text: qsTr("Detailed log")
+                hint: qsTr("Writes down how fast everything was, and never what you type, copy or see. It stays on this device")
+                on: page.preferences.detailedJournal
+                onAsked: on => page.preferences.detailedJournal = on
+            }
             FormRow {
                 visible: page.updates.works
                 text: qsTr("Version %1").arg(Qt.application.version)

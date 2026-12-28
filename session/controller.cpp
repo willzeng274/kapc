@@ -41,6 +41,7 @@ void Controller::move(const Place& place, net::Link& link) {
 
 void Controller::sendMove(net::Link& link) {
   if (const auto place = std::exchange(place_, std::nullopt)) {
+    ++sent_;
     send(Move{.screen = place->screen, .x = scaled(place->x), .y = scaled(place->y)},
          net::Stream::input, link);
   }
@@ -48,6 +49,7 @@ void Controller::sendMove(net::Link& link) {
 
 void Controller::button(const input::Button button, const bool down, const int clicks,
                         net::Link& link) {
+  ++sent_;
   sendMove(link); // It has to be in the right place.
   send(Press{.button = static_cast<Button>(button),
              .down = down,
@@ -56,11 +58,13 @@ void Controller::button(const input::Button button, const bool down, const int c
 }
 
 void Controller::key(const input::Key key, const bool down, net::Link& link) {
+  ++sent_;
   sendMove(link);
   send(Type{.key = key, .down = down}, net::Stream::input, link);
 }
 
 void Controller::write(const std::string& text, net::Link& link) {
+  ++sent_;
   sendMove(link);
   for (std::size_t at = 0; at < text.size();) {
     auto end = std::min(at + kMostAtOnce, text.size());
@@ -73,6 +77,7 @@ void Controller::write(const std::string& text, net::Link& link) {
 }
 
 void Controller::scroll(const int right, const int down, const bool smooth, net::Link& link) {
+  ++sent_;
   sendMove(link);
   send(Scroll{.right = right, .down = down, .smooth = smooth}, net::Stream::input, link);
 }

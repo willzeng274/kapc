@@ -59,6 +59,7 @@ struct Settings {
   bool sound{true};
   bool virtualScreen{};
   bool background{true}; // Others can reach this computer while the window is closed.
+  bool detailedJournal{true};
   Stream stream{};
   session::Prefer prefer{session::Prefer::either};
   Shortcuts shortcuts{defaultShortcuts()};

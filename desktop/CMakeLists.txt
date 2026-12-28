@@ -2,7 +2,7 @@ if(APPLE)
   add_library(desktop STATIC desktop_apple.mm)
   target_compile_options(desktop PRIVATE -fobjc-arc)
   target_link_libraries(
-    desktop PUBLIC "-framework AVFoundation" "-framework AppKit" "-framework IOKit"
+    desktop PUBLIC "-framework AVFoundation" "-framework AppKit" "-framework CoreWLAN" "-framework IOKit"
                    "-framework ServiceManagement"
   )
 elseif(WIN32)
