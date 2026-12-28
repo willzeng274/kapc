@@ -14,6 +14,11 @@
 #include <iostream>
 
 int main(int count, char** arguments) {
+#ifdef Q_OS_MACOS
+  // Or it asks to be in front. macOS does that once the first window is shown, which can be the
+  // small bar, hours later while someone writes in another program.
+  qputenv("QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM", "1");
+#endif
   QGuiApplication application{count, arguments};
   QGuiApplication::setApplicationName(QStringLiteral("kapc"));
   QGuiApplication::setApplicationVersion(QStringLiteral(KAPC_VERSION));

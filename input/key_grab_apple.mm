@@ -24,8 +24,12 @@ struct KeyGrab::State {
   static CGEventRef onEvent(CGEventTapProxy, const CGEventType type, const CGEventRef event,
                             void* const context) {
     auto& state = *static_cast<State*>(context);
-    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+    // The other reason is that this program did it. On again without anyone who answers, it would
+    // hold up every key for a second.
+    if (type == kCGEventTapDisabledByTimeout) {
       CGEventTapEnable(state.tap, true);
+    }
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
       return event;
     }
     return state.reader.read(type, event) ? nullptr : event;

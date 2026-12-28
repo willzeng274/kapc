@@ -108,6 +108,43 @@ bool waitUntil(const std::function<bool()>& happened) {
   return true;
 }
 
+// An app that opens a menu also puts its window above all others. This puts the one that the person
+// uses back where it was.
+class Order {
+public:
+  Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier}, top_{top()} {}
+  ~Order() {
+    const bool isStillThere =
+        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_;
+    // Windows of our own can only be moved on the main thread.
+    if (top_ != app_ || app_ == getpid() || !isStillThere || top() == app_) {
+      return;
+    }
+    const Node app{CFBridgingRelease(AXUIElementCreateApplication(app_))};
+    if (const id window = valueOf(app, @"AXFocusedWindow"); isElement(window)) {
+      AXUIElementPerformAction(Node{window}.get(), CFSTR("AXRaise"));
+    }
+  }
+  Order(const Order&) = delete;
+  Order& operator=(const Order&) = delete;
+
+private:
+  // The program with the first ordinary window.
+  static pid_t top() {
+    NSArray* const all = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+    for (NSDictionary* const each in all) {
+      if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0) {
+        return [each[(__bridge NSString*)kCGWindowOwnerPID] intValue];
+      }
+    }
+    return 0;
+  }
+
+  pid_t app_;
+  pid_t top_;
+};
+
 // Of a choice, once it is open.
 std::optional<Node> openMenuOf(const Node& choice) {
   for (const auto& each : nodesIn(valueOf(choice, @"AXChildren"))) {
@@ -317,6 +354,10 @@ public:
       throw Problem{"this is a choice, so fill it with one of these: " + all};
     };
     const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
+    std::optional<Order> order;
+    if (act == Act::press || act == Act::menu || isChoice) {
+      order.emplace();
+    }
     switch (act) {
     case Act::press: {
       if (isChoice) {

@@ -1,6 +1,7 @@
 #include <session/elements_host.hpp>
 
 #include <image/image.hpp>
+#include <input/key_guard.hpp>
 
 #include "send.hpp"
 
@@ -390,7 +391,19 @@ struct ElementsHost::Tools {
   const MakeHands& makeHands;
   Work& work;
   std::unique_ptr<behind::Hands> made{};
+  std::optional<input::KeyGuard> guard{};
 
+  // Before something is done in a window behind others.
+  void keepKeyboard(const std::uint32_t window) {
+    const auto found = memory.find(window);
+    if (!found || found->isFront || found->process == 0) {
+      return;
+    }
+    if (!guard) {
+      guard.emplace();
+    }
+    guard->watch(static_cast<int>(found->process));
+  }
   behind::Hands& hands() {
     if (!made) {
       made = makeHands();
@@ -574,6 +587,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
                      tools.work.typedAt}
                   .run(text);
             } else {
+              if (what != What::focus) { // That comes to the front.
+                tools.keepKeyboard(window);
+              }
               reader.act(window, element, static_cast<elements::Act>(what), text);
             }
             return sorry(number, {});
@@ -621,6 +637,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
                                                  .top = top + static_cast<int>(at.y * height)});
             } else {
               tools.show(window, std::nullopt);
+            }
+            if (what != InWindow::front) {
+              tools.keepKeyboard(window);
             }
             switch (what) {
             case InWindow::click:
