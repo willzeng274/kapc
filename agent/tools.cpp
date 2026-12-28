@@ -60,20 +60,33 @@ json tool(const char* const name, const char* const description,
 
 json tools(const bool withPorts) {
   const auto device = text("device", "Name or id");
+  const Field element{"element", {{"type", {"integer", "object"}}}};
+  const Field part{"part", object({number("x"), number("y"), number("width"), number("height")})};
   const Field steps{
       "steps",
       {{"type", "array"},
        {"items",
         object(
-            {optional({"click", object({number("x"), number("y"),
-                                        optional(text("button", "left, right or middle")),
-                                        optional(number("times", "2 for a double click"))})}),
+            {optional(
+                 {"click", object({optional(number("x")), optional(number("y")), optional(element),
+                                   optional(text("button", "left, right or middle")),
+                                   optional(number("times", "2 for a double click"))})}),
              optional({"move", object({number("x"), number("y")})}),
              optional({"drag", object({number("x"), number("y"), number("to_x"), number("to_y")})}),
              optional({"scroll", object({number("x"), number("y"),
                                          optional(number("down", "Steps, negative for up")),
                                          optional(number("right"))})}),
-             optional(text("write", "Text at the cursor. A new line presses enter")),
+             optional({"fill", object({element, text("text", "In place of what is in it")})}),
+             optional({"write",
+                       {{"type", {"string", "object"}},
+                        {"description", "Text at the cursor. A new line presses enter. As "
+                                        "{element, text}, it stops if something else gets the "
+                                        "keyboard"}}}),
+             optional({"secret", object({element, text("name", "Of a password that you never see. "
+                                                               "It goes into a password field")})}),
+             optional({"wait", object({optional(element), optional(part),
+                                       choice("gone", "Until the element is not there", false),
+                                       optional(number("seconds", "At most. 5 if left out"))})}),
              optional(text("press", "Keys together, like enter or cmd+shift+t"))})}}};
 
   auto all = json::array(
@@ -85,13 +98,22 @@ json tools(const bool withPorts) {
             "Takes a picture of the screen. With part, only of that place in the last whole one, "
             "which is cheaper and can be sharper.",
             {device, optional(number("screen", "From devices. The last one if left out")),
-             optional(
-                 {"part", object({number("x"), number("y"), number("width"), number("height")})})}),
+             optional(part)}),
+       tool("read",
+            "Lists the windows, or what is in one, as text with numbers. That is surer than a "
+            "picture, and later only what changed. Works for apps behind others too.",
+            {device, optional(number("window", "From the list")),
+             choice("all", "Everything again", false)}),
        tool(
            "use",
            "Does steps on the screen in order, one thing in each, and returns a picture once it is "
-           "calm. Give all steps at once that do not depend on what the ones before show.",
-           {device, steps}),
+           "calm. Give all steps at once that do not depend on what the ones before show. An "
+           "element is its number in the window, or {name, role, app, steady_ms, seconds}, all "
+           "optional, which waits until there is one like this. Without app, it is in the "
+           "window, or the app in front. wait is for an element, or a change in part or anywhere.",
+           {device, steps,
+            optional(number("window", "That the elements are in. Then you get what changed "
+                                      "in it as text"))}),
        tool("stop", "Stops using a device now. Happens by itself after a minute.", {device}),
        tool("run",
             "Runs a command in the person's shell there, PowerShell on Windows. It goes on when "

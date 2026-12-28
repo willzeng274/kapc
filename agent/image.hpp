@@ -28,6 +28,8 @@ struct Part {
 
 // Whether someone would see no difference. What compressing a video changes does not count.
 [[nodiscard]] bool looksSame(const video::Picture& before, const video::Picture& after);
+[[nodiscard]] bool looksSame(const video::Picture& before, const video::Picture& after,
+                             const Part& part);
 
 [[nodiscard]] std::string toBase64(const std::string& bytes);
 

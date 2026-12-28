@@ -82,6 +82,24 @@ public:
   void move(const std::string& device, const Point& to);
   void click(const std::string& device, const Point& at, input::Button button, int times);
   void drag(const std::string& device, const Point& from, const Point& to);
+  // What is in the windows. The person there allows it together with the screen.
+  [[nodiscard]] std::vector<elements::Window> windows(const std::string& device);
+  [[nodiscard]] elements::Tree read(const std::string& device, std::uint32_t window);
+  // With an element of a window that was read before.
+  void act(const std::string& device, std::uint32_t window, std::uint32_t element,
+           elements::Act what, const std::string& text = {});
+  // Presses keys only while that element has the keyboard. A secret only goes into a password
+  // field.
+  void type(const std::string& device, std::uint32_t window, std::uint32_t element,
+            const std::string& text, bool isSecret);
+  // The device looks by itself, so that nothing is too late because of the network.
+  using Wanted = session::ElementsGuest::Wanted;
+  using Awaited = session::ElementsGuest::Awaited;
+  [[nodiscard]] Awaited await(const std::string& device, const Wanted& wanted);
+  // Waits until the picture is as someone wants it. False if none was in time.
+  using IsWanted = std::function<bool(const video::Picture& now)>;
+  [[nodiscard]] bool awaitPicture(const std::string& device, std::chrono::milliseconds most,
+                                  const IsWanted& isWanted);
   // In steps of a mouse wheel.
   void scroll(const std::string& device, const Point& at, int right, int down);
   void write(const std::string& device, const std::string& text);
@@ -113,6 +131,11 @@ private:
   void use(const net::Key& key, bool controls);
   void control(const std::string& device,
                std::function<void(session::Controller&, net::Link&, std::uint32_t)> what);
+  // Whether the screen is calm now. Nothing if there was no answer.
+  std::optional<bool> settle(const net::Key& key, std::unique_lock<std::mutex>& lock);
+  // Waits that much longer than usual.
+  [[nodiscard]] session::ElementsGuest::Content
+  ask(const net::Key& key, const app::Node::Ask& question, std::chrono::milliseconds longer = {});
   bool waitFor(std::unique_lock<std::mutex>& lock, const std::function<bool()>& happened);
 
   const Options options_;

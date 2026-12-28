@@ -109,15 +109,19 @@ Image toImage(const video::Picture& picture, const Part& part) {
 }
 
 bool looksSame(const video::Picture& before, const video::Picture& after) {
+  return looksSame(before, after, all(before));
+}
+
+bool looksSame(const video::Picture& before, const video::Picture& after, const Part& part) {
   if (before.size() != after.size()) {
     return false;
   }
   constexpr int kCell = 8;  // Pixels. About a letter, so that a single new one counts.
   constexpr int kNoise = 5; // Of 255
   const auto along = [](const int side) { return std::max(1, side / kCell); };
-  const video::Size cells{along(before.size().width), along(before.size().height)};
+  const video::Size cells{along(part.width), along(part.height)};
   return std::ranges::equal(
-      scale(before, all(before), cells), scale(after, all(after), cells),
+      scale(before, part, cells), scale(after, part, cells),
       [](const int one, const int other) { return std::abs(one - other) <= kNoise; });
 }
 

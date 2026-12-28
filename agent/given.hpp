@@ -14,6 +14,8 @@ namespace agent {
 [[nodiscard]] std::string textIn(const nlohmann::json& given, const char* name);
 [[nodiscard]] std::int64_t numberIn(const nlohmann::json& given, const char* name,
                                     std::int64_t otherwise);
+// As windows and elements have it.
+[[nodiscard]] std::uint32_t idIn(const nlohmann::json& given, const char* name);
 [[nodiscard]] bool isIn(const nlohmann::json& given, const char* name, bool otherwise);
 [[nodiscard]] std::uint16_t portIn(const nlohmann::json& given, const char* name);
 [[nodiscard]] input::Button buttonIn(const nlohmann::json& given);

@@ -20,6 +20,10 @@ namespace {
 struct Log {
   std::mutex mutex;
   std::vector<std::string> lines;
+  // How the app is.
+  std::atomic<bool> hasPassword{};
+  std::atomic<bool> showsPassword{};
+  std::atomic<bool> isLate{}; // Its button is not there yet.
   void add(const std::string& line) {
     const std::scoped_lock lock{mutex};
     lines.push_back(line);
@@ -53,6 +57,68 @@ private:
   Log& log_;
 };
 
+// An app with a field and a button that adds what is in the field.
+class Notes final : public elements::Reader {
+public:
+  explicit Notes(Log& log) : log_{log} {}
+  std::vector<elements::Window> windows() override {
+    return {{.id = 5, .app = "Notes", .title = "All", .isFront = true}};
+  }
+  elements::Tree read(std::uint32_t) override {
+    using elements::Role;
+    elements::Tree tree{
+        .elements = {{.id = 1, .role = Role::window, .name = "All"},
+                     {.id = 2, .parent = 1, .role = Role::field, .value = text_, .canFill = true}}};
+    if (!log_.isLate) {
+      tree.elements.push_back(
+          {.id = 3, .parent = 1, .role = Role::button, .name = "Add", .canPress = true});
+    }
+    if (log_.hasPassword) {
+      tree.elements.push_back({.id = 4,
+                               .parent = 1,
+                               .role = log_.showsPassword ? Role::field : Role::password,
+                               .name = "Password",
+                               .value = log_.showsPassword ? password_ : std::string{},
+                               .canFill = true});
+    }
+    for (std::uint32_t id = 10; id < 40; ++id) {
+      tree.elements.push_back({.id = id, .parent = 1, .role = Role::row, .name = "An old note"});
+    }
+    for (std::uint32_t at = 0; at < notes_.size(); ++at) {
+      tree.elements.push_back({.id = 100 + at, .parent = 1, .role = Role::row, .name = notes_[at]});
+    }
+    return tree;
+  }
+  void act(std::uint32_t, const std::uint32_t element, const elements::Act act,
+           const std::string& text) override {
+    if (element == 2 && act == elements::Act::fill) {
+      text_ = text;
+    } else if (element == 4 && act == elements::Act::fill) {
+      password_ = text;
+      log_.add("password " + text);
+    } else if (element == 3 && act == elements::Act::press) {
+      notes_.push_back(std::exchange(text_, {}));
+    } else if (element == 3 && act == elements::Act::menu) {
+      log_.add("menu");
+    } else {
+      throw elements::Problem{"the app cannot do this with it"};
+    }
+  }
+
+  Field field(std::uint32_t, const std::uint32_t element) override {
+    using elements::Role;
+    return {.role = element == 4 && !log_.showsPassword ? Role::password : Role::field,
+            .hasKeyboard = element == 2};
+  }
+  std::string keyboardOwner() override { return "field in Notes"; }
+
+private:
+  Log& log_;
+  std::string password_;
+  std::string text_;
+  std::vector<std::string> notes_;
+};
+
 // A device whose person allows what a test wants.
 struct Device {
   Log log;
@@ -79,24 +145,23 @@ struct Device {
   }
   session::Session::Parts parts() {
     const auto silence = [](const auto&) { return std::make_shared<int>(); };
-    return {.wake = {},
-            .onPicture = {},
-            .take =
-                [](const auto& wanted, const auto& onPicture) {
-                  const video::Size size =
-                      wanted.screen == 7 ? video::Size{640, 360} : video::Size{320, 180};
-                  onPicture(video::fromPixels(
-                      std::vector<std::uint32_t>(static_cast<std::size_t>(size.width * size.height),
-                                                 0xFF336699),
-                      size));
-                  return std::make_shared<session::ScreenHost::Pictures>();
-                },
-            .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
-            .look = [] { return std::nullopt; },
-            .devices = {.system = silence,
-                        .microphone = silence,
-                        .speaker = silence,
-                        .voice = silence}};
+    return {
+        .wake = {},
+        .onPicture = {},
+        .take =
+            [](const auto& wanted, const auto& onPicture) {
+              const video::Size size =
+                  wanted.screen == 7 ? video::Size{640, 360} : video::Size{320, 180};
+              onPicture(video::fromPixels(
+                  std::vector<std::uint32_t>(static_cast<std::size_t>(size.width * size.height),
+                                             0xFF336699),
+                  size));
+              return std::make_shared<session::ScreenHost::Pictures>();
+            },
+        .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
+        .look = [] { return std::nullopt; },
+        .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
+        .makeReader = [this] { return std::make_unique<Notes>(log); }};
   }
   void allow(const session::May& may) {
     node.tell([may](app::Node& each) {
@@ -167,7 +232,7 @@ TEST_CASE("an agent finds out what it can do") {
   CHECK(start["capabilities"].contains("tools"));
   CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
   const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
-  CHECK(tools.size() == 9);
+  CHECK(tools.size() == 10);
   // Before 2026-07-28 both agreed on a version first, and since then each message has one.
   CHECK(pair.ask("initialize", {{"protocolVersion", "1999-01-01"}})["result"]["protocolVersion"] ==
         "2025-11-25");
@@ -328,6 +393,160 @@ TEST_CASE("several things are done at once, and only shown if something changed"
   CHECK(use({{{"dance", 1}}})["isError"] == true);
   CHECK(use({7})["isError"] == true);
 }
+
+TEST_CASE("an agent can read a window and use what is in it by number") {
+  Pair pair;
+  pair.join();
+  CHECK(pair.call("read", {{"device", "Laptop"}})["isError"] == true);
+  pair.laptop.allow({});
+  const auto read = [&](json given) {
+    given["device"] = "Laptop";
+    return Pair::textOf(pair.call("read", given));
+  };
+  CHECK(read({}) == "5 Notes: All (in front)\n");
+  const auto all = read({{"window", 5}});
+  CHECK(all.starts_with("1 window All\n 2 field\n 3 button Add\n 10 row An old note\n"));
+  CHECK(read({{"window", 5}}) == "Nothing changed in this window.");
+  CHECK(read({{"window", 5}, {"all", true}}) == all);
+
+  const auto use = [&](const json& steps, const bool withWindow = true) {
+    json given{{"device", "Laptop"}, {"steps", steps}};
+    if (withWindow) {
+      given["window"] = 5;
+    }
+    return pair.call("use", given);
+  };
+  const json write{{"fill", {{"element", 2}, {"text", "Buy milk"}}}};
+  CHECK(Pair::textOf(use(json::array({write}))) == "~ 2 field = Buy milk\n");
+  CHECK(Pair::textOf(use({{{"click", {{"element", 3}}}}})) == "~ 2 field\n+ 100 row Buy milk\n");
+  use({{{"click", {{"element", 3}, {"button", "right"}}}}});
+  CHECK(pair.laptop.log.has("menu"));
+
+  const auto failed = use({write, {{"click", {{"element", 2}}}}});
+  CHECK(failed["isError"] == true);
+  CHECK(Pair::textOf(failed) == "Step 2 did not work. It did not work, because the app cannot do "
+                                "this with it. Those before it were done.");
+  CHECK(use(json::array({write}), false)["isError"] == true);
+  pair.laptop.allow({.input = false});
+  CHECK(use(json::array({write}))["isError"] == true);
+}
+
+TEST_CASE("an agent can wait for something in the middle of its steps") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  auto& log = pair.laptop.log;
+  const auto use = [&](const json& steps) {
+    return pair.call("use", {{"device", "Laptop"}, {"steps", steps}});
+  };
+  const json add{{"role", "button"}, {"name", "add"}};
+  log.isLate = true;
+  std::thread later{[&] {
+    std::this_thread::sleep_for(200ms);
+    log.isLate = false;
+  }};
+  // Without a window, because the element says where it is.
+  auto done = use({{{"wait", {{"element", add}}}},
+                   {{"write", {{"element", {{"role", "field"}}}, {"text", "Milk"}}}},
+                   {{"click", {{"element", add}}}}});
+  later.join();
+  CHECK(!done.contains("isError"));
+  CHECK(log.has("write Milk"));
+  CHECK(Pair::textOf(done).find("row") != std::string::npos);
+
+  const json never{{"wait", {{"element", {{"name", "Remove"}}}, {"seconds", 0}}}};
+  done = use({never, {{"write", "not this"}}});
+  CHECK(done["content"][0]["text"] ==
+        "Step 1 waited, but it did not happen in time. Those after it were not done.\n");
+  CHECK(!log.has("write not this"));
+  CHECK(!use(json::array({{{"wait", {{"element", {{"name", "Remove"}}}, {"gone", true}}}}}))
+             .contains("isError"));
+  CHECK(use(json::array({{{"wait", {{"element", {{"role", "nonsense"}}}}}}}))["isError"] == true);
+  CHECK(use(json::array({{{"wait", {{"element", json::object()}}}}}))["isError"] == true);
+
+  // The picture of this device never changes.
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  const json part{{"x", 1}, {"y", 1}, {"width", 50}, {"height", 50}};
+  done = use(json::array({{{"wait", {{"part", part}, {"seconds", 0}}}}}));
+  CHECK(done["content"][0]["text"] == "Step 1 waited, but it did not happen in time.\n");
+}
+
+TEST_CASE("a secret gets into a password field, and never into an answer") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({.shell = true});
+  auto& log = pair.laptop.log;
+  log.hasPassword = true;
+  const std::string secret = "hünter2\\\"x";
+  agent::Server server{pair.devices,
+                       {},
+                       agent::Server::Ports::none,
+                       [&](const std::string& name) {
+                         if (name != "github" && name != "user") {
+                           throw agent::Problem{"There is no such secret."};
+                         }
+                         return secret;
+                       },
+                       {"user"}};
+  std::string answers;
+  const auto call = [&](const std::string& tool, json given) {
+    given["device"] = "Laptop";
+    const json params{{"name", tool}, {"arguments", given}};
+    const json message{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", params}};
+    const auto result = json::parse(*server.handle(message.dump()))["result"];
+    for (const auto& each : result["content"]) {
+      answers += each.contains("text") ? each["text"].get<std::string>() : std::string{};
+    }
+    return result;
+  };
+  const auto put = [&](const std::string& name, const json& element) {
+    return call("use",
+                {{"window", 5}, {"steps", {{{"secret", {{"name", name}, {"element", element}}}}}}});
+  };
+  static_cast<void>(call("read", {{"window", 5}}));
+  CHECK(!put("github", {{"role", "password"}}).contains("isError"));
+  CHECK(log.has("password " + secret));
+  CHECK(!call("look", {}).contains("isError"));
+
+  CHECK(put("github", 2)["isError"] == true); // Everyone can read this one.
+  CHECK(!log.has("write " + secret));
+  CHECK(put("other", 4)["isError"] == true);
+  CHECK(!put("user", 2).contains("isError")); // The owner allowed it.
+  CHECK(log.has("write " + secret));
+
+  log.showsPassword = true; // As the eye next to it does.
+  CHECK(put("github", 4)["isError"] == true);
+  CHECK(Pair::textOf(call("read", {{"window", 5}, {"all", true}})).find("field Password = •••") !=
+        std::string::npos);
+  const auto picture = call("look", {});
+  CHECK(picture["isError"] == true);
+  CHECK(picture["content"].size() == 1);
+  CHECK(call("look", {{"part", {{"x", 1}, {"y", 1}}}})["isError"] == true);
+#ifndef _WIN32 // Wine has no shell that works.
+  CHECK(
+      Pair::textOf(call("run", {{"command", "printf '%s' '" + secret + "'"}})).starts_with("•••"));
+#endif
+  log.showsPassword = false;
+  CHECK(!call("look", {}).contains("isError"));
+  CHECK(answers.find("nter2") == std::string::npos);
+}
+
+#ifndef _WIN32
+TEST_CASE("a secret comes from a command, and only its name goes to it") {
+  const auto get = agent::Secrets::from("printf '%s\\n'");
+  CHECK(get("op://Personal/GitHub/password") == "op://Personal/GitHub/password");
+  for (const auto* const name : {"", "-x", "a'; echo b; '", "$HOME", "`id`", "a\nb"}) {
+    CAPTURE(name);
+    CHECK_THROWS_AS(static_cast<void>(get(name)), agent::Problem);
+  }
+  try {
+    static_cast<void>(agent::Secrets::from("echo half; false")("x"));
+    FAIL("It did not work.");
+  } catch (const agent::Problem& problem) {
+    CHECK(std::string{problem.what()} == "The secret x could not be read.");
+  }
+}
+#endif
 
 TEST_CASE("a part of the screen can be looked at") {
   Pair pair;

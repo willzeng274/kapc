@@ -2,7 +2,7 @@
 include(Json)
 include(StbImageWrite)
 
-add_library(agent_core STATIC answers.cpp calls.cpp devices.cpp given.cpp image.cpp keys.cpp server.cpp tools.cpp)
+add_library(agent_core STATIC answers.cpp calls.cpp devices.cpp given.cpp image.cpp keys.cpp outline.cpp secrets.cpp server.cpp tools.cpp)
 target_include_directories(agent_core PUBLIC .)
 target_compile_definitions(agent_core PRIVATE KAPC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(

@@ -54,6 +54,12 @@ The folder keeps its key and its devices, so each folder is one agent. Devices o
 
 With `use`, an agent gives several steps at once, such as a click, some text and enter, and gets one picture at the end, or a short answer if nothing changed. With `look` it can also see only a part of the screen. Both keep the number of tokens small that a model has to read.
 
+With `read`, it gets what is in a window as text, with a number for each button, field and text, and later only what changed. `use` can then press a button or fill a field by its number, also in a window behind others and without moving the mouse. This comes from what the system tells screen readers: Accessibility on macOS, UI Automation on Windows and AT-SPI on Linux. Whoever may see the screen may read it, and whoever may use the mouse and keyboard may use it. What is in password fields is never sent. Apps with GTK 4 do not say which fields these are, so kapc does not send what is in any of their fields with one line.
+
+Steps can wait for something, such as a button with a name, or a change in a part of the picture. The device looks for it by itself, so nothing comes too late because of the network or because a model thinks. Text can name the field that it is for. The device then checks that this field has the keyboard, and stops and says what has it if another window took it.
+
+For passwords there is a step `secret`, in which a model only gives a name. `kapc-agent` gets the password from a command that its owner sets, such as `--secrets "op read"`. It only goes into password fields, and never into an answer, an error or the journal. While someone could read it on the screen, there are no pictures. `--anywhere <name>` lets one with that name go into other fields too.
+
 Its tool `devices` tells at once which devices are online, or when they last were, with their address, delay, system, battery, whether they are locked, and what they allow. A device that sleeps or loses its network counts as offline after 15 seconds.
 
 With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone. What a command leaves running in the background ends with it.
@@ -64,7 +70,7 @@ With `share`, an agent brings the agent of someone else to a device. Someone the
 
 ## Build
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of curl, FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test
