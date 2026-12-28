@@ -60,7 +60,7 @@ Receiver::Receiver(OnFrame onFrame) : state_{std::make_unique<State>(std::move(o
 Receiver::~Receiver() {
   if (state_) {
     {
-      const std::lock_guard lock{state_->mutex};
+      const std::scoped_lock lock{state_->mutex};
       state_->stopping = true;
     }
     state_->changed.notify_one();
@@ -71,7 +71,7 @@ Receiver::Receiver(Receiver&&) noexcept = default;
 Receiver& Receiver::operator=(Receiver&&) noexcept = default;
 
 void Receiver::give(Frame frame) {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->frames.push_back(std::move(frame));
   state_->changed.notify_one();
 }

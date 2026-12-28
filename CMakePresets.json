@@ -16,6 +16,14 @@
       }
     },
     {
+      "name": "sanitize-threads",
+      "inherits": "debug",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread",
+        "CMAKE_OBJCXX_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
       "name": "benchmark",
       "inherits": "debug",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "KAPC_BENCHMARKS": "ON" }
@@ -34,6 +42,7 @@
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "sanitize", "configurePreset": "sanitize" },
+    { "name": "sanitize-threads", "configurePreset": "sanitize-threads" },
     { "name": "benchmark", "configurePreset": "benchmark" },
     { "name": "release", "configurePreset": "release" },
     { "name": "windows-cross", "configurePreset": "windows-cross" }
@@ -41,6 +50,12 @@
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
     { "name": "sanitize", "configurePreset": "sanitize", "output": { "outputOnFailure": true } },
+    {
+      "name": "sanitize-threads",
+      "configurePreset": "sanitize-threads",
+      "output": { "outputOnFailure": true },
+      "environment": { "TSAN_OPTIONS": "suppressions=${sourceDir}/cmake/threads.supp" }
+    },
     {
       "name": "windows-cross",
       "configurePreset": "windows-cross",
@@ -62,6 +77,14 @@
         { "type": "configure", "name": "sanitize" },
         { "type": "build", "name": "sanitize" },
         { "type": "test", "name": "sanitize" }
+      ]
+    },
+    {
+      "name": "sanitize-threads",
+      "steps": [
+        { "type": "configure", "name": "sanitize-threads" },
+        { "type": "build", "name": "sanitize-threads" },
+        { "type": "test", "name": "sanitize-threads" }
       ]
     },
     {

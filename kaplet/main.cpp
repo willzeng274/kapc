@@ -7,6 +7,7 @@
 #include <here.hpp>
 #include <input/stop_key.hpp>
 #include <requests.hpp>
+#include <started.hpp>
 #include <talks.hpp>
 
 #include <SDL3/SDL.h>
@@ -47,7 +48,7 @@ volatile std::sig_atomic_t isStopped = 0;
 class Tasks {
 public:
   void add(std::function<void()> task) {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     tasks_.push_back(std::move(task));
   }
   void run() {
@@ -107,32 +108,34 @@ bool run(const Wish& wish) {
   std::vector<desktop::Permission> needed;
   node = std::make_unique<app::NodeThread>(
       app::kPort, loaded.settings, app::loadTalks(folder / "messages"),
-      app::Node::Parts{.onView =
-                           [&](app::View view) {
-                             tasks->add([&, view = std::move(view)] {
-                               desk->set(view);
-                               conversation.set(view);
-                               needed = app::neededFor(view, true);
-                             });
-                           },
-                       .onPicture = [](const auto&, const auto&) {},
-                       .onCopied =
-                           [&](clipboard::Content content) {
-                             tasks->add(
-                                 [&, content = std::move(content)] { desk->write(content); });
-                           },
-                       .onSettings =
-                           [&folder](const app::Settings& settings) {
-                             app::save(settings, folder / "settings");
-                           },
-                       .onTalk =
-                           [&folder](const net::Key& key, const session::Talk& talk) {
-                             app::saveTalk(key, talk, folder / "messages");
-                           },
-                       .onNotice =
-                           [&](const app::Notice& notice) {
-                             tasks->add([&, notice] { conversation.on(notice); });
-                           }});
+      app::Node::Parts{
+          .onView =
+              [&](app::View view) {
+                tasks->add([&, view = std::move(view)] {
+                  desk->set(view);
+                  conversation.set(view);
+                  needed = app::neededFor(view, true);
+                });
+              },
+          .onPicture = [](const auto&, const auto&) {},
+          .onCopied =
+              [&](clipboard::Content content) {
+                tasks->add([&, content = std::move(content)] { desk->write(content); });
+              },
+          .onSettings =
+              [&folder](const app::Settings& settings) {
+                app::save(settings, folder / "settings");
+              },
+          .onTalk =
+              [&folder](const net::Key& key, const session::Talk& talk) {
+                app::saveTalk(key, talk, folder / "messages");
+              },
+          .onNotice =
+              [&](const app::Notice& notice) {
+                tasks->add([&, notice] { conversation.on(notice); });
+              },
+          .isFirstTime = [started = std::make_shared<app::Started>(folder / "commands")](
+                             const auto& id) { return started->isFirstTime(id); }});
   desk = std::make_unique<app::Desk>(*node);
 
   std::cout << "This computer is " << loaded.settings.name << ". Control and C ends kaplet.\n";

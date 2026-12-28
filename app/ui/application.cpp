@@ -1,6 +1,7 @@
 #include "application.hpp"
 
 #include "../here.hpp"
+#include "../started.hpp"
 #include "../talks.hpp"
 #include "keys.hpp"
 #include "remote_screen.hpp"
@@ -10,6 +11,7 @@
 #include <QQuickWindow>
 
 #include <algorithm>
+#include <memory>
 #include <stdexcept>
 
 namespace ui {
@@ -71,7 +73,7 @@ app::Node::Parts Application::parts() {
               },
           .onPicture =
               [this](const net::Key& key, video::Picture picture) {
-                const std::lock_guard lock{mutex_};
+                const std::scoped_lock lock{mutex_};
                 const bool isFirst = pictures_.empty();
                 pictures_.insert_or_assign(key, std::move(picture));
                 if (isFirst) {
@@ -92,6 +94,8 @@ app::Node::Parts Application::parts() {
               [this](const app::Notice& notice) {
                 QMetaObject::invokeMethod(this, [this, notice] { program_.tell(notice); });
               },
+          .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
+                             const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,
           .session = options_.session};
 }
@@ -99,7 +103,7 @@ app::Node::Parts Application::parts() {
 void Application::showPictures() {
   std::map<net::Key, video::Picture> pictures;
   {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     pictures = std::exchange(pictures_, {});
   }
   for (const auto& [key, picture] : pictures) {
@@ -109,7 +113,12 @@ void Application::showPictures() {
 
 void Application::look() {
   requests_.look(needed_);
-  lookTimer_.start(desk_->look());
+  // While this computer uses another one, the same keys give the keyboard back.
+  if (stopKey_.wasPressed() && program_.used() == nullptr) {
+    program_.setStopped(!program_.isStopped());
+  }
+  constexpr std::chrono::milliseconds kLookAtKeysEvery{250};
+  lookTimer_.start(std::min(desk_->look(), kLookAtKeysEvery));
 }
 
 bool Application::eventFilter(QObject* const watched, QEvent* const event) {

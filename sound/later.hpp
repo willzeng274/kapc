@@ -27,13 +27,13 @@ later(std::function<void(Samples)> use,
     // The device must not own the state that owns it.
     auto opened = open([weak = std::weak_ptr{state}](const Samples samples) {
       if (const auto alive = weak.lock()) {
-        const std::lock_guard lock{alive->mutex};
+        const std::scoped_lock lock{alive->mutex};
         if (alive->use) {
           alive->use(samples);
         }
       }
     });
-    const std::lock_guard lock{state->mutex};
+    const std::scoped_lock lock{state->mutex};
     if (state->use) {
       state->opened = std::move(opened);
     }
@@ -41,7 +41,7 @@ later(std::function<void(Samples)> use,
   return Device{state.get(), [state](void*) {
                   // Closing waits for the thread of the device, so not with the lock.
                   std::shared_ptr<void> opened;
-                  const std::lock_guard lock{state->mutex};
+                  const std::scoped_lock lock{state->mutex};
                   state->use = nullptr;
                   opened = std::move(state->opened);
                 }};

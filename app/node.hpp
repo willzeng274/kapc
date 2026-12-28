@@ -4,9 +4,11 @@
 
 #include <net/endpoint.hpp>
 #include <session/chat.hpp>
+#include <session/commands.hpp>
 #include <session/file_share.hpp>
 #include <session/invitation.hpp>
 #include <session/meeting.hpp>
+#include <session/ports.hpp>
 #include <session/session.hpp>
 
 #include <chrono>
@@ -80,6 +82,11 @@ struct Computer {
   bool wantsScreen{};
   bool wantsInput{};
   bool wantsShare{};
+  std::string wantsShell{}; // The command.
+  std::optional<session::PortHost::Wanted> wantsPort{};
+  std::vector<std::uint16_t> openPorts{};                         // Here, that lead there.
+  std::map<std::uint16_t, session::PortGuest::Port> portsThere{}; // That lead here.
+  std::vector<std::string> commands{};                            // That it runs here now.
   std::optional<bool> staysAwake{};
   std::optional<session::About> about{}; // Nothing until it told, or if it is too old for that.
   std::vector<video::Screen> screens{};
@@ -104,10 +111,14 @@ struct Notice {
     said,      // The other computer wrote something.
     offered,   // It wants to send a file.
     notSent,   // There is no such file, or no connection.
+    runs,      // It started a command here.
+    opened,    // A port here.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.
   std::string computer{};
+  std::string command{};
+  std::uint16_t port{};
 };
 
 // What a node knows, at one moment.
@@ -131,12 +142,17 @@ public:
     std::function<void(const Settings&)> onSettings;
     std::function<void(const net::Key&, const session::Talk&)> onTalk;
     std::function<void(const Notice&)> onNotice;
+    // Something changed about a command on another computer.
+    std::function<void(const net::Key&, const session::Order&)> onOrder{};
+    // Remembers a command of another computer for good. False if it was there already.
+    std::function<bool(const session::CommandId&)> isFirstTime = [](const auto&) { return true; };
     // This can take long. Calls done later, on the thread of the node.
     using Done = std::function<void(const std::vector<net::Address>&)>;
     std::function<void(const std::string& host, std::uint16_t port, Done done)> lookUp{};
     // Replaced in tests.
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
+    shell::Start startCommand = shell::start;
   };
   using Talks = std::map<net::Key, session::Talk>;
   Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts);
@@ -168,6 +184,16 @@ public:
   // there. Does nothing while that one is away.
   void share(const net::Key& key, const session::Introduction& introduction);
   void refuseShare(const net::Key& key);
+  // Runs a command there, as soon as that computer can be reached and someone there allows it.
+  // With an id that is known already it only follows that one.
+  void run(const net::Key& key, const session::CommandId& id, const shell::Wish& wish);
+  void stopCommand(const net::Key& key, const session::CommandId& id);
+  void refuseShell(const net::Key& key);
+  // Opens a port on the localhost of that computer that leads to one here, once someone there
+  // allows it. It closes when nobody uses it for a while.
+  void openPort(const net::Key& key, std::uint16_t number, const session::PortGuest::Port& port);
+  void closePort(const net::Key& key, std::uint16_t number);
+  void refusePort(const net::Key& key);
   // While pairing. An empty key is for a computer that did not answer yet.
   void enter(const net::Key& key, const std::string& code);
   void approve(const net::Key& key);
@@ -245,6 +271,15 @@ private:
   void forgetEnded();
   // While there is only the relay, both tell each other where else they may be reached.
   void findDirectWays();
+  session::CommandHost& commandsOf(const net::Key& key);
+  // As the settings say.
+  void takeFromShared(const Settings& before);
+  void allowCommands();
+  void updateCommands();
+  session::PortHost& portsOf(const net::Key& key);
+  void allowPorts();
+  // Returns when to call it again.
+  net::Time updatePorts(net::Time now);
   [[nodiscard]] std::string nameOf(const Peer& peer);
   [[nodiscard]] bool sharesClipboard(const Peer& peer) const;
   // Whether it has one that is good. Then it is used up.
@@ -277,11 +312,15 @@ private:
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;
-  std::map<net::Key, net::Time> invitations_; // By their secret, and until when.
+  std::map<net::Key, net::Time> invitations_;                    // By their secret, and until when.
+  std::map<net::Key, std::unique_ptr<session::PortHost>> ports_; // Here.
+  std::map<net::Key, std::unique_ptr<session::PortGuest>> doors_; // There.
   std::map<net::Key, Nearby> found_;
   net::Time lookAgainAt_{net::Time::max()};
   std::map<net::Key, session::Chat> chats_;
   std::map<net::Key, session::FileShare> files_;
+  std::map<net::Key, std::unique_ptr<session::CommandHost>> commands_; // That run here.
+  std::map<net::Key, session::CommandGuest> orders_;                   // That run there.
   // What goes on for another computer that uses us, when its connection was lost.
   struct Allowed {
     net::Time until;

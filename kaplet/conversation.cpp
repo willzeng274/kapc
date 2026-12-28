@@ -45,6 +45,10 @@ std::string textOf(const Notice::What what) {
     return "offers a file. Open kapc to accept it";
   case Notice::What::notSent:
     return "did not get the file";
+  case Notice::What::runs:
+    return "runs";
+  case Notice::What::opened:
+    return "can be reached at a port here";
   }
   return {};
 }
@@ -68,7 +72,10 @@ void Conversation::set(const app::View& view) {
 
 void Conversation::on(const Notice& notice) {
   write_((notice.computer.empty() ? "The other computer" : notice.computer) + " " +
-         textOf(notice.what) + ".");
+         textOf(notice.what) +
+         (!notice.command.empty() ? ": " + notice.command
+          : notice.port != 0      ? ": localhost:" + std::to_string(notice.port)
+                                  : "."));
 }
 
 void Conversation::answer(const std::string& line) {
@@ -114,13 +121,24 @@ std::optional<Conversation::Asked> Conversation::questionIn(const app::View& vie
   if (!question) {
     return std::nullopt;
   }
-  const auto name = std::ranges::find(view.computers, question->key, &app::Computer::key)->name;
-  const auto text =
+  const auto computer = std::ranges::find(view.computers, question->key, &app::Computer::key);
+  const auto& name = computer->name;
+  const std::string text =
       question->what == What::use ? " wants to use this computer. Allow it? (y/n/always)"
       : question->what == What::screen
           ? " wants to see this screen, and hear what plays. Allow it from now on? (y/n)"
       : question->what == What::input
           ? " wants to use the mouse and the keyboard. Allow it from now on? (y/n)"
+      : question->what == What::shell
+          ? " wants to run commands on this computer, first this one:\n\n  " +
+                computer->wantsShell +
+                "\n\nCommands can read, change and delete everything that you can, and nothing of "
+                "it shows on the screen. Allow them from now on? (y/n)"
+      : question->what == What::port
+          ? " wants to open port " + std::to_string(question->port) + " on this computer, for " +
+                computer->wantsPort->what +
+                ". Programs here can then reach something on its computer at localhost:" +
+                std::to_string(question->port) + ". Allow this port from now on? (y/n)"
           : " wants to share this computer. Others can then do as much here as it may itself. "
             "Allow it from now on? (y/n)";
   return Asked{Asked::What::use, question->key, name + text, question};

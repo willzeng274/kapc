@@ -50,7 +50,7 @@ struct Program {
                {},
                {.onView =
                     [this](app::View now) {
-                      const std::lock_guard lock{mutex};
+                      const std::scoped_lock lock{mutex};
                       view = std::move(now);
                     },
                 .onPicture = [this](const net::Key&, const video::Picture&) { ++pictures; },
@@ -65,7 +65,7 @@ struct Program {
   app::Computer waitFor(const std::function<bool(const app::Computer&)>& isSo) {
     for (const auto end = net::Clock::now() + 15s; net::Clock::now() < end;) {
       {
-        const std::lock_guard lock{mutex};
+        const std::scoped_lock lock{mutex};
         const auto found = std::ranges::find_if(view.computers, isSo);
         if (found != view.computers.end()) {
           return *found;

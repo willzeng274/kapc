@@ -7,7 +7,6 @@
 #include <random>
 
 using namespace std::chrono_literals;
-using app::Computer;
 using app::Notice;
 using app::Settings;
 using app::Stage;
@@ -302,6 +301,8 @@ TEST_CASE("a file goes to another computer") {
     CHECK(two.eventually([&] { return atDesk()[0].state == session::FileState::done; }));
     CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
   }
+  two.desk.stop(); // Windows does not remove files that are open.
+  two.laptop.stop();
   std::filesystem::remove_all(folder);
 }
 
@@ -666,26 +667,36 @@ TEST_CASE("a computer can be shared, with no more than one may do itself") {
       two.desk.node().refuseShare(two.laptop.key());
       may({.input = false, .share = true});
       CHECK(!two.world.runUntil(isShared, 10s));
-      return;
     }
-    may({.input = false, .share = true});
-    REQUIRE(two.eventually(isShared));
-    const auto* const known = two.desk.settings.find(friends.key());
-    REQUIRE(known != nullptr);
-    CHECK(known->may == session::May{.screen = true, .input = false, .clipboard = true});
-    CHECK(known->sharedBy == two.laptop.key());
-    friends.node().use(two.desk.key());
-    CHECK(two.eventually([&] { return two.desk.watching > 0; }));
+    SUBCASE("who may say yes") {
+      may({.input = false, .share = true});
+      REQUIRE(two.eventually(isShared));
+      const auto* const known = two.desk.settings.find(friends.key());
+      REQUIRE(known != nullptr);
+      CHECK(known->may == session::May{.screen = true, .input = false, .clipboard = true});
+      CHECK(known->sharedBy == two.laptop.key());
+      friends.node().use(two.desk.key());
+      CHECK(two.eventually([&] { return two.desk.watching > 0; }));
 
-    SUBCASE("and it ends together with the one that shared it") {
-      two.desk.node().forget(two.laptop.key());
-      CHECK(two.desk.settings.known.empty());
-      CHECK(two.eventually([&] { return friends.settings.known.empty(); }));
-    }
-    SUBCASE("or when the friend gives it back") {
-      friends.node().forget(two.desk.key());
-      CHECK(two.eventually([&] { return two.desk.settings.find(friends.key()) == nullptr; }));
-      CHECK(two.areConnected());
+      SUBCASE("and may less as soon as the one that shared it does") {
+        two.desk.node().changeSettings(
+            [&](Settings& settings) { settings.find(friends.key())->may.input = true; });
+        may({.screen = false, .input = false, .share = true});
+        const auto left = two.desk.settings.find(friends.key())->may;
+        CHECK(!left.screen);
+        CHECK(left.input); // Someone allowed this one by itself.
+        CHECK(two.eventually([&] { return two.desk.watching == 0; }));
+      }
+      SUBCASE("and it ends together with the one that shared it") {
+        two.desk.node().forget(two.laptop.key());
+        CHECK(two.desk.settings.known.empty());
+        CHECK(two.eventually([&] { return friends.settings.known.empty(); }));
+      }
+      SUBCASE("or when the friend gives it back") {
+        friends.node().forget(two.desk.key());
+        CHECK(two.eventually([&] { return two.desk.settings.find(friends.key()) == nullptr; }));
+        CHECK(two.areConnected());
+      }
     }
   }
   SUBCASE("only until its end") {
@@ -730,5 +741,121 @@ TEST_CASE("two computers behind routers leave the relay as soon as they can") {
     pair();
     two.world.run(1min);
     CHECK(pathIs(Path::relay));
+  }
+}
+
+TEST_CASE("another computer runs commands here, once and only if it may") {
+  using session::Order;
+  using shell::Ended;
+  Two two; // The laptop runs them on the desk.
+  two.pair();
+  const session::CommandId id{1, 2, 3};
+  const auto run = [&] { two.laptop.node().run(two.desk.key(), id, {.command = "make test"}); };
+  const auto allow = [&](const bool on) {
+    two.desk.node().changeSettings(
+        [&](Settings& settings) { settings.find(two.laptop.key())->may.shell = on; });
+  };
+  const auto order = [&] { return two.laptop.orders[id]; };
+  const auto write = [&](const std::string& text) {
+    two.desk.commands.front()->output += text;
+    two.desk.node();
+  };
+
+  SUBCASE("someone is asked first, and reads what it is") {
+    run();
+    REQUIRE(two.eventually([&] { return !two.desk.sees(two.laptop).wantsShell.empty(); }));
+    CHECK(two.desk.sees(two.laptop).wantsShell == "make test");
+    CHECK(two.eventually([&] { return order().waits; }));
+    CHECK(two.desk.commands.empty());
+    SUBCASE("a no") {
+      two.desk.node().refuseShell(two.laptop.key());
+      CHECK(two.eventually([&] { return order().state == Order::State::notStarted; }));
+      allow(true);
+      two.world.run(5s);
+      CHECK(two.desk.commands.empty());
+    }
+    SUBCASE("a yes") {
+      allow(true);
+      REQUIRE(two.eventually([&] { return two.desk.commands.size() == 1; }));
+      CHECK(two.eventually([&] { return two.desk.wasTold(Notice::What::runs); }));
+      write("fine\n");
+      two.desk.commands.front()->ended = {.how = Ended::How::exited, .code = 2};
+      CHECK(two.eventually([&] { return order().state == Order::State::exited; }));
+      CHECK(order().output == "fine\n");
+      CHECK(order().code == 2);
+    }
+  }
+  SUBCASE("someone allowed it before") {
+    allow(true);
+    run();
+    REQUIRE(two.eventually([&] { return two.desk.commands.size() == 1; }));
+    SUBCASE("it goes on without a connection, and nothing is missing or there twice") {
+      std::string all;
+      for (int line = 0; line < 200; ++line) {
+        const auto text = "line " + std::to_string(line) + "\n";
+        all += text;
+        write(text);
+        two.world.cut(two.laptop.host(), line % 40 > 20);
+        two.world.run(500ms);
+      }
+      two.world.cut(two.laptop.host(), false);
+      two.desk.commands.front()->ended = {.how = Ended::How::exited};
+      CHECK(two.eventually([&] { return order().state == Order::State::exited; }));
+      CHECK(order().output == all);
+      CHECK(two.desk.commands.size() == 1);
+    }
+    SUBCASE("only so many at once, and whoever sent one more hears of it") {
+      constexpr std::uint8_t kMany = 100;
+      for (std::uint8_t each = 1; each <= kMany; ++each) {
+        two.laptop.node().run(two.desk.key(), {0, each}, {.command = "make"});
+      }
+      CHECK(two.eventually(
+          [&] { return two.laptop.orders[{0, kMany}].state == Order::State::notStarted; }));
+      CHECK(two.desk.commands.size() < kMany);
+    }
+    SUBCASE("a result is kept for a day") {
+      write("fine\n");
+      two.desk.commands.front()->ended = {.how = Ended::How::exited};
+      REQUIRE(two.eventually([&] { return order().state == Order::State::exited; }));
+      const auto askAgain = [&] {
+        two.laptop.orders.clear();
+        two.laptop.node().run(two.desk.key(), id, {});
+        return two.eventually([&] { return order().isOver(); });
+      };
+      two.world.run(1h);
+      CHECK(askAgain());
+      CHECK(order().output == "fine\n");
+      two.world.run(24h);
+      CHECK(askAgain());
+      CHECK(order().state == Order::State::unknown);
+      CHECK(order().output.empty());
+      CHECK(two.desk.commands.size() == 1);
+    }
+    SUBCASE("it does not start again after a crash") {
+      two.desk.crash();
+      two.desk.start();
+      CHECK(two.eventually([&] { return order().state == Order::State::unknown; }));
+      CHECK(two.desk.commands.size() == 1);
+    }
+    SUBCASE("whoever sent it can stop it") {
+      two.laptop.node().stopCommand(two.desk.key(), id);
+      CHECK(two.eventually([&] { return order().state == Order::State::stopped; }));
+    }
+    SUBCASE("someone there can stop it") {
+      SUBCASE("with the keys") {
+        two.desk.node().close(true);
+      }
+      SUBCASE("in the settings") {
+        allow(false);
+      }
+      CHECK(two.eventually([&] { return order().state == Order::State::stopped; }));
+      two.laptop.node().run(two.desk.key(), {9}, {.command = "again"});
+      two.world.run(5s);
+      CHECK(two.desk.commands.size() == 1);
+    }
+    SUBCASE("or by removing the other computer") {
+      two.desk.node().forget(two.laptop.key());
+      CHECK(two.desk.commands.front()->isGone);
+    }
   }
 }

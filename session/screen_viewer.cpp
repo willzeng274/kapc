@@ -31,7 +31,7 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   receiver_.emplace([this](video::Receiver::Decoded decoded) {
     if (decoded.picture) {
       {
-        const std::lock_guard lock{mutex_};
+        const std::scoped_lock lock{mutex_};
         statistics_.size = decoded.picture->size();
         statistics_.decoding = decoded.took;
         statistics_.inHardware = decoded.inHardware;
@@ -63,7 +63,7 @@ void ScreenViewer::stop(net::Link& link) {
 }
 
 ViewerStatistics ScreenViewer::statistics(const net::Time now) const {
-  const std::lock_guard lock{mutex_};
+  const std::scoped_lock lock{mutex_};
   auto statistics = statistics_;
   for (const auto& each : arrived_) {
     if (now - each.at <= kMeasured) {
@@ -80,7 +80,7 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
     if (video && receiver_ && video->watch == number_) {
       dark_ = Dark::no;
       {
-        const std::lock_guard lock{mutex_};
+        const std::scoped_lock lock{mutex_};
         statistics_.delay = std::chrono::microseconds{video->delay};
         arrived_.push_back({now, video->data.size()});
         while (now - arrived_.front().at > kMeasured) {

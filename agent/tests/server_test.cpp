@@ -1,3 +1,5 @@
+#include <answers.hpp>
+#include <calls.hpp>
 #include <image.hpp>
 #include <server.hpp>
 
@@ -19,11 +21,11 @@ struct Log {
   std::mutex mutex;
   std::vector<std::string> lines;
   void add(const std::string& line) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     lines.push_back(line);
   }
   bool has(const std::string& line) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return std::ranges::find(lines, line) != lines.end();
   }
 };
@@ -117,7 +119,8 @@ struct Pair {
        .portOfOthers = other,
        .usesRelay = false,
        .patience = 3s,
-       .calm = 50ms}};
+       .calm = 50ms,
+       .idle = 100ms}};
   agent::Server server{devices, {"localhost:" + std::to_string(port)}};
   Device laptop{other, app::kPort};
 
@@ -151,7 +154,7 @@ struct Pair {
     REQUIRE(invitation);
     laptop.node.tell([invitation = *invitation](app::Node& node) { node.join(invitation); });
     REQUIRE(eventually(
-        [&] { return textOf(call("devices")).find("\"online\": true") != std::string::npos; }));
+        [&] { return textOf(call("devices")).find("\"online\":true") != std::string::npos; }));
   }
 };
 
@@ -164,7 +167,14 @@ TEST_CASE("an agent finds out what it can do") {
   CHECK(start["capabilities"].contains("tools"));
   CHECK(!pair.server.handle(R"({"jsonrpc":"2.0","method":"notifications/initialized"})"));
   const auto tools = pair.ask("tools/list", json::object())["result"]["tools"];
-  CHECK(tools.size() == 12);
+  CHECK(tools.size() == 9);
+  // Before 2026-07-28 both agreed on a version first, and since then each message has one.
+  CHECK(pair.ask("initialize", {{"protocolVersion", "1999-01-01"}})["result"]["protocolVersion"] ==
+        "2025-11-25");
+  CHECK(pair.ask("server/discover", json::object())["result"]["supportedVersions"][0] ==
+        "2026-07-28");
+  const json other{{"_meta", {{"io.modelcontextprotocol/protocolVersion", "1999-01-01"}}}};
+  CHECK(pair.ask("tools/list", other)["error"]["code"] == -32022);
   CHECK(pair.ask("nothing", json::object())["error"]["code"] == -32601);
   CHECK(json::parse(*pair.server.handle("not json"))["error"]["code"] == -32700);
   CHECK(pair.call("devices")["content"][0]["text"] ==
@@ -228,13 +238,54 @@ TEST_CASE("an agent knows how a device is before it uses it") {
   auto now = device();
   CHECK(now["online"] == true);
   CHECK(now["route"].is_string());
-  CHECK(now["round_trip_ms"].is_number());
+  CHECK(now["delay_ms"].is_number());
   CHECK(now["locked"] == true);
-  CHECK(now["battery"]["percent"] == 42);
-  CHECK(now["allows"]["screen"] == "not yet, the person is asked when you try");
+  CHECK(now["battery"] == "42%");
+  CHECK(now["allows"]["screen"] == "ask");
   pair.laptop.allow({});
   CHECK(pair.eventually([&] { return device()["allows"]["screen"] == "yes"; }));
-  CHECK(device()["allows"]["input"] == "the person said yes, but the system does not allow it yet");
+  CHECK(device()["allows"]["input"] == "blocked by its system");
+}
+
+TEST_CASE("nothing that an agent sends ends the program") {
+  Pair pair;
+  for (const auto* const message :
+       {R"({"id":1,"method":5})", R"({"id":1,"method":"initialize","params":[]})",
+        R"({"id":1,"method":"initialize","params":{"protocolVersion":7}})",
+        R"({"id":1,"method":"tools/call","params":"x"})",
+        R"({"id":1,"method":"tools/call","params":{"name":{},"arguments":3}})", "[]", "{}"}) {
+    CAPTURE(message);
+    CHECK_NOTHROW(static_cast<void>(pair.server.queueOf(message)));
+    CHECK_NOTHROW(static_cast<void>(pair.server.handle(message)));
+  }
+  pair.join();
+  pair.laptop.allow({});
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  for (const json& number : {json(1e300), json(-1e300), json(1ULL << 40), json("1")}) {
+    CAPTURE(number);
+    CHECK(pair.call("click", {{"device", "Laptop"}, {"x", number}, {"y", 1}})["isError"] == true);
+  }
+}
+
+TEST_CASE("a device that was used can be removed") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  static_cast<void>(pair.call("forget", {{"device", "Laptop"}}));
+  REQUIRE(pair.eventually([&] { return pair.devices.list().empty(); }));
+  std::this_thread::sleep_for(200ms);
+  CHECK_NOTHROW(pair.devices.stopIdle());
+}
+
+TEST_CASE("a picture counts for every way to call a device") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  const auto id = pair.devices.idFor("Laptop");
+  CHECK(!pair.call("click", {{"device", id}, {"x", 1}, {"y", 1}}).contains("isError"));
+  CHECK(!pair.call("click", {{"device", "LAPTOP"}, {"x", 1}, {"y", 1}}).contains("isError"));
 }
 
 TEST_CASE("the person at the device can end it") {
@@ -243,10 +294,93 @@ TEST_CASE("the person at the device can end it") {
   pair.laptop.allow({});
   REQUIRE(!pair.call("look", {{"device", "laptop"}}).contains("isError"));
   pair.laptop.node.tell([](app::Node& node) { node.close(true); });
-  CHECK(pair.eventually(
-      [&] { return Pair::textOf(pair.call("devices")).find("in_use") == std::string::npos; }));
-  CHECK(Pair::textOf(pair.call("look", {{"device", "laptop"}})) ==
-        "The person at Laptop did not allow it, or stopped it.");
+  CHECK(pair.eventually([&] {
+    return Pair::textOf(pair.call("look", {{"device", "laptop"}})) ==
+           "The person at Laptop did not allow it, or stopped it.";
+  }));
+}
+
+TEST_CASE("several things are done at once, and only shown if something changed") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  const auto use = [&](const json& steps) {
+    return pair.call("use", {{"device", "Laptop"}, {"steps", steps}});
+  };
+  auto& log = pair.laptop.log;
+  const auto done = use({{{"click", {{"x", 5}, {"y", 6}}}},
+                         {{"write", "hello"}},
+                         {{"press", "enter"}},
+                         {{"scroll", {{"x", 1}, {"y", 1}, {"down", 1}}}}});
+  CHECK(done["content"].size() == 1);
+  CHECK(Pair::textOf(done) == "Done. The screen looks the same as before.");
+  CHECK(log.has("move 5 6"));
+  CHECK(log.has("write hello"));
+  CHECK(log.has("key 40 down"));
+  CHECK(log.has("scroll 0 120"));
+
+  const auto failed = use({{{"write", "again"}}, {{"click", {{"x", 5000}, {"y", 6}}}}});
+  CHECK(failed["isError"] == true);
+  CHECK(Pair::textOf(failed).starts_with("Step 2 did not work."));
+  CHECK(pair.eventually([&] { return log.has("write again"); }));
+  CHECK(use(json::array())["isError"] == true);
+  CHECK(use({{{"dance", 1}}})["isError"] == true);
+  CHECK(use({7})["isError"] == true);
+}
+
+TEST_CASE("a part of the screen can be looked at") {
+  Pair pair;
+  pair.join();
+  pair.laptop.allow({});
+  const auto look = [&](const json& part) {
+    return pair.call("look", {{"device", "Laptop"}, {"part", part}});
+  };
+  CHECK(look({{"x", 1}, {"y", 1}})["isError"] == true); // Of which picture?
+  REQUIRE(!pair.call("look", {{"device", "Laptop"}}).contains("isError"));
+  const auto seen = look({{"x", 600}, {"y", 10}, {"width", 100}, {"height", 20}});
+  CHECK(seen["content"].size() == 1);
+  CHECK(seen["content"][0]["type"] == "image");
+  // Places still are in the whole one.
+  CHECK(!pair.call("click", {{"device", "Laptop"}, {"x", 639}, {"y", 1}}).contains("isError"));
+}
+
+TEST_CASE("a picture is the same unless someone would see a difference") {
+  constexpr video::Size kSize{640, 360};
+  std::vector<std::uint32_t> pixels(640 * 360, 0xFF808080);
+  const auto before = video::fromPixels(pixels, kSize);
+  for (std::size_t at = 0; at < pixels.size(); at += 2) {
+    pixels[at] = 0xFF818181; // As after compressing it again.
+  }
+  CHECK(agent::looksSame(before, video::fromPixels(pixels, kSize)));
+  for (std::size_t row = 100; row < 110; ++row) { // A cursor.
+    pixels[row * 640 + 300] = pixels[row * 640 + 301] = 0xFF000000;
+  }
+  CHECK(!agent::looksSame(before, video::fromPixels(pixels, kSize)));
+}
+
+TEST_CASE("an agent reads what a terminal shows in the end") {
+  using agent::toPlain;
+  CHECK(toPlain("\x1B[1;31merror\x1B[0m: no\r\n") == "error: no\n");
+  CHECK(toPlain("start\n 10%\r 50%\r100%\ndone") == "start\n100%\ndone");
+  CHECK(toPlain(" 50%\r") == " 50%");
+  CHECK(toPlain("\x1B]0;title\agrüezi\tyou\x1B]8;;x\x1B\\!") == "grüezi\tyou!");
+  CHECK(toPlain("cut \x1B[3") == "cut ");
+  CHECK(toPlain("\x1B") == "");
+
+  // Letters are not cut in two, wherever a part ends.
+  session::Order order{.id = {1}, .state = session::Order::State::running};
+  for (int letter = 0; letter < 20'000; ++letter) {
+    order.output += "ü";
+  }
+  order.output.insert(0, "x");
+  std::string all;
+  for (std::uint64_t from = 0; from < order.output.size();) {
+    const auto text = agent::describe(order, from);
+    all += text.substr(0, text.find('\n'));
+    from = std::stoull(text.substr(text.find("from: ") + 6));
+  }
+  CHECK(all == order.output);
 }
 
 TEST_CASE("large pictures get smaller, and small ones stay") {
@@ -255,7 +389,9 @@ TEST_CASE("large pictures get smaller, and small ones stay") {
         std::vector<std::uint32_t>(static_cast<std::size_t>(width * height), 0xFF0000FF),
         {width, height});
   };
-  CHECK(agent::toImage(make(1920, 1080)).size == video::Size{1568, 882});
+  // As https://platform.claude.com/docs/en/build-with-claude/vision says.
+  CHECK(agent::toImage(make(1920, 1080)).size == video::Size{1456, 819});
+  CHECK(agent::sizeFor({1000, 1000}) == video::Size{1000, 1000});
   CHECK(agent::toImage(make(300, 200)).size == video::Size{300, 200});
   CHECK(agent::toBase64("Man") == "TWFu");
   CHECK(agent::toBase64("Ma") == "TWE=");
@@ -288,7 +424,7 @@ TEST_CASE("an agent lets another one use a device") {
   pair.laptop.node.tell([](app::Node& node) { node.setStatus({.system = "Test 1"}, true, true); });
   pair.laptop.allow({.share = true});
   REQUIRE(eventually([&] {
-    return Pair::textOf(pair.call("devices")).find(R"("share": "yes")") != std::string::npos;
+    return Pair::textOf(pair.call("devices")).find(R"("share":"yes")") != std::string::npos;
   }));
 
   const auto port = static_cast<std::uint16_t>(pair.port + 2);
@@ -305,4 +441,180 @@ TEST_CASE("an agent lets another one use a device") {
       pair.call("share", {{"device", "Laptop"}, {"invitation", join(server)}, {"input", false}});
   CHECK(!shared.contains("isError"));
   CHECK(eventually([&] { return isOnline(friends); }));
+}
+
+#ifndef _WIN32 // Wine has no shell that works.
+TEST_CASE("an agent runs commands on a device") {
+  Pair pair;
+  pair.join();
+  const auto status = [&](const json& result) { return Pair::textOf(result); };
+  const auto idIn = [](const std::string& text) {
+    const auto start = text.find("id: ") + 4;
+    return text.substr(start, text.find(',', start) - start);
+  };
+  auto waiting = pair.call("run", {{"device", "Laptop"}, {"command", "echo hello; exit 3"}});
+  CHECK(status(waiting).starts_with("Waiting."));
+  const auto text = status(waiting);
+  const auto id = idIn(text);
+  pair.laptop.allow({.shell = true});
+  const auto after = pair.call("run", {{"device", "Laptop"}, {"id", id}});
+  CHECK(status(after).starts_with("hello\nExit code 3."));
+  CHECK(status(after).find("id: ") == std::string::npos);
+
+  // Sending it again finds the first one.
+  const auto mark = std::filesystem::temp_directory_path() / "kapc-agent-test";
+  std::filesystem::remove(mark);
+  const json twice{{"device", "Laptop"},
+                   {"id", "0123456789abcdef0123456789abcdef"},
+                   {"command", "echo ran >> " + mark.string()}};
+  CHECK(status(pair.call("run", twice)).starts_with("Exit code 0."));
+  CHECK(status(pair.call("run", twice)).starts_with("Exit code 0."));
+  CHECK(std::filesystem::file_size(mark) == 4);
+  std::filesystem::remove(mark);
+
+  const auto slow =
+      status(pair.call("run", {{"device", "Laptop"}, {"command", "sleep 60"}, {"wait", 1}}));
+  CHECK(slow.starts_with("Still running."));
+  const json again{{"device", "Laptop"}, {"id", idIn(slow)}};
+  static_cast<void>(pair.call("end_command", again));
+  CHECK(status(pair.call("run", again)).starts_with("Stopped."));
+
+  const auto large = pair.call(
+      "run", {{"device", "Laptop"}, {"command", "head -c 300000 /dev/zero | tr '\\0' x"}});
+  CHECK(status(large).size() < 17'000);
+  CHECK(status(large).find("284000 bytes left out, from 8000") != std::string::npos);
+  CHECK(status(large).ends_with(", from: 300000"));
+}
+#endif
+
+TEST_CASE("a port on a device leads to a program here") {
+  using What = net::Loopback::Event::What;
+  Pair pair;
+  pair.join();
+  agent::Server server{pair.devices, {}, agent::Server::Ports::given};
+  const auto call = [&](const std::string& tool, const json& given) {
+    const json params{{"name", tool}, {"arguments", given}};
+    const json message{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", params}};
+    return json::parse(*server.handle(message.dump()))["result"];
+  };
+  const auto change = [&](const std::vector<std::uint16_t>& ports) {
+    pair.laptop.node.tell([ports](app::Node& node) {
+      node.changeSettings([&](app::Settings& settings) { settings.known.front().ports = ports; });
+    });
+  };
+  const auto eventually = [](const auto& happened) {
+    const auto end = net::Clock::now() + 5s;
+    while (!happened() && net::Clock::now() < end) {
+      std::this_thread::sleep_for(5ms);
+    }
+    return happened();
+  };
+
+  // Answers everyone with a lot, and then ends.
+  constexpr std::size_t kAnswer = 3'000'000;
+  net::Loopback program{[] {}};
+  const auto target = static_cast<std::uint16_t>(pair.port + 10);
+  const auto there = static_cast<std::uint16_t>(pair.port + 11);
+  REQUIRE(program.listen(target));
+  // How much a program on the device gets when it asks.
+  const auto ask = [&] {
+    net::Loopback browser{[] {}};
+    browser.connect(1, there);
+    browser.mayRead(1, 2 * kAnswer);
+    browser.write(1, net::Bytes(5));
+    std::size_t got = 0;
+    bool isGone = false;
+    static_cast<void>(eventually([&] {
+      for (const auto& event : program.takeEvents()) {
+        if (event.what == What::came) {
+          program.mayRead(event.id, 100);
+        } else if (event.what == What::arrived) {
+          program.write(event.id, net::Bytes(kAnswer));
+          program.end(event.id);
+        }
+      }
+      for (const auto& event : browser.takeEvents()) {
+        got += event.data.size();
+        isGone = isGone || event.what == What::gone || event.what == What::ended;
+      }
+      return isGone;
+    }));
+    return got;
+  };
+
+  json wish{{"device", "Laptop"}, {"port", 3000}, {"port_there", there}, {"what", "your shop"}};
+  CHECK(call("open_port", wish)["isError"] == true); // Nobody said where to.
+  wish["target"] = target;
+  CHECK(pair.call("open_port", wish)["isError"] == true); // This one never may.
+  CHECK(Pair::textOf(call("open_port", wish)).starts_with("Waiting."));
+  CHECK(ask() == 0);
+  change({there});
+  CHECK(eventually([&] { return ask() == kAnswer; }));
+  CHECK(Pair::textOf(call("open_port", wish)).starts_with("Open."));
+
+  SUBCASE("until the agent closes it") {
+    static_cast<void>(call("close_port", {{"device", "Laptop"}, {"port_there", there}}));
+  }
+  SUBCASE("until someone there takes it back") {
+    change({});
+  }
+  SUBCASE("until someone there presses the keys") {
+    pair.laptop.node.tell([](app::Node& node) { node.close(true); });
+  }
+  CHECK(eventually([&] { return ask() == 0; }));
+}
+
+TEST_CASE("calls do not wait for each other, except in the same queue") {
+  std::mutex mutex;
+  std::vector<std::string> done;
+  std::atomic<bool> mayGoOn{};
+  {
+    agent::Calls calls{[&](const std::string& message) {
+      while (message.starts_with("slow") && !mayGoOn) {
+        std::this_thread::sleep_for(1ms);
+      }
+      const std::scoped_lock lock{mutex};
+      done.push_back(message);
+    }};
+    const auto count = [&] {
+      const std::scoped_lock lock{mutex};
+      return done.size();
+    };
+    calls.add("slow command");
+    calls.add("slow click", "laptop");
+    calls.add("write", "laptop");
+    calls.add("press", "laptop");
+    calls.add("look", "desk");
+    calls.add("devices");
+    const auto end = net::Clock::now() + 5s;
+    while (count() < 2 && net::Clock::now() < end) {
+      std::this_thread::sleep_for(1ms);
+    }
+    CHECK(count() == 2); // Only those that nothing holds up.
+    mayGoOn = true;
+  }
+  REQUIRE(done.size() == 6); // It waited for all of them.
+  const auto at = [&](const char* const what) { return std::ranges::find(done, what); };
+  CHECK(at("slow click") < at("write"));
+  CHECK(at("write") < at("press"));
+}
+
+TEST_CASE("only what happens on a screen has a queue, whatever the device is called") {
+  Pair pair;
+  pair.join();
+  const auto queue = [&](const std::string& tool, const std::string& device) {
+    return pair.server.queueOf(
+        json{{"id", 1},
+             {"method", "tools/call"},
+             {"params", {{"name", tool}, {"arguments", {{"device", device}}}}}}
+            .dump());
+  };
+  const auto id = queue("click", "Laptop");
+  CHECK(!id.empty());
+  CHECK(queue("write", id) == id);
+  CHECK(queue("run", "Laptop").empty());
+  CHECK(queue("stop", "Laptop").empty());
+  CHECK(queue("click", "nobody").empty());
+  CHECK(pair.server.queueOf("not json").empty());
+  CHECK(pair.server.queueOf(R"({"id":1,"method":"ping"})").empty());
 }

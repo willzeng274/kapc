@@ -16,6 +16,10 @@ Device::Question toQuestion(const app::Question::What what) {
     return Device::Question::Input;
   case app::Question::What::share:
     return Device::Question::Share;
+  case app::Question::What::shell:
+    return Device::Question::Shell;
+  case app::Question::What::port:
+    return Device::Question::Port;
   }
   return Device::Question::Nothing;
 }
@@ -48,6 +52,10 @@ QString toText(const app::Notice& notice) {
   case app::Notice::What::notSent:
     return Program::tr("The file could not be sent to %1. Try again when it is connected.")
         .arg(name);
+  case app::Notice::What::runs:
+    return Program::tr("%1 runs: %2").arg(name, QString::fromStdString(notice.command));
+  case app::Notice::What::opened:
+    return Program::tr("Port %1 leads to %2 now").arg(notice.port).arg(name);
   }
   return {};
 }
@@ -99,7 +107,9 @@ void Program::set(const app::View& view) {
   users_.set(users);
   updateNearby();
   const bool isUsed = !users.empty();
-  if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_) {
+  if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_ ||
+      view.isClosed != isStopped_) {
+    isStopped_ = view.isClosed;
     used_ = used;
     isUsed_ = isUsed;
     asking_ = asking;
@@ -191,6 +201,12 @@ QString Program::whyNotClose() const {
     return tr("Finish or cancel pairing before closing kapc.");
   }
   return {};
+}
+
+void Program::setStopped(const bool on) {
+  tell_([on](app::Node& node) { node.close(on); });
+  say(on ? tr("Stopped. Nobody can use this computer now.")
+         : tr("Others can use this computer again."));
 }
 
 bool Program::act(const app::Action action) {

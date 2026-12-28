@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace net {
@@ -148,11 +150,33 @@ std::optional<Wire::Received> receiveFrom(const Descriptor descriptor) {
 
 struct Socket::State {
   ~State() {
-    for (const auto descriptor : {network, local, waker}) {
-      if (descriptor != kNoDescriptor) {
-        closeDescriptor(descriptor);
+    closeNetwork();
+    if (waker != kNoDescriptor) {
+      closeDescriptor(waker);
+    }
+  }
+  void closeNetwork() {
+    for (auto* const descriptor : {&network, &local}) {
+      if (*descriptor != kNoDescriptor) {
+        closeDescriptor(std::exchange(*descriptor, kNoDescriptor));
       }
     }
+  }
+  // False if the port is in use.
+  bool openNetwork(const std::uint16_t wanted) {
+    network = bound(wanted, in6addr_any);
+    if (network == kNoDescriptor) {
+      return false;
+    }
+    port = ntohs(ownAddress(network).sin6_port);
+    local = boundToItself(port);
+    // It works without these too, only with more losses.
+    static_cast<void>(set(network, SOL_SOCKET, SO_RCVBUF, kKernelBuffer));
+    static_cast<void>(set(network, SOL_SOCKET, SO_SNDBUF, kKernelBuffer));
+    for (const auto each : networks()) {
+      static_cast<void>(joinGroup(network, each));
+    }
+    return true;
   }
 
   Descriptor network{kNoDescriptor};
@@ -161,6 +185,12 @@ struct Socket::State {
   Descriptor local{kNoDescriptor};
   // Sends to itself to end a wait. Unlike a pipe, this works on Windows too.
   Descriptor waker{kNoDescriptor};
+
+  std::uint16_t port{};
+  std::chrono::milliseconds patience{};
+  Clock::duration wait{};             // Longer each time that it did not help.
+  std::optional<Time> unheardSince{}; // The first packet that was sent since the last arrived.
+  int restarts{};
 };
 
 Socket::Socket(std::unique_ptr<State> state) : state_{std::move(state)} {}
@@ -168,41 +198,57 @@ Socket::~Socket() = default;
 Socket::Socket(Socket&&) noexcept = default;
 Socket& Socket::operator=(Socket&&) noexcept = default;
 
-std::optional<Socket> Socket::open(const std::uint16_t port) {
+std::optional<Socket> Socket::open(const std::uint16_t port,
+                                   const std::chrono::milliseconds patience) {
   startNetworking();
   auto state = std::make_unique<State>();
+  state->patience = patience;
+  state->wait = patience;
   // One that is free for IPv4 may not be for IPv6. Then any other will do.
   constexpr int kTries = 10;
-  for (int attempt = 0; attempt < (port == 0 ? kTries : 1); ++attempt) {
-    if (const auto wanted = freeForIpv4(port); wanted != 0 && state->network == kNoDescriptor) {
-      state->network = bound(wanted, in6addr_any);
-    }
-  }
-  if (state->network != kNoDescriptor) {
-    state->local = boundToItself(ntohs(ownAddress(state->network).sin6_port));
+  bool isOpen = false;
+  for (int attempt = 0; !isOpen && attempt < (port == 0 ? kTries : 1); ++attempt) {
+    const auto wanted = freeForIpv4(port);
+    isOpen = wanted != 0 && state->openNetwork(wanted);
   }
   state->waker = bound(0, in6addr_loopback);
-  if (state->network == kNoDescriptor || state->waker == kNoDescriptor) {
+  if (!isOpen || state->waker == kNoDescriptor) {
     return std::nullopt;
   }
   const auto own = ownAddress(state->waker);
   if (::connect(state->waker, reinterpret_cast<const sockaddr*>(&own), sizeof(own)) != 0) {
     return std::nullopt;
   }
-  // It works without these too, only with more losses.
-  static_cast<void>(set(state->network, SOL_SOCKET, SO_RCVBUF, kKernelBuffer));
-  static_cast<void>(set(state->network, SOL_SOCKET, SO_SNDBUF, kKernelBuffer));
-  for (const auto network : networks()) {
-    static_cast<void>(joinGroup(state->network, network));
-  }
   return Socket{std::move(state)};
 }
 
+int Socket::restarts() const {
+  return state_->restarts;
+}
+
+void Socket::restartIfSilent() {
+  auto& state = *state_;
+  if (!state.unheardSince || now() - *state.unheardSince < state.wait) {
+    return;
+  }
+  constexpr auto kLongestWait = std::chrono::minutes{5};
+  state.closeNetwork();
+  if (!state.openNetwork(state.port)) {
+    return; // Another program was faster. It is tried again with the next wait.
+  }
+  ++state.restarts;
+  state.unheardSince.reset();
+  state.wait = std::min<Clock::duration>(state.wait * 2, kLongestWait);
+}
+
 std::uint16_t Socket::port() const {
-  return ntohs(ownAddress(state_->network).sin6_port);
+  return state_->port;
 }
 
 void Socket::send(const Address& to, const ByteView packet) {
+  if (!state_->unheardSince) {
+    state_->unheardSince = now();
+  }
   const auto raw = toRaw(to);
   static_cast<void>(::sendto(state_->network, reinterpret_cast<const char*>(packet.data()),
                              static_cast<BufferSize>(packet.size()), 0,
@@ -226,12 +272,17 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
 
 std::optional<Socket::Received> Socket::receive() {
   auto received = receiveFrom(state_->network);
+  if (received) {
+    state_->unheardSince.reset();
+    state_->wait = state_->patience;
+  }
   return received || state_->local == kNoDescriptor ? std::move(received)
                                                     : receiveFrom(state_->local);
 }
 
 bool Socket::wait(const Time until) {
   using namespace std::chrono_literals;
+  restartIfSilent();
   // Never early, or the caller would spin until the time has come.
   const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
   const auto milliseconds =

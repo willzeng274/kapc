@@ -49,7 +49,7 @@ public:
 
 private:
   void set(const auto& change) {
-    const std::lock_guard lock{hands_.mutex};
+    const std::scoped_lock lock{hands_.mutex};
     change(hands_);
   }
   Hands& hands_;
@@ -346,7 +346,7 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
                         {},
                         {.onView =
                              [&](const app::View& view) {
-                               const std::lock_guard lock{mutex};
+                               const std::scoped_lock lock{mutex};
                                found =
                                    view.computers.empty() ? net::Key{} : view.computers.front().key;
                              },
@@ -359,12 +359,12 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
                          .session = [&] { return laptop.parts(); }}};
   agent.tell([&](app::Node& node) {
     node.invite({"localhost"}, std::chrono::minutes{1}, [&](const auto& made) {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       invitation = session::toText(made);
     });
   });
   const auto locked = [&](const auto& what) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return what();
   };
   REQUIRE(waitFor([&] { return locked([&] { return !invitation.empty(); }); }));
@@ -396,4 +396,26 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
     REQUIRE(known.size() == 1);
     CHECK(known.front().may == session::May{.input = false, .clipboard = false});
   }
+}
+
+TEST_CASE("someone stops everyone who uses their computer, and lets them back in") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  const auto isUsing = [&] {
+    auto* const used = two.laptop.program->program().used();
+    return used != nullptr && used->state() == view::Device::State::Shown;
+  };
+  atLaptop.press("Control screen");
+  atDesk.press("Allow");
+  REQUIRE(waitFor(isUsing));
+
+  two.desk.program->program().setStopped(true); // As the keys do.
+  CHECK(waitFor([&] { return atDesk.sees("Stopped. Nobody can use this computer."); }));
+  CHECK(waitFor([&] { return !isUsing(); }));
+  atDesk.takePicture("stopped");
+  atDesk.press("Allow again");
+  CHECK(waitFor([&] { return !atDesk.sees("Stopped. Nobody can use this computer."); }));
+  CHECK(!two.desk.program->program().isStopped());
 }

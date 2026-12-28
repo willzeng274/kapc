@@ -36,11 +36,29 @@ Item {
         onActivated: page.panel = DevicesPage.None
     }
 
+    Row {
+        id: stopped
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 12
+        visible: page.program.stopped
+        spacing: Theme.size.gutter
+        Words {
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Stopped. Nobody can use this computer.")
+            color: Theme.color.busy
+        }
+        ActionButton {
+            text: qsTr("Allow again")
+            hint: qsTr("Let your devices use this computer again")
+            onTriggered: page.program.stopped = false
+        }
+    }
+
     Rectangle {
         width: Math.min(page.width - 56, 720)
         height: Math.min(list.contentHeight, page.height - y - 20 - blocked.height)
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 12
+        y: stopped.visible ? stopped.y + stopped.height + 12 : 12
         visible: list.count > 0
         radius: Theme.radius.large
         color: Theme.color.card

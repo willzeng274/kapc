@@ -150,7 +150,7 @@ public:
       : port_{port}, always_{always}, thread_{[this] { run(); }} {}
   ~Proxy() {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       stopping_ = true;
     }
     changed_.notify_one();
@@ -159,7 +159,7 @@ public:
 
   // Where packets for the tailnet go, with their real address in front.
   [[nodiscard]] std::optional<Address> relay() const {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     return relay_;
   }
 

@@ -319,6 +319,107 @@ message Report = 68 {
   battery: u8              # Up to 100. 255 if there is none.
   charging: bool
   added share: Reported
+  added shell: Reported
+}
+
+# ---- commands ----
+
+# Whoever sends the same one again only finds the first, also after a lost connection.
+message RunCommand = 71 {
+  id: u8[16]               # Picked at random.
+  command: string<65536>
+  folder: string<4096>     # The home folder if empty.
+}
+
+# Everything it wrote from there on, and then how it ended.
+message FollowCommand = 72 {
+  id: u8[16]
+  from: u64
+}
+
+message StopCommand = 73 {
+  id: u8[16]
+}
+
+message CommandOutput = 74 {
+  id: u8[16]
+  at: u64                  # Later than what was asked for if that is gone already.
+  text: bytes<32768>
+}
+
+enum HowEnded : u8 {
+  exited = 1
+  stopped = 2
+  not_started = 3
+  unknown = 4              # It was started once, and this computer does not have it any more.
+}
+
+message CommandEnded = 75 {
+  id: u8[16]
+  how: HowEnded
+  code: i32
+  why: string<500>
+}
+
+# Someone there has to allow it first.
+message CommandWaits = 76 {
+  id: u8[16]
+}
+
+# ---- ports ----
+
+# Asks the other computer for a port on its localhost that leads here.
+message OpenPort = 77 {
+  port: u16
+  what: string<200>        # What it is for, for the person there.
+  idle: u32                # Seconds without any connection, after which it closes.
+}
+
+enum PortIs : u8 {
+  waits = 1                # Someone there has to allow it first.
+  open = 2
+  refused = 3
+  taken = 4                # By another program.
+  closed = 5
+}
+
+message PortState = 78 {
+  port: u16
+  state: PortIs
+}
+
+message ClosePort = 79 {
+  port: u16
+}
+
+# A program connected to the port. The computer that has it numbers them.
+message PortConnect = 80 {
+  id: u32
+  port: u16
+}
+
+message PortData = 81 {
+  id: u32
+  ours: bool               # Whether the sender has the port, and so gave the number.
+  data: bytes<16384>
+}
+
+# So much was passed on to the program, so as much more may come. At first 256 kB.
+message PortRead = 82 {
+  id: u32
+  ours: bool
+  more: u32
+}
+
+# Nothing follows from this side.
+message PortEnd = 83 {
+  id: u32
+  ours: bool
+}
+
+message PortGone = 84 {
+  id: u32
+  ours: bool
 }
 
 # Where the other computer may reach this one without the relay between them. Replaces what
@@ -335,4 +436,5 @@ message Introduce = 69 {
   input: bool
   clipboard: bool
   until: u64               # Seconds since 1970. 0 if it does not end.
+  added shell: bool
 }

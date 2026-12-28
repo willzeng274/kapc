@@ -52,7 +52,7 @@ struct Watching {
   session::ScreenViewer viewer{[this] { both.b.endpoint.wake(); },
                                [this](const video::Picture& picture) {
                                  std::this_thread::sleep_for(slow);
-                                 const std::lock_guard lock{mutex};
+                                 const std::scoped_lock lock{mutex};
                                  seen = toPixels(picture).front();
                                }};
 
@@ -72,7 +72,7 @@ struct Watching {
 
   // Colours change a little on the way.
   bool sees(const std::uint32_t colour) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     for (const int shift : {0, 8, 16}) {
       if (std::abs(static_cast<int>(seen >> shift & 0xFF) -
                    static_cast<int>(colour >> shift & 0xFF)) > 10) {

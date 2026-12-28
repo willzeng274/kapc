@@ -5,6 +5,8 @@
 #include "../requests.hpp"
 #include "../view/program.hpp"
 
+#include <input/stop_key.hpp>
+
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -59,6 +61,7 @@ private:
   app::Requests requests_;
   std::vector<desktop::Permission> needed_;
   QTimer lookTimer_;
+  input::StopKey stopKey_;
   QQmlApplicationEngine engine_;
   QQuickWindow* window_{};
 };

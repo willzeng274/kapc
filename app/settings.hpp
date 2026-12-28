@@ -45,6 +45,7 @@ struct Known {
   std::optional<int> leastPerSecond{};
   Route route{Route::either};
   session::May may{};
+  std::vector<std::uint16_t> ports{}; // Here, that may lead there.
   std::chrono::system_clock::time_point lastSeen{};
   net::Key sharedBy{};                           // Who brought it. Zeros if it was paired here.
   std::chrono::system_clock::time_point until{}; // Forgotten then. Zero for never.

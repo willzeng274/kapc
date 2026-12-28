@@ -13,6 +13,7 @@ add_library(
   endpoint.cpp
   handshake.cpp
   link.cpp
+  loopback.cpp
   outside_wire.cpp
   pairing.cpp
   paths.cpp

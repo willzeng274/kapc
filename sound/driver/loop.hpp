@@ -20,7 +20,7 @@ public:
   static constexpr std::int64_t kMost = 4800;
 
   void write(const std::span<const float> samples) {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     for (const float sample : samples) {
       samples_[written_++ % samples_.size()] = sample;
     }
@@ -29,7 +29,7 @@ public:
   // time only goes on, and is the same for all programs that read. Silence while
   // there is nothing new.
   void read(const std::int64_t time, const std::span<float> samples) {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     const auto frames = static_cast<std::int64_t>(samples.size() / kChannels);
     const auto end = static_cast<std::int64_t>(written_ / kChannels);
     const auto left = end - (time + offset_ + frames);

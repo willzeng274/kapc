@@ -1,0 +1,32 @@
+# cmake --build --preset debug --target tidy
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-casting-through-void,
+  -bugprone-exception-escape,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-inc-dec-in-conditions,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-signed-bitwise,
+  -bugprone-sizeof-expression,
+  -bugprone-suspicious-stringview-data-usage,
+  -bugprone-switch-missing-default-case,
+  -bugprone-throwing-static-initialization,
+  -bugprone-unchecked-optional-access,
+  clang-analyzer-*,
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -clang-analyzer-nullability.*,
+  -clang-analyzer-unix.BlockInCriticalSection,
+  -clang-analyzer-unix.StdCLibraryFunctions,
+  misc-unused-*,
+  modernize-use-scoped-lock,
+  performance-*,
+  -performance-avoid-endl,
+  -performance-enum-size,
+  -performance-inefficient-vector-operation,
+  -performance-no-int-to-ptr
+WarningsAsErrors: "*"
+CheckOptions:
+  bugprone-unused-return-value.AllowCastToVoid: true

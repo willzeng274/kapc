@@ -38,7 +38,7 @@ struct Pair {
   video::Receiver receiver{[this](video::Receiver::Decoded decoded) {
     lost += decoded.wantsWhole ? 1 : 0;
     if (decoded.picture) {
-      const std::lock_guard lock{mutex};
+      const std::scoped_lock lock{mutex};
       seen = std::move(decoded.picture);
       ++pictures;
     }
@@ -65,11 +65,11 @@ struct Pair {
     return happened();
   }
   bool shows(const std::vector<std::uint32_t>& expected) {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return seen && looksLike(*seen, expected);
   }
   Size size() {
-    const std::lock_guard lock{mutex};
+    const std::scoped_lock lock{mutex};
     return seen ? seen->size() : Size{};
   }
 };

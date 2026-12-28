@@ -171,8 +171,11 @@ struct Sender::State {
       const double rate = rateFor(current.size());
 
       lock.unlock();
+      const auto start = Clock::now();
       auto frame = encode(current, wanted, rate, wasNew, whole);
+      const auto took = Clock::now() - start;
       lock.lock();
+      encodingTook = took;
       if (!frame || frame->bytes.empty()) {
         // Try this one again, unless there is a newer one by then.
         isNew |= wasNew;
@@ -201,7 +204,6 @@ struct Sender::State {
 
   std::optional<Frame> encode(const Picture& current, const double wanted, const double rate,
                               const bool wasNew, const bool whole) {
-    const auto start = Clock::now();
     if (!encoder || wanted != scale || encoderFor != current.size()) {
       scale = wanted;
       encoderFor = current.size();
@@ -212,7 +214,6 @@ struct Sender::State {
     if (!frame) {
       encoder.reset();
     }
-    encodingTook = Clock::now() - start;
     return frame;
   }
 };
@@ -224,7 +225,7 @@ Sender::Sender(const Quality& quality, std::function<void()> onFrame)
 Sender::~Sender() {
   if (state_) {
     {
-      const std::lock_guard lock{state_->mutex};
+      const std::scoped_lock lock{state_->mutex};
       state_->stopping = true;
     }
     state_->changed.notify_one();
@@ -235,7 +236,7 @@ Sender::Sender(Sender&&) noexcept = default;
 Sender& Sender::operator=(Sender&&) noexcept = default;
 
 void Sender::show(Picture picture) {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->picture = std::move(picture);
   state_->isLate |= state_->isNew;
   state_->isNew = true;
@@ -244,23 +245,23 @@ void Sender::show(Picture picture) {
 }
 
 void Sender::hurry(const bool on) {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->inHurry = on;
 }
 
 void Sender::sendWhole() {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->wantsWhole = state_->picture.has_value();
   state_->changed.notify_one();
 }
 
 std::optional<Sender::Made> Sender::take() {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   return std::exchange(state_->made, std::nullopt);
 }
 
 void Sender::setRoom(const double bytesPerSecond, const std::size_t unsent) {
-  const std::lock_guard lock{state_->mutex};
+  const std::scoped_lock lock{state_->mutex};
   state_->bytesPerSecond = bytesPerSecond;
   state_->unsent = unsent;
   if (state_->hasRoom()) {

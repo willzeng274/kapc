@@ -119,6 +119,30 @@ ColumnLayout {
             }
         }
         FormRow {
+            text: qsTr("Run commands")
+            Toggle {
+                name: qsTr("Run commands")
+                on: settings.device.mayRunCommands
+                onAsked: on => settings.device.mayRunCommands = on
+            }
+        }
+        Repeater {
+            model: settings.device.ports
+            FormRow {
+                id: port
+
+                required property int modelData
+
+                text: settings.device.openPorts.includes(modelData) ? qsTr("Port %1 leads there, open now").arg(modelData) : qsTr("Port %1 may lead there").arg(modelData)
+                ActionButton {
+                    small: true
+                    text: qsTr("Remove")
+                    hint: qsTr("Close port %1 and ask again next time").arg(port.modelData)
+                    onTriggered: settings.device.removePort(port.modelData)
+                }
+            }
+        }
+        FormRow {
             text: qsTr("Share this computer with others")
             Toggle {
                 name: qsTr("Share this computer with others")

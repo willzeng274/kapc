@@ -1,6 +1,7 @@
 set(SIGN "@SIGN@")
 set(APP "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/@APP@")
-file(GLOB PARTS "${APP}/Contents/Frameworks/*" "${APP}/Contents/Resources/*.driver")
+file(GLOB PARTS "${APP}/Contents/Frameworks/*" "${APP}/Contents/Resources/*.driver"
+     "${APP}/Contents/Helpers/*.app")
 file(GLOB_RECURSE PLUGINS "${APP}/Contents/PlugIns/*.dylib")
 foreach(PART ${PARTS} ${PLUGINS})
   execute_process(COMMAND ${SIGN} "${PART}" COMMAND_ERROR_IS_FATAL ANY)

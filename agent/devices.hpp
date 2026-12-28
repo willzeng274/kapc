@@ -6,9 +6,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <list>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -28,7 +30,7 @@ struct Point {
 };
 
 // The devices of one person, for one agent. Every function waits until it is done, or throws
-// a Problem. For one thread.
+// a Problem. From any thread.
 class Devices {
 public:
   struct Options {
@@ -41,10 +43,14 @@ public:
     std::chrono::milliseconds patience{20'000};
     // A screen that did not change for so long is done with what happened before.
     std::chrono::milliseconds calm{250};
+    // The person at the device sees that someone uses it, so it should not go on for nothing.
+    std::chrono::milliseconds idle{60'000};
   };
   explicit Devices(Options options);
 
   [[nodiscard]] std::vector<app::Computer> list();
+  // The same for each way to call a device. Empty if there is no such device.
+  [[nodiscard]] std::string idFor(const std::string& device);
   // Lets the agent that made the invitation use a device too. Nothing for as long as this one.
   struct Share {
     session::Invitation invitation;
@@ -53,12 +59,24 @@ public:
   };
   // False if the person there is asked first.
   bool share(const std::string& device, const Share& share);
+  // Starts a command there, or finds the one with this id. Returns when it is over, waits for
+  // someone who allows it, or after this time. It goes on then.
+  [[nodiscard]] session::Order run(const std::string& device, const session::CommandId& id,
+                                   const shell::Wish& wish, std::chrono::seconds patience);
+  void stopCommand(const std::string& device, const session::CommandId& id);
+  // Opens a port on its localhost that leads to one here. Returns once someone there has to
+  // allow it, or it is open or never will be.
+  [[nodiscard]] session::PortGuest::State openPort(const std::string& device, std::uint16_t port,
+                                                   const session::PortGuest::Port& wanted);
+  void closePort(const std::string& device, std::uint16_t port);
   // Good for one device and an hour.
   [[nodiscard]] session::Invitation invite(std::vector<std::string> addresses);
   void forget(const std::string& device);
 
   // As it is once nothing moves any more, or after a while.
   [[nodiscard]] video::Picture look(const std::string& device, std::optional<std::uint32_t> screen);
+  // The newest that there is, without waiting for anything.
+  [[nodiscard]] std::optional<video::Picture> newest(const std::string& device);
   void move(const std::string& device, const Point& to);
   void click(const std::string& device, const Point& at, input::Button button, int times);
   void drag(const std::string& device, const Point& from, const Point& to);
@@ -68,7 +86,7 @@ public:
   // All at once, and then up in the other order.
   void press(const std::string& device, const std::vector<input::Key>& keys);
   // Until it is used again. Otherwise this happens some time after the last use.
-  void stop(const std::string& device);
+  void stop(const std::string& device) { stop(keyOf(device)); }
   void stopIdle();
 
 private:
@@ -77,9 +95,16 @@ private:
     net::Time at{};
   };
 
+  // Someone who waits for a command. The node keeps its output.
+  struct Waiting {
+    session::CommandId id{};
+    std::optional<session::Order> order{};
+  };
+
   // By name or the start of its id. The lock has to be held.
   [[nodiscard]] const app::Computer& find(const std::string& device) const;
   [[nodiscard]] net::Key keyOf(const std::string& device);
+  void stop(const net::Key& key);
   // Waits until it may see the screen, or also use the mouse and the keyboard.
   void use(const net::Key& key, bool controls);
   void control(const std::string& device,
@@ -92,7 +117,8 @@ private:
   app::View view_;
   std::map<net::Key, Seen> seen_;
   std::map<net::Key, net::Time> usedAt_;
-  std::map<net::Key, app::Notice::What> told_;
+  std::set<net::Key> refused_; // Since it was last wanted.
+  std::list<Waiting> waiting_;
   app::NodeThread node_; // Last, because it uses the others.
 };
 

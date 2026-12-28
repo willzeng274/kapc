@@ -110,14 +110,14 @@ bool canUse(const Shortcuts& shortcuts, const Action action, const Shortcut& sho
 }
 
 void Keyboard::setShortcuts(const Shortcuts& shortcuts) {
-  const std::lock_guard lock{mutex_};
+  const std::scoped_lock lock{mutex_};
   shortcuts_ = shortcuts;
 }
 
 void Keyboard::press(const Key key, const bool down) {
   std::optional<Action> action;
   {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     if (ours_ == key) {
       if (!down) {
         ours_.reset();
@@ -150,7 +150,7 @@ void Keyboard::press(const Key key, const bool down) {
 }
 
 void Keyboard::releaseAll() {
-  const std::lock_guard lock{mutex_};
+  const std::scoped_lock lock{mutex_};
   for (const auto key : std::exchange(down_, {})) {
     send_(key, false);
   }

@@ -148,6 +148,21 @@ TEST_CASE("a file goes on where it was after the connection was lost") {
     test.connectAgain();
     CHECK(test.both.runUntil([&] { return test.to.files().back().state == FileState::failed; }));
   }
+  SUBCASE("a new one is not taken for one from before a restart") {
+    test.connectAgain();
+    REQUIRE(test.both_are(FileState::done));
+    test.from.~FileShare();
+    new (&test.from) FileShare;
+    test.connectAgain();
+    const auto next = test.offer("next", content);
+    test.to.accept(next.id, test.folder / "next copy", test.both.b.link());
+    REQUIRE(test.both.runUntil([&] { return test.to.files().back().moved > 1'000'000; }));
+    test.from.wait();
+    test.to.wait();
+    test.connectAgain();
+    CHECK(test.both_are(FileState::done));
+    CHECK(Sharing::read(test.folder / "next copy") == content);
+  }
   SUBCASE("unless the one that wants it started again") {
     test.to.~FileShare();
     new (&test.to) FileShare;

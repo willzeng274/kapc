@@ -32,6 +32,8 @@ class Program final : public QObject {
   Q_PROPERTY(view::Device* pairing READ pairing NOTIFY changed) // With us.
   // Someone uses this computer, or it uses another one. Two at once would show each other.
   Q_PROPERTY(bool inSession READ isInSession NOTIFY changed)
+  // Nobody can use this computer, until someone here says otherwise.
+  Q_PROPERTY(bool stopped READ isStopped WRITE setStopped NOTIFY changed)
   // Something to read for a moment, and the device to open for it, if any.
   Q_PROPERTY(QString message READ message NOTIFY messageChanged)
   Q_PROPERTY(MessageKind messageKind READ messageKind NOTIFY messageChanged)
@@ -47,6 +49,8 @@ public:
   void set(const app::View& view);
   void show(const net::Key& key, const video::Picture& picture);
   void tell(const app::Notice& notice);
+  [[nodiscard]] bool isStopped() const { return isStopped_; }
+  void setStopped(bool on);
   void setTailnet(const std::vector<TailnetComputer>& computers);
 
   [[nodiscard]] QAbstractItemModel* devices() { return &devices_; }
@@ -108,6 +112,7 @@ private:
   std::vector<Device*> strangers_; // On the local network.
   Device* used_{};
   bool isUsed_{};
+  bool isStopped_{};
   app::Questions questions_;
   std::optional<app::Question> question_;
   Device* asking_{};

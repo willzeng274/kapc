@@ -2,8 +2,8 @@
 include(FetchContent)
 FetchContent_Declare(
   monocypher
-  URL https://github.com/LoupVaillant/Monocypher/archive/refs/tags/4.0.2.tar.gz
-  URL_HASH SHA256=bc1ca30b1b2654e4e7daf2492c0d204200e55137f23fda6b7142fd7d523bd6b4
+  URL https://github.com/LoupVaillant/Monocypher/archive/refs/tags/4.0.3.tar.gz
+  URL_HASH SHA256=a7cbae546fbdc489bca632c3747e1ceb8ca3d4bd39e2706a0916f28ccd280e50
 )
 FetchContent_MakeAvailable(monocypher)
 add_library(monocypher STATIC "${monocypher_SOURCE_DIR}/src/monocypher.c")

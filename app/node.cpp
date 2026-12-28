@@ -140,9 +140,10 @@ Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Part
 Node::~Node() = default;
 
 void Node::changeSettings(const std::function<void(Settings&)>& change) {
-  const auto secret = settings_.secret;
+  const auto before = settings_;
   change(settings_);
-  settings_.secret = secret;
+  settings_.secret = before.secret;
+  takeFromShared(before);
   endpoint_.beFoundAs(settings_.name);
   parts_.onSettings(settings_);
   for (const auto& [id, peer] : peers_) {
@@ -154,7 +155,30 @@ void Node::changeSettings(const std::function<void(Settings&)>& change) {
       followIntroduction(*peer);
     }
   }
+  allowPorts();
+  allowCommands();
   changed_ = true;
+}
+
+// Whoever a computer brought never keeps what was taken from that one.
+void Node::takeFromShared(const Settings& before) {
+  for (const auto& known : settings_.known) {
+    const auto old = std::ranges::find(before.known, known.key, &Known::key);
+    if (old == before.known.end() || old->may == known.may) {
+      continue;
+    }
+    for (auto& brought : settings_.known) {
+      if (brought.sharedBy != known.key) {
+        continue;
+      }
+      for (const auto right : {&session::May::screen, &session::May::input,
+                               &session::May::clipboard, &session::May::shell}) {
+        if (old->may.*right && !(known.may.*right)) {
+          brought.may.*right = false;
+        }
+      }
+    }
+  }
 }
 
 void Node::look(const bool active) {
@@ -210,8 +234,136 @@ void Node::followIntroduction(Peer& peer) {
   calls_.back()->introduced = {.by = peer.key,
                                .may = {.screen = may.screen && own.screen,
                                        .input = may.input && own.input,
-                                       .clipboard = may.clipboard && own.clipboard},
+                                       .clipboard = may.clipboard && own.clipboard,
+                                       .shell = may.shell && own.shell},
                                .until = introduction->until};
+}
+
+session::CommandHost& Node::commandsOf(const net::Key& key) {
+  auto& commands = commands_[key];
+  if (!commands) {
+    commands = std::make_unique<session::CommandHost>(
+        session::CommandHost::Parts{.start = parts_.startCommand,
+                                    .wake = [this] { endpoint_.wake(); },
+                                    .isFirstTime = parts_.isFirstTime});
+  }
+  return *commands;
+}
+
+void Node::allowCommands() {
+  for (const auto& [key, commands] : commands_) {
+    const auto* const known = settings_.find(key);
+    commands->allow(known != nullptr && known->may.shell && !isClosed_);
+    if (isClosed_) {
+      commands->refuse();
+    }
+  }
+}
+
+void Node::updateCommands() {
+  for (const auto& [key, commands] : commands_) {
+    const auto before = commands->running().size();
+    commands->update(linkTo(key), endpoint_.now());
+    const auto* const known = settings_.find(key);
+    for (const auto& command : commands->started()) {
+      parts_.onNotice({Notice::What::runs, key, known == nullptr ? "" : known->name, command});
+      changed_ = true;
+    }
+    changed_ = changed_ || commands->running().size() != before;
+  }
+  for (auto& [key, orders] : orders_) {
+    orders.update(endpoint_.now());
+  }
+}
+
+void Node::run(const net::Key& key, const session::CommandId& id, const shell::Wish& wish) {
+  const auto& order = orders_[key].run(id, wish, linkTo(key));
+  if (parts_.onOrder) {
+    parts_.onOrder(key, order);
+  }
+  callAgainAt_[key] = endpoint_.now();
+}
+
+void Node::stopCommand(const net::Key& key, const session::CommandId& id) {
+  if (auto* const link = linkTo(key)) {
+    orders_[key].stop(id, *link);
+  }
+}
+
+void Node::refuseShell(const net::Key& key) {
+  if (const auto commands = commands_.find(key); commands != commands_.end()) {
+    commands->second->refuse();
+    changed_ = true;
+  }
+}
+
+session::PortHost& Node::portsOf(const net::Key& key) {
+  auto& ports = ports_[key];
+  if (!ports) {
+    ports = std::make_unique<session::PortHost>([this] { endpoint_.wake(); });
+  }
+  return *ports;
+}
+
+void Node::allowPorts() {
+  for (const auto& [key, ports] : ports_) {
+    const auto* const known = settings_.find(key);
+    ports->allow(known == nullptr || isClosed_ ? std::vector<std::uint16_t>{} : known->ports);
+    if (isClosed_) {
+      ports->refuse();
+    }
+  }
+}
+
+Time Node::updatePorts(const Time now) {
+  auto next = Time::max();
+  for (const auto& [key, ports] : ports_) {
+    auto* const link = linkTo(key);
+    if (link == nullptr) {
+      ports->close();
+      continue;
+    }
+    const auto before = ports->open();
+    next = std::min(next, ports->update(*link, now));
+    changed_ = changed_ || ports->open() != before;
+    for (const auto port : ports->opened()) {
+      const auto* const known = settings_.find(key);
+      parts_.onNotice({.what = Notice::What::opened,
+                       .key = key,
+                       .computer = known == nullptr ? "" : known->name,
+                       .port = port});
+    }
+  }
+  for (const auto& [key, doors] : doors_) {
+    if (auto* const link = linkTo(key)) {
+      doors->update(*link);
+    }
+  }
+  return next;
+}
+
+void Node::openPort(const net::Key& key, const std::uint16_t number,
+                    const session::PortGuest::Port& port) {
+  auto& doors = doors_[key];
+  if (!doors) {
+    doors = std::make_unique<session::PortGuest>([this] { endpoint_.wake(); });
+  }
+  doors->open(number, port, linkTo(key));
+  changed_ = true;
+}
+
+void Node::closePort(const net::Key& key, const std::uint16_t number) {
+  if (const auto doors = doors_.find(key); doors != doors_.end()) {
+    doors->second->close(number, linkTo(key));
+    changed_ = true;
+  }
+}
+
+void Node::refusePort(const net::Key& key) {
+  if (const auto ports = ports_.find(key); ports != ports_.end()) {
+    ports->second->refuse();
+    changed_ = true;
+  }
 }
 
 void Node::findDirectWays() {
@@ -282,6 +434,10 @@ void Node::forget(const net::Key key) {
   allowed_.erase(key);
   chats_.erase(key);
   files_.erase(key);
+  commands_.erase(key); // Ends them.
+  orders_.erase(key);
+  ports_.erase(key);
+  doors_.erase(key);
   parts_.onTalk(key, {});
   std::erase_if(settings_.known, [&](const Known& known) { return known.key == key; });
   parts_.onSettings(settings_);
@@ -359,10 +515,14 @@ void Node::stopUsing(const net::Key& key) {
 
 void Node::close(const bool on) {
   isClosed_ = on;
+  allowCommands();
+  allowPorts();
   if (on) {
     allowed_.clear();
     for (const auto& [id, peer] : peers_) {
-      if (peer->session && peer->session->theirs() == session::Access::allowed) {
+      using session::Access;
+      if (peer->session && (peer->session->theirs() == Access::allowed ||
+                            peer->session->theirs() == Access::asked)) {
         answer(peer->key, false);
       }
     }
@@ -475,12 +635,13 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
                            .input = combine(known->may.input, usesInput_),
                            .clipboard = combine(known->may.clipboard, true),
                            .share = combine(known->may.share, true),
+                           .shell = combine(known->may.shell, true),
                            .isClosed = isClosed_},
                           link);
 }
 
 void Node::setScreens(std::vector<video::Screen> screens) {
-  screens_ = screens;
+  screens_ = std::move(screens);
   for (const auto& [id, peer] : peers_) {
     if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
       peer->session->setScreens(screens_, *link);
@@ -501,10 +662,12 @@ void Node::run() {
   const auto now = endpoint_.now();
   forgetEnded();
   findDirectWays();
+  updateCommands();
+  const auto portsAt = updatePorts(now);
   if (now >= lookAgainAt_) {
     look();
   }
-  auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now)});
+  auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now), portsAt});
   std::erase_if(calls_, [&](const auto& call) {
     if (!call->links.empty() || call->lookingUp > 0) {
       return false;
@@ -611,6 +774,28 @@ void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, cons
   }
   if (message != nullptr &&
       (message->stream == net::Stream::control || message->stream == net::Stream::bulk)) {
+    if (commandsOf(peer.key).on(message->message)) {
+      changed_ = true;
+      return;
+    }
+    if (const auto doors = doors_.find(peer.key); doors != doors_.end()) {
+      const auto [isOurs, isNews] = doors->second->on(message->message, link);
+      changed_ = changed_ || isNews;
+      if (isOurs) {
+        return;
+      }
+    }
+    if (portsOf(peer.key).on(message->message, now)) {
+      allowPorts();
+      changed_ = true;
+      return;
+    }
+    if (const auto* const order = orders_[peer.key].on(message->message, now)) {
+      if (parts_.onOrder) {
+        parts_.onOrder(peer.key, *order);
+      }
+      return;
+    }
     auto& files = files_[peer.key];
     const auto offers = files.files().size();
     if (files.on(message->message, link)) {
@@ -753,7 +938,9 @@ void Node::onClosed(const net::LinkId id, const Time now) {
       known->lastSeen = std::chrono::system_clock::now();
       parts_.onSettings(settings_);
     }
-    callAgainAt_[closed->key] = now;
+    if (settings_.find(closed->key) != nullptr) {
+      callAgainAt_[closed->key] = now;
+    }
     // One that is paired already can close a connection that it does not need.
     // Strangers can come and go, so only if one of the two people began to pair.
     const bool wasPairing = closed->weCalled || !closed->meeting.code().empty();
@@ -990,6 +1177,15 @@ void Node::startSession(Peer& peer) {
   if (auto* const link = endpoint_.link(peer.id)) {
     chats_[peer.key].start(*link);
     files_[peer.key].resume(*link);
+    orders_[peer.key].reconnect(*link);
+    commandsOf(peer.key).reconnect();
+    allowCommands();
+    if (const auto ports = ports_.find(peer.key); ports != ports_.end()) {
+      ports->second->close();
+    }
+    if (const auto doors = doors_.find(peer.key); doors != doors_.end()) {
+      doors->second->reconnect(*link);
+    }
     peer.session->setMay(known->may, *link);
     tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
@@ -1128,6 +1324,17 @@ std::vector<Computer> Node::describe() {
     computer.wantsScreen = session.wantsScreen();
     computer.wantsInput = session.wantsInput();
     computer.wantsShare = session.wantsShare();
+    if (const auto commands = commands_.find(peer->key); commands != commands_.end()) {
+      computer.wantsShell = commands->second->waiting().value_or("");
+      computer.commands = commands->second->running();
+    }
+    if (const auto ports = ports_.find(peer->key); ports != ports_.end()) {
+      computer.wantsPort = ports->second->waiting();
+      computer.openPorts = ports->second->open();
+    }
+    if (const auto doors = doors_.find(peer->key); doors != doors_.end()) {
+      computer.portsThere = doors->second->ports();
+    }
     computer.staysAwake = session.staysAwake();
     computer.about = session.about();
     computer.screens = session.viewer().screens();

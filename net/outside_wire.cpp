@@ -119,7 +119,7 @@ public:
       : names_{std::move(names)}, port_{port}, wake_{std::move(wake)}, thread_{[this] { run(); }} {}
   ~Scout() {
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       stopping_ = true;
     }
     changed_.notify_one();
@@ -127,12 +127,12 @@ public:
   }
 
   [[nodiscard]] std::vector<Address> own() const {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     return own_;
   }
   // Once for each time that something changed.
   [[nodiscard]] std::optional<std::vector<Address>> newServers() {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     return std::exchange(newServers_, {});
   }
 
@@ -222,7 +222,7 @@ public:
   RouterPort& operator=(const RouterPort&) = delete;
 
   [[nodiscard]] std::optional<Address> address() const {
-    const std::lock_guard lock{mutex_};
+    const std::scoped_lock lock{mutex_};
     return address_;
   }
 
@@ -236,7 +236,7 @@ private:
                           std::to_string(mapping.external_port));
     }
     {
-      const std::lock_guard lock{mutex_};
+      const std::scoped_lock lock{mutex_};
       address_ = address;
     }
     wake_();

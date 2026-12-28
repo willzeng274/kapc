@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>kapc-commands</string>
+  <key>CFBundleIconFile</key>
+  <string>kapc.icns</string>
+  <key>CFBundleIdentifier</key>
+  <string>${KAPC_IDENTIFIER}.commands</string>
+  <key>CFBundleName</key>
+  <string>kapc commands</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${PROJECT_VERSION}</string>
+  <key>CFBundleVersion</key>
+  <string>${PROJECT_VERSION}</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>A device that you allowed to run commands wants to control this app.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>A device that you allowed to run commands wants to use this folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>A device that you allowed to run commands wants to use this folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>A device that you allowed to run commands wants to use this folder.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>A device that you allowed to run commands wants to use files there.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>A device that you allowed to run commands wants to use files there.</string>
+</dict>
+</plist>
