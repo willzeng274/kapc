@@ -225,6 +225,11 @@ public:
   // Uses the mouse and the keyboard there, if it may.
   using Control = std::function<void(session::Controller&, net::Link&)>;
   void control(const net::Key& key, const Control& use);
+  // Calls it once all that came of the input so far was given to onPicture, with whether the
+  // screen is calm now. Never if the connection ends before that.
+  using OnSettled = std::function<void(bool isCalm)>;
+  void settle(const net::Key& key, std::chrono::milliseconds calm, std::chrono::milliseconds most,
+              OnSettled done);
 
   // Arrives when the other computer can be reached.
   void say(const net::Key& key, std::string text);
@@ -332,5 +337,10 @@ private:
   bool changed_{true};
   net::Time published_{};
 };
+
+[[nodiscard]] std::string_view nameOf(Path path);
+
+// What people and programs call a computer. Short, but no two are the same.
+[[nodiscard]] std::string idOf(const net::Key& key);
 
 } // namespace app

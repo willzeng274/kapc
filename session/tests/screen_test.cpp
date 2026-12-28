@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 
+using namespace std::chrono_literals;
 using video::Size;
 
 namespace {
@@ -115,6 +116,39 @@ TEST_CASE("the viewer sees the screen it asked for until it stops") {
   CHECK(test.both.runUntil([&] { return !test.pointer; }));
   test.viewer.stop(test.both.b.link());
   CHECK(test.both.runUntil([&] { return test.taking.expired(); }));
+}
+
+TEST_CASE("the viewer hears when it saw all that came of its input") {
+  Watching test;
+  test.viewer.watch({.screen = 7}, test.both.b.link());
+  REQUIRE(test.both.runUntil([&] { return test.sees(0xFF2040C0); }));
+  const auto ask = [&](const auto calm, const auto most) {
+    return test.viewer.askSettled(calm, most, test.both.b.link());
+  };
+  SUBCASE("at once if nothing happens") {
+    const auto number = ask(50ms, 5s);
+    CHECK(!test.viewer.settled(number));
+    CHECK(test.both.runUntil([&] { return test.viewer.settled(number).has_value(); }));
+    CHECK(test.viewer.settled(number) == true);
+  }
+  SUBCASE("only after the last picture was shown, however slow that is") {
+    test.slow = 200ms;
+    test.give(plain(0xFF30A050));
+    const auto number = ask(20ms, 5s);
+    CHECK(test.both.runUntil([&] { return test.viewer.settled(number).has_value(); }));
+    CHECK(test.sees(0xFF30A050));
+  }
+  SUBCASE("not before the changes end, but at some time") {
+    const auto start = net::Clock::now();
+    const auto number = ask(100ms, 400ms);
+    std::uint32_t colour = 0xFF102030;
+    CHECK(test.both.runUntil([&] {
+      test.give(plain(colour += 0x010101));
+      return test.viewer.settled(number).has_value();
+    }));
+    CHECK(net::Clock::now() - start >= 400ms);
+    CHECK(test.viewer.settled(number) == false);
+  }
 }
 
 TEST_CASE("a screen that cannot be captured is tried again") {

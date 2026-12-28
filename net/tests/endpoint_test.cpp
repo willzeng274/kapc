@@ -222,7 +222,7 @@ TEST_CASE("a socket that hears nothing starts anew on its port") {
   auto other = net::Socket::open(0);
   REQUIRE((socket && other));
   const auto port = socket->port();
-  const auto nobody = net::lookUp("127.0.0.1", 9).front();
+  const auto nobody = net::lookUp("192.0.2.1", 9).front(); // Only there for examples.
   const auto to = net::lookUp("127.0.0.1", port).front();
   const auto run = [&](const std::chrono::milliseconds time, const auto& each) {
     for (const auto end = Clock::now() + time; Clock::now() < end;) {
@@ -235,7 +235,11 @@ TEST_CASE("a socket that hears nothing starts anew on its port") {
   // Silence is fine as long as it says nothing itself.
   run(300ms, [] {});
   CHECK(socket->restarts() == 0);
-  run(1s, [&] { socket->send(nobody, net::Bytes(1)); });
+  // What it hears from this computer does not count, because that works when nothing else does.
+  run(1s, [&] {
+    socket->send(nobody, net::Bytes(1));
+    other->send(to, net::Bytes(1));
+  });
   CHECK(socket->restarts() >= 1);
   CHECK(socket->restarts() <= 4); // Less and less often.
   CHECK(socket->port() == port);

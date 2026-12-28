@@ -2,6 +2,8 @@
 
 #include "send.hpp"
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -28,6 +30,9 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
   wantsWhole_ = false;
   done_ = 0;
   left_ = 0;
+  came_ = 0;
+  finished_ = 0;
+  settled_.reset();
   receiver_.emplace([this](video::Receiver::Decoded decoded) {
     if (decoded.picture) {
       {
@@ -39,9 +44,11 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
       onPicture_(std::move(*decoded.picture));
     }
     if (decoded.wantsWhole) {
+      journal::write("picture_not_readable");
       wantsWhole_ = true;
     }
     ++done_;
+    ++finished_;
     --left_;
     wake_();
   });
@@ -62,6 +69,20 @@ void ScreenViewer::stop(net::Link& link) {
   send(StopWatching{}, net::Stream::control, link);
 }
 
+std::uint32_t ScreenViewer::askSettled(const std::chrono::milliseconds calm,
+                                       const std::chrono::milliseconds most, net::Link& link) {
+  send(AskSettled{.number = ++asked_,
+                  .calm = static_cast<std::uint16_t>(calm.count()),
+                  .most = static_cast<std::uint16_t>(most.count())},
+       net::Stream::input, link);
+  return asked_;
+}
+
+std::optional<bool> ScreenViewer::settled(const std::uint32_t number) const {
+  const bool isShown = settled_ && settled_->number >= number && finished_ >= settled_->after;
+  return isShown ? std::optional{settled_->calm} : std::nullopt;
+}
+
 ViewerStatistics ScreenViewer::statistics(const net::Time now) const {
   const std::scoped_lock lock{mutex_};
   auto statistics = statistics_;
@@ -75,6 +96,10 @@ ViewerStatistics ScreenViewer::statistics(const net::Time now) const {
 }
 
 bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, const net::Time now) {
+  if (const auto settled = kapb::decode<Settled>(message)) {
+    settled_ = {.number = settled->number, .calm = settled->calm, .after = came_};
+    return true;
+  }
   if (stream == net::Stream::video) {
     const auto video = kapb::decode<Video>(message);
     if (video && receiver_ && video->watch == number_) {
@@ -88,6 +113,7 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
         }
       }
       ++left_;
+      ++came_;
       receiver_->give(
           {.codec = video->codec == Codec::h264 ? video::Codec::h264 : video::Codec::hevc,
            .whole = video->whole,

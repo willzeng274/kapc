@@ -60,6 +60,7 @@ endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui)
 
 add_subdirectory(kapb)
+add_subdirectory(journal)
 add_subdirectory(net)
 add_subdirectory(video)
 add_subdirectory(input)

@@ -1,5 +1,6 @@
 #include "node.hpp"
 
+#include <journal/journal.hpp>
 #include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
@@ -79,6 +80,32 @@ Path pathTo(const net::Address& address) {
 
 } // namespace
 
+std::string_view nameOf(const Path path) {
+  switch (path) {
+  case Path::local:
+    return "local";
+  case Path::direct:
+    return "direct";
+  case Path::tailscale:
+    return "tailscale";
+  case Path::relay:
+    return "relay";
+  }
+  return "unknown";
+}
+
+std::string idOf(const net::Key& key) {
+  constexpr std::string_view kDigits = "0123456789abcdef";
+  constexpr std::size_t kBytes = 4;
+  std::string id;
+  for (std::size_t at = 0; at < kBytes; ++at) {
+    const auto byte = std::to_integer<unsigned>(key[at]);
+    id += kDigits[byte >> 4];
+    id += kDigits[byte & 0xF];
+  }
+  return id;
+}
+
 // What someone who may share this computer said about a new one.
 struct Introduced {
   net::Key by{};
@@ -113,6 +140,8 @@ struct Node::Peer {
   };
   Applied applied;
   std::shared_ptr<const desktop::Pointer> pointer;
+  Time since{};
+  std::vector<std::pair<std::uint32_t, OnSettled>> settling;
 };
 
 // All addresses of one computer at once. The first that answers wins.
@@ -514,6 +543,7 @@ void Node::stopUsing(const net::Key& key) {
 }
 
 void Node::close(const bool on) {
+  journal::write("stop_key", {{"on", on}});
   isClosed_ = on;
   allowCommands();
   allowPorts();
@@ -572,6 +602,16 @@ void Node::control(const net::Key& key, const Control& use) {
   auto* const link = linkTo(key);
   if (link != nullptr && find(key)->applied.control) {
     use(find(key)->session->controller(), *link);
+  }
+}
+
+void Node::settle(const net::Key& key, const std::chrono::milliseconds calm,
+                  const std::chrono::milliseconds most, OnSettled done) {
+  if (auto* const link = linkTo(key)) {
+    auto& peer = *find(key);
+    peer.session->controller().sendMove(*link);
+    const auto number = peer.session->viewer().askSettled(calm, most, *link);
+    peer.settling.emplace_back(number, std::move(done));
   }
 }
 
@@ -681,6 +721,13 @@ void Node::run() {
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
     if (link != nullptr && peer->session) {
+      std::erase_if(peer->settling, [&](const auto& each) {
+        const auto isCalm = peer->session->viewer().settled(each.first);
+        if (isCalm) {
+          each.second(*isCalm);
+        }
+        return isCalm.has_value();
+      });
       until = std::min(
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }
@@ -735,6 +782,8 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
   } else if (const auto* const moved = std::get_if<net::Moved>(&event)) {
     if (const auto peer = peers_.find(moved->id); peer != peers_.end()) {
       peer->second->address = moved->address;
+      journal::write("moved", {{"id", idOf(peer->second->key)},
+                               {"route", app::nameOf(pathTo(moved->address))}});
       peer->second->toldReach.reset(); // Back at the relay, both have to begin again.
       changed_ = true;
     }
@@ -933,6 +982,10 @@ void Node::onClosed(const net::LinkId id, const Time now) {
   if (const auto peer = peers_.find(id); peer != peers_.end()) {
     const auto closed = std::move(peer->second);
     peers_.erase(peer);
+    if (closed->session) {
+      journal::write("disconnected",
+                     {{"id", idOf(closed->key)}, {"after_ms", now - closed->since}});
+    }
     remember(*closed);
     if (auto* const known = settings_.find(closed->key); known != nullptr && closed->session) {
       known->lastSeen = std::chrono::system_clock::now();
@@ -1167,6 +1220,11 @@ void Node::startSession(Peer& peer) {
   }
   known->lastSeen = std::chrono::system_clock::now();
   parts_.onSettings(settings_);
+
+  peer.since = endpoint_.now();
+  journal::write("connected", {{"id", idOf(peer.key)},
+                               {"route", app::nameOf(pathTo(peer.address))},
+                               {"we_called", peer.weCalled}});
 
   auto parts = parts_.session();
   parts.wake = [this] { endpoint_.wake(); };

@@ -32,6 +32,8 @@ public:
   void move(const Place& place, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
   void key(input::Key key, bool down, net::Link& link);
+  // Sends a move that still waits.
+  void sendMove(net::Link& link);
   // UTF-8. Lines and tabs in it are pressed as keys.
   void write(const std::string& text, net::Link& link);
   void scroll(int right, int down, bool smooth, net::Link& link);
@@ -42,8 +44,6 @@ public:
   void update(net::Link& link);
 
 private:
-  void sendMove(net::Link& link);
-
   std::optional<bool> allowed_;
   std::optional<desktop::Pointer> pointer_;
   std::optional<Place> place_; // Not sent yet.

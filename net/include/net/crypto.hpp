@@ -35,6 +35,9 @@ void fillRandom(std::span<std::byte> bytes);
 
 [[nodiscard]] Hash hash(ByteView first, ByteView second = {});
 
+// Ed25519, which most programs that sign files use.
+[[nodiscard]] bool isSignedBy(const Key& signer, ByteView text, ByteView signature);
+
 // Encrypts and checks messages in one direction. A number may only be used once
 // with the same key.
 class Cipher {

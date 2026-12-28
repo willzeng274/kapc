@@ -1,0 +1,8 @@
+  <key>SUFeedURL</key>
+  <string>https://github.com/willzeng274/kapc/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>4gQHCY891KJsbGG5grak4BamvUWZca+vB+DhEIlYMCE=</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
+  <key>SUAutomaticallyUpdate</key>
+  <true/>

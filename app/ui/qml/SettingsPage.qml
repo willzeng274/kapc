@@ -8,6 +8,7 @@ Flickable {
     id: page
 
     required property Preferences preferences
+    required property Updates updates
 
     contentHeight: column.implicitHeight + 44
     boundsBehavior: Flickable.StopAtBounds
@@ -90,6 +91,21 @@ Flickable {
                 hint: qsTr("Gives this Mac a screen while no monitor is connected, so it can still be controlled")
                 on: page.preferences.virtualScreen
                 onAsked: on => page.preferences.virtualScreen = on
+            }
+            ToggleRow {
+                visible: page.updates.canBeAutomatic
+                text: qsTr("Update automatically")
+                hint: qsTr("Installs new versions while nobody uses this device")
+                on: page.updates.automatic
+                onAsked: on => page.updates.automatic = on
+            }
+            FormRow {
+                visible: page.updates.works
+                text: qsTr("Version %1").arg(Qt.application.version)
+                ActionButton {
+                    text: qsTr("Look for updates")
+                    onTriggered: page.updates.look()
+                }
             }
             FormRow {
                 text: qsTr("Name of this device")

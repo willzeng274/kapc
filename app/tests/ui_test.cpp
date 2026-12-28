@@ -90,7 +90,8 @@ struct Computer {
                    .left = 640,
                    .place = {640, 360}}};
             },
-        .needs = [] { return std::vector<desktop::Need>{}; }});
+        .needs = [] { return std::vector<desktop::Need>{}; },
+        .usesTailscale = false});
     program->window()->show();
   }
   session::Session::Parts parts() {
@@ -156,13 +157,16 @@ struct Two {
     const auto code = desk.program->program().pairing()->code();
     CHECK(waitFor([&] { return atDesk.sees("Pairing code " + code); }));
     // Without a click, because the cursor has to be there already.
+    REQUIRE(waitFor([&] { return atLaptop.canTypeInto("Pairing code"); }));
     for (const auto digit : code) {
       atLaptop.hold(static_cast<Qt::Key>(digit.unicode()));
     }
     atLaptop.takePicture("code");
     atLaptop.press("Pair");
     atDesk.press("Approve");
-    REQUIRE(waitFor([&] { return atLaptop.sees("Control screen"); }));
+    REQUIRE_MESSAGE(waitFor([&] { return atLaptop.sees("Control screen"); }),
+                    "laptop: ", atLaptop.everything().toStdString(),
+                    "desk: ", atDesk.everything().toStdString());
     atLaptop.hold(Qt::Key_Escape);
   }
 };
@@ -204,7 +208,8 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atViewerBar.press("Messages and files");
   atLaptop.type("Write a message", "hello there");
   atLaptop.hold(Qt::Key_Return);
-  CHECK(waitFor([&] { return atDesk.sees("New message from Laptop"); }));
+  CHECK_MESSAGE(waitFor([&] { return atDesk.sees("New message from Laptop"); }),
+                "laptop: ", atLaptop.everything().toStdString());
   atDesk.takePicture("toast");
   atDesk.press("Open");
   CHECK(waitFor([&] { return atDesk.sees("hello there"); }));

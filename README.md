@@ -29,6 +29,7 @@ kaplet                    # let paired computers use this one
 kaplet pair <host>        # pair with another one first, with a code
 kaplet invite             # make an invitation
 kaplet join <invitation>  # pair with the one that made it, without a code
+kaplet update             # get the newest version
 ```
 
 An invitation works once and for an hour. A computer that comes with one may do nothing at first. kaplet asks in the terminal the first time that it wants to see the screen or use the mouse and keyboard, and only then asks the system, one thing at a time. Without a terminal, everything new is refused.
@@ -36,6 +37,10 @@ An invitation works once and for an hour. A computer that comes with one may do 
 In kaplet and in kapc, Control, Option, Command and Escape together stop everyone who uses the computer, also commands and ports, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
 
 kaplet and kapc are the same computer for others, with the same pairings, so only one of them can run at a time.
+
+### When something goes wrong
+
+kapc and kaplet write to a file called `journal`, in `~/Library/Application Support/kapc` on macOS, `%APPDATA%\\kapc` on Windows and `~/.local/share/kapc` on Linux. `kapc-agent` has one in its folder. It says when computers connected, by which way, and what took long, and holds the last 4 MB at most. Nothing that someone wrote, copied, saw or ran is in it, and nothing is sent anywhere.
 
 ### For agents
 
@@ -76,6 +81,8 @@ cmake --preset release
 cmake --build --preset release --target package
 cmake --build --preset release --target package-kaplet  # kaplet alone, on macOS
 ```
+
+`tools/release.py --publish` makes the version in `CMakeLists.txt` available to others, for macOS, Windows and Debian. Its first lines say what it needs. A kapc from there looks for newer versions once a day on macOS, and installs them while nobody uses the computer. That can be turned off in the settings. On Windows and Linux there is a button for it in the settings.
 
 macOS asks again what kapc may do after each update, unless it is signed. For that, add `-DKAPC_SIGN_AS="Developer ID Application: ..."` to the first line.
 

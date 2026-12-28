@@ -17,6 +17,8 @@
 
 namespace agent {
 
+using app::idOf;
+
 // Something that the agent should read, such as that a person has to allow something.
 class Problem : public std::runtime_error {
 public:
@@ -93,6 +95,8 @@ private:
   struct Seen {
     std::optional<video::Picture> picture;
     net::Time at{};
+    net::Time inputAt{}; // The last that was done there.
+    int sinceInput{};    // Pictures.
   };
 
   // Someone who waits for a command. The node keeps its output.
@@ -112,6 +116,7 @@ private:
   bool waitFor(std::unique_lock<std::mutex>& lock, const std::function<bool()>& happened);
 
   const Options options_;
+  const net::Time startedAt_{net::Clock::now()};
   std::mutex mutex_;
   std::condition_variable changed_;
   app::View view_;
@@ -121,8 +126,5 @@ private:
   std::list<Waiting> waiting_;
   app::NodeThread node_; // Last, because it uses the others.
 };
-
-// What people and agents call a device. Short, but no two are the same.
-[[nodiscard]] std::string idOf(const net::Key& key);
 
 } // namespace agent

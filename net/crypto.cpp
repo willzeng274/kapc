@@ -2,6 +2,7 @@
 
 #include <kapb/bytes.hpp>
 
+#include <monocypher-ed25519.h>
 #include <monocypher.h>
 
 #include <algorithm>
@@ -89,6 +90,12 @@ Hash hash(const ByteView first, const ByteView second) {
   crypto_blake2b_update(&context, raw(second), second.size());
   crypto_blake2b_final(&context, raw(result));
   return result;
+}
+
+bool isSignedBy(const Key& signer, const ByteView text, const ByteView signature) {
+  constexpr std::size_t kSignatureSize = 64;
+  return signature.size() == kSignatureSize &&
+         crypto_ed25519_check(raw(signature), raw(signer), raw(text), text.size()) == 0;
 }
 
 void Cipher::seal(const std::uint64_t number, const ByteView header, const ByteView text,

@@ -3,13 +3,11 @@
 #include "devices.hpp"
 #include "given.hpp"
 
+#include <journal/journal.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <chrono>
-#include <ctime>
-#include <iomanip>
-#include <sstream>
 
 namespace agent {
 namespace {
@@ -26,34 +24,6 @@ const char* toText(const session::Allows allows) {
     return "blocked by its system";
   }
   return "unknown";
-}
-
-const char* toText(const app::Path path) {
-  switch (path) {
-  case app::Path::local:
-    return "local";
-  case app::Path::direct:
-    return "direct";
-  case app::Path::tailscale:
-    return "tailscale";
-  case app::Path::relay:
-    return "relay";
-  }
-  return "unknown";
-}
-
-// In UTC, as in ISO 8601.
-std::string toText(const std::chrono::system_clock::time_point time) {
-  const auto seconds = std::chrono::system_clock::to_time_t(time);
-  std::tm parts{};
-#ifdef _WIN32
-  gmtime_s(&parts, &seconds);
-#else
-  gmtime_r(&seconds, &parts);
-#endif
-  std::ostringstream out;
-  out << std::put_time(&parts, "%FT%TZ");
-  return out.str();
 }
 
 std::string toText(const session::Order& order) {
@@ -96,12 +66,12 @@ json describe(const app::Computer& device) {
   json result{{"name", device.name}, {"id", idOf(device.key)}, {"online", isOnline}};
   if (!isOnline) {
     if (device.lastSeen != std::chrono::system_clock::time_point{}) {
-      result["last_seen"] = toText(device.lastSeen);
+      result["last_seen"] = journal::toText(device.lastSeen);
     }
     return result;
   }
   result["address"] = device.address;
-  result["route"] = toText(device.path);
+  result["route"] = app::nameOf(device.path);
   result["delay_ms"] = std::chrono::round<std::chrono::milliseconds>(device.roundTrip).count();
   if (const auto& about = device.about) {
     const auto& status = about->status;

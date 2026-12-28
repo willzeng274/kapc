@@ -6,6 +6,7 @@
 #include "keys.hpp"
 #include "tools.hpp"
 
+#include <journal/journal.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -147,11 +148,18 @@ json Server::answer(const json& id, const std::string& method, const json& given
   if (method != "tools/call") {
     return failure(id, kNoSuchMethod, "There is no method called " + method + ".");
   }
+  const auto tool = wordIn(given, "name");
+  const auto start = net::Clock::now();
+  json result;
   try {
-    return success(id, {{"content", call(wordIn(given, "name"), objectIn(given, "arguments"))}});
+    result["content"] = call(tool, objectIn(given, "arguments"));
   } catch (const std::exception& error) { // The agent can do something about these.
-    return success(id, {{"content", json::array({text(error.what())})}, {"isError", true}});
+    result = {{"content", json::array({text(error.what())})}, {"isError", true}};
   }
+  journal::write(
+      "tool",
+      {{"name", tool}, {"ms", net::Clock::now() - start}, {"worked", !result.contains("isError")}});
+  return success(id, std::move(result));
 }
 
 json Server::call(const std::string& tool, const json& given) {

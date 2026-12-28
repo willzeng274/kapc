@@ -3,7 +3,7 @@ kapb_schema_library(stored_schema stored.kapb)
 # Everything but the windows.
 add_library(core STATIC desk.cpp here.cpp node.cpp node_thread.cpp questions.cpp records.cpp requests.cpp settings.cpp shortcuts.cpp started.cpp talks.cpp)
 target_include_directories(core PUBLIC .)
-target_link_libraries(core PUBLIC session PRIVATE stored_schema warnings)
+target_link_libraries(core PUBLIC journal session PRIVATE stored_schema warnings)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 ShaderTools)
 # The graphics interface can change with each version, so kapc comes with its own Qt.
@@ -24,6 +24,11 @@ qt_add_executable(kapc WIN32 MACOSX_BUNDLE ui/main.cpp)
 target_compile_definitions(kapc PRIVATE KAPC_VERSION="${PROJECT_VERSION}")
 target_link_libraries(kapc PRIVATE ui uiplugin viewplugin SDL3::SDL3-static warnings)
 if(APPLE)
+  # For others. A version that someone built stays as it is.
+  option(KAPC_UPDATES "Look for newer versions")
+  if(KAPC_UPDATES)
+    file(READ package/updates.plist UPDATE_KEYS)
+  endif()
   set(ICON "${CMAKE_CURRENT_SOURCE_DIR}/package/kapc.icns")
   target_sources(kapc PRIVATE "${ICON}")
   set_source_files_properties("${ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

@@ -25,17 +25,21 @@ qt_add_qml_module(
     remote_screen.hpp
     shortcut_input.cpp
     shortcut_input.hpp
+    updates.cpp
+    updates.hpp
     windows.cpp
     windows.hpp
 )
 if(APPLE)
-  target_sources(ui PRIVATE planes_apple.mm windows_apple.mm)
+  include(Sparkle)
+  target_sources(ui PRIVATE planes_apple.mm updates_apple.mm windows_apple.mm)
   set_source_files_properties(
-    planes_apple.mm windows_apple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc
+    planes_apple.mm updates_apple.mm windows_apple.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc
   )
-  target_link_libraries(ui PRIVATE "-framework Carbon" "-framework CoreVideo" "-framework Metal")
+  target_link_libraries(ui PRIVATE "-framework Carbon" "-framework CoreVideo" "-framework Metal"
+                                   "${sparkle_SOURCE_DIR}/Sparkle.framework")
 else()
-  target_sources(ui PRIVATE planes_ffmpeg.cpp windows_other.cpp)
+  target_sources(ui PRIVATE planes_ffmpeg.cpp updates_other.cpp windows_other.cpp)
 endif()
 qt_add_shaders(
   ui shaders

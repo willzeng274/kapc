@@ -18,7 +18,7 @@ else()
   endif()
 endif()
 target_include_directories(video PUBLIC include)
-target_link_libraries(video PRIVATE warnings)
+target_link_libraries(video PRIVATE journal warnings)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

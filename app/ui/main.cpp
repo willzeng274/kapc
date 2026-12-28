@@ -2,6 +2,7 @@
 #include "application.hpp"
 
 #include <SDL3/SDL.h>
+#include <journal/journal.hpp>
 
 #include <QGuiApplication>
 #include <QMessageLogger>
@@ -33,6 +34,8 @@ int main(int count, char** arguments) {
     options.folder = given[1].toStdU16String();
     options.port = given[2].toUShort();
   }
+  journal::open(options.folder / "journal");
+  journal::write("started", {{"program", "kapc"}, {"version", KAPC_VERSION}});
   try {
     ui::Application program{std::move(options)};
 #ifndef Q_OS_MACOS

@@ -1,5 +1,7 @@
 #include <video/sender.hpp>
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -42,6 +44,8 @@ constexpr auto kSharpenFor = 1s;
 // So that a moving picture does not wait for this.
 constexpr auto kSharpenAfter = 50ms;
 constexpr double kSharpenFaster = 8;
+// Someone notices this.
+constexpr auto kLongWait = 300ms;
 
 // Encoders want even sizes, because colours are stored for two by two pixels.
 int even(const double value) {
@@ -61,8 +65,10 @@ struct Sender::State {
   std::condition_variable changed;
   bool stopping{};
   std::optional<Picture> picture;
-  bool isNew{};  // Not encoded yet.
-  bool isLate{}; // There was another one before it that was not encoded.
+  bool isNew{}; // Not encoded yet.
+  bool isEncodingNew{};
+  bool isLate{};              // There was another one before it that was not encoded.
+  Clock::time_point newSince; // When nothing new was left to encode any more.
   bool inHurry{};
   double tooFew{1};
   Clock::time_point newEncodedAt;
@@ -116,6 +122,15 @@ struct Sender::State {
                    : bytesPerSecond;
   }
 
+  // Whoever looks sees an old screen for as long.
+  void noteWait(const Clock::duration waited) const {
+    if (waited >= kLongWait) {
+      journal::write("picture_waited", {{"ms", waited},
+                                        {"unsent_bytes", unsent},
+                                        {"room_kbps", std::llround(bytesPerSecond * 8 / 1000)}});
+    }
+  }
+
   // Counts how many pictures the network has room for.
   void noteNew(const Clock::time_point now) {
     const bool isTooFew =
@@ -165,17 +180,20 @@ struct Sender::State {
       const std::chrono::duration<double> since = Clock::now() - encodedAt;
       encodedAt = Clock::now();
       if (wasNew) {
+        noteWait(encodedAt - newSince);
         noteNew(encodedAt);
       }
       const double wanted = scaleFor(current.size());
       const double rate = rateFor(current.size());
 
+      isEncodingNew = wasNew;
       lock.unlock();
       const auto start = Clock::now();
       auto frame = encode(current, wanted, rate, wasNew, whole);
       const auto took = Clock::now() - start;
       lock.lock();
       encodingTook = took;
+      isEncodingNew = false;
       if (!frame || frame->bytes.empty()) {
         // Try this one again, unless there is a newer one by then.
         isNew |= wasNew;
@@ -238,7 +256,11 @@ Sender& Sender::operator=(Sender&&) noexcept = default;
 void Sender::show(Picture picture) {
   const std::scoped_lock lock{state_->mutex};
   state_->picture = std::move(picture);
-  state_->isLate |= state_->isNew;
+  if (state_->isNew) {
+    state_->isLate = true;
+  } else {
+    state_->newSince = Clock::now();
+  }
   state_->isNew = true;
   state_->shownAt = Clock::now();
   state_->changed.notify_one();
@@ -253,6 +275,13 @@ void Sender::sendWhole() {
   const std::scoped_lock lock{state_->mutex};
   state_->wantsWhole = state_->picture.has_value();
   state_->changed.notify_one();
+}
+
+std::optional<std::chrono::steady_clock::time_point> Sender::tookAllSince() const {
+  const std::scoped_lock lock{state_->mutex};
+  const auto& state = *state_;
+  const bool isBusy = state.isNew || state.isEncodingNew || (state.made && state.made->shown);
+  return !state.picture || isBusy ? std::nullopt : std::optional{state.shownAt};
 }
 
 std::optional<Sender::Made> Sender::take() {

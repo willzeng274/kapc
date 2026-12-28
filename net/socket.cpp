@@ -3,9 +3,12 @@
 
 #include <net/socket.hpp>
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -119,6 +122,13 @@ bool joinGroup(const Descriptor descriptor, const unsigned network) {
   return set(descriptor, IPPROTO_IPV6, IPV6_JOIN_GROUP, group) || lastError() == kAlreadyUsed;
 }
 
+bool sendFrom(const Descriptor descriptor, const Address& to, const ByteView packet) {
+  const auto raw = toRaw(to);
+  return ::sendto(descriptor, reinterpret_cast<const char*>(packet.data()),
+                  static_cast<BufferSize>(packet.size()), 0,
+                  reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)) >= 0;
+}
+
 std::optional<Wire::Received> receiveFrom(const Descriptor descriptor) {
   // One byte more than we ever send, to notice packets that are not ours.
   constexpr auto kLargest = kLargestPacket + kMostInFront;
@@ -191,6 +201,23 @@ struct Socket::State {
   Clock::duration wait{};             // Longer each time that it did not help.
   std::optional<Time> unheardSince{}; // The first packet that was sent since the last arrived.
   int restarts{};
+
+  // What this computer says to itself, also with a packet to everyone, always arrives. So it says
+  // nothing about whether the way to others works.
+  bool isOwn(const Address& address) {
+    constexpr auto kLookEvery = std::chrono::seconds{10};
+    if (const auto time = Clock::now(); time >= lookAgainAt) {
+      lookAgainAt = time + kLookEvery;
+      own.clear();
+      std::ranges::transform(ownAddresses(), std::back_inserter(own),
+                             [](const auto& raw) { return fromRaw(raw).ip; });
+    }
+    return isLoopback(address) || std::ranges::find(own, address.ip) != own.end();
+  }
+
+private:
+  std::vector<decltype(Address::ip)> own;
+  Time lookAgainAt{};
 };
 
 Socket::Socket(std::unique_ptr<State> state) : state_{std::move(state)} {}
@@ -237,6 +264,7 @@ void Socket::restartIfSilent() {
     return; // Another program was faster. It is tried again with the next wait.
   }
   ++state.restarts;
+  journal::write("socket_restarted", {{"after_ms", now() - *state.unheardSince}});
   state.unheardSince.reset();
   state.wait = std::min<Clock::duration>(state.wait * 2, kLongestWait);
 }
@@ -246,13 +274,10 @@ std::uint16_t Socket::port() const {
 }
 
 void Socket::send(const Address& to, const ByteView packet) {
-  if (!state_->unheardSince) {
+  if (!state_->unheardSince && !state_->isOwn(to)) {
     state_->unheardSince = now();
   }
-  const auto raw = toRaw(to);
-  static_cast<void>(::sendto(state_->network, reinterpret_cast<const char*>(packet.data()),
-                             static_cast<BufferSize>(packet.size()), 0,
-                             reinterpret_cast<const sockaddr*>(&raw), sizeof(raw)));
+  static_cast<void>(sendFrom(state_->network, to, packet));
 }
 
 bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
@@ -263,8 +288,7 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
     group.scope = network;
     if (joinGroup(state_->network, network) &&
         set(state_->network, IPPROTO_IPV6, IPV6_MULTICAST_IF, network)) {
-      send(group, packet);
-      possible = true;
+      possible |= sendFrom(state_->network, group, packet);
     }
   }
   return possible;
@@ -272,7 +296,7 @@ bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
 
 std::optional<Socket::Received> Socket::receive() {
   auto received = receiveFrom(state_->network);
-  if (received) {
+  if (received && state_->unheardSince && !state_->isOwn(received->from)) {
     state_->unheardSince.reset();
     state_->wait = state_->patience;
   }
