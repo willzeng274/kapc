@@ -81,6 +81,8 @@ cmake --build --preset release --target package
 cmake --build --preset release --target package-kaplet  # kaplet alone, on macOS
 ```
 
+`tools/release.py --publish` makes the version in `CMakeLists.txt` available to others on macOS, signed and checked by Apple. A kapc from there looks for newer ones once a day, and installs them while nobody uses the computer. That can be turned off in the settings.
+
 macOS asks again what kapc may do after each update, unless it is signed. For that, add `-DKAPC_SIGN_AS="Developer ID Application: ..."` to the first line.
 
 Licensed under the [GNU AGPL 3.0](LICENSE).

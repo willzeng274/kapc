@@ -17,6 +17,7 @@ Checks: >
   -bugprone-unchecked-optional-access,
   clang-analyzer-*,
   -clang-analyzer-cplusplus.NewDeleteLeaks,
+  -clang-analyzer-optin.performance.Padding,
   -clang-analyzer-nullability.*,
   -clang-analyzer-unix.BlockInCriticalSection,
   -clang-analyzer-unix.StdCLibraryFunctions,

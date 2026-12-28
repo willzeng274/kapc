@@ -15,6 +15,16 @@
 #include <stdexcept>
 
 namespace ui {
+namespace {
+
+bool isBusyWith(const app::Computer& computer) {
+  return !computer.commands.empty() || !computer.openPorts.empty() ||
+         std::ranges::any_of(computer.files, [](const auto& file) {
+           return file.state == session::FileState::moving;
+         });
+}
+
+} // namespace
 
 Application::Application(Options options)
     : options_{std::move(options)}, program_{[this](auto task) { node_->tell(std::move(task)); }},
@@ -24,7 +34,8 @@ Application::Application(Options options)
                     desktop::ask(permission);
                   }
                 },
-                [this](const std::string& line) { program_.say(QString::fromStdString(line)); }} {
+                [this](const std::string& line) { program_.say(QString::fromStdString(line)); }},
+      updates_{[this] { return !isBusy_ && !program_.isInSession() && !window_->isActive(); }} {
   auto loaded = app::load(options_.folder / "settings");
   if (loaded.settings.name.empty()) {
     loaded.settings.name = app::computerName();
@@ -47,7 +58,8 @@ Application::Application(Options options)
 
   // As other programs of the system draw it. What Qt does by itself is spaced too widely.
   QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
-  engine_.setInitialProperties({{QStringLiteral("program"), QVariant::fromValue(&program_)}});
+  engine_.setInitialProperties({{QStringLiteral("program"), QVariant::fromValue(&program_)},
+                                {QStringLiteral("updates"), QVariant::fromValue(&updates_)}});
   engine_.loadFromModule("kapc.ui", "Main");
   if (engine_.rootObjects().isEmpty()) {
     throw std::runtime_error{"the window cannot be loaded"};
@@ -68,6 +80,7 @@ app::Node::Parts Application::parts() {
                 QMetaObject::invokeMethod(this, [this, view = std::move(view)] {
                   desk_->set(view);
                   needed_ = app::neededFor(view, false);
+                  isBusy_ = std::ranges::any_of(view.computers, isBusyWith);
                   program_.set(view);
                 });
               },

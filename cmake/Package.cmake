@@ -8,6 +8,15 @@ if(APPLE)
     COMPONENT kapc
   )
   install(TARGETS kapc-commands BUNDLE DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
+  include(Sparkle)
+  # The services are for programs in a sandbox, which kapc is not.
+  install(
+    DIRECTORY "${sparkle_SOURCE_DIR}/Sparkle.framework"
+    DESTINATION kapc.app/Contents/Frameworks
+    USE_SOURCE_PERMISSIONS
+    COMPONENT kapc
+    PATTERN XPCServices EXCLUDE
+  )
   # From the inside out, as codesign wants it.
   set(APP kapc.app)
   set(ENTITLEMENTS --entitlements "${CMAKE_SOURCE_DIR}/app/package/entitlements.plist")

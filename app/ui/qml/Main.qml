@@ -10,6 +10,7 @@ MainWindow {
     enum Page { Devices, Session, Settings }
 
     required property Program program
+    required property Updates updates
     property int page: Main.Devices
 
     // By the system or with ⌘Q. Refusing would keep the whole computer from restarting.
@@ -178,6 +179,7 @@ MainWindow {
             active: window.page === Main.Settings
             sourceComponent: SettingsPage {
                 preferences: window.program.preferences
+                updates: window.updates
             }
         }
     }
