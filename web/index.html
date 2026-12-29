@@ -1,20 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-CA">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>kapc</title>
-    <meta name="description" content="See and use your other computers from the one in front of you. Screen, sound, files and clipboard, without an account." />
+    <title>kapc | Remote desktop for your own computers</title>
+    <meta name="description" content="Control your desktop from your laptop with kapc. Hear what’s playing, send files and work with someone on the same screen. Free and open source." />
     <meta name="theme-color" content="#ffffff" />
-    <meta property="og:title" content="kapc" />
-    <meta property="og:description" content="Use your other computers from this one." />
+    <meta property="og:title" content="kapc | Remote desktop for your own computers" />
+    <meta property="og:description" content="Try controlling a Mac mini from a laptop, then see how an AI agent can work in a separate window while you type." />
     <meta property="og:image" content="https://kapc.awz.run/rowers.jpeg?2" />
+    <meta property="og:image:alt" content="The Biglin brothers lean into a stroke in their red racing shell." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="icon.png?1" />
     <link rel="preload" href="schibsted-grotesk.woff2?1" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="page.css?5" />
-    <script type="module" src="two.js?1"></script>
-    <script type="module" src="desk.js?4"></script>
+    <link rel="stylesheet" href="page.css?7" />
+    <script type="module" src="two.js?2"></script>
+    <script type="module" src="desk.js?6"></script>
   </head>
   <body>
     <header>
@@ -24,196 +25,183 @@
         sizes="max(100vw, 110svh)"
         width="2000"
         height="1326"
-        alt="Two men with blue caps row one long red boat on a calm river, with trees and a cloudy sky behind them."
+        alt="Two rowers in blue caps lean forward in unison, their red racing shell low in the water."
         fetchpriority="high"
       />
       <div>
         <h1>kapc</h1>
-        <p>Use your other computers from this&nbsp;one.</p>
-        <nav>
-          <a href="#two">Try it here</a>
-          <a class="main" href="https://github.com/willzeng274/kapc">See it on GitHub</a>
+        <p>Remote desktop for your own computers.</p>
+        <nav aria-label="Introduction">
+          <a class="main" href="#two">Try the demo</a>
+          <a href="https://github.com/willzeng274/kapc">Source on GitHub</a>
         </nav>
       </div>
     </header>
 
     <main>
       <section id="two" aria-labelledby="try">
-        <h2 id="try">One is yours. The other is in another room.</h2>
-        <p class="lead">Use the first screen: move over it, type in the note, press play.</p>
+        <h2 id="try">Your other computer, right here</h2>
+        <p class="lead">Move, type and press play on the laptop. The Mac mini follows.</p>
         <div class="two">
           <figure>
             <div class="laptop">
               <div class="title"><i></i><i></i><i></i>Mac mini</div>
               <div class="screen" data-here>
-              <div class="note">
-                <b>Notes</b>
-                <textarea aria-label="A note on the other computer" spellcheck="false"></textarea>
-              </div>
-              <div class="music"><i></i><span>Track 4</span><button type="button" data-play>Play</button></div>
-              <div class="photo" hidden><i></i>beach.jpg</div>
-              <svg class="arrow" width="14" height="18" viewBox="0 0 16 20" aria-hidden="true"><path d="M1 1V15L5 11.4L7.6 17.4L10.2 16.3L7.6 10.3H13Z" /></svg>
+                <div class="note">
+                  <b>Race notes</b>
+                  <textarea aria-label="Edit the race notes on the Mac mini" spellcheck="false"></textarea>
+                </div>
+                <div class="audio"><span>Finish bell</span><svg viewBox="0 0 96 30" aria-hidden="true"><use href="#wave"/></svg><button type="button" data-play>Play</button></div>
+                <div class="photo" hidden><i></i>finish.jpg</div>
+                <div class="file" hidden>
+                  <div>finish.jpg<small>Incoming file</small></div>
+                  <button type="button" data-decline>Decline</button>
+                  <button type="button" data-save>Save</button>
+                </div>
+                <svg class="arrow" viewBox="0 0 16 20" aria-hidden="true"><use href="#cursor"/></svg>
               </div>
             </div>
-            <figcaption>Your laptop <button type="button" data-send>Send beach.jpg</button></figcaption>
+            <figcaption>Laptop <button type="button" data-send>Send finish.jpg</button></figcaption>
           </figure>
           <figure aria-hidden="true">
             <div class="monitor">
               <div class="screen" data-there>
-              <div class="note">
-                <b>Notes</b>
-                <p></p>
-              </div>
-              <div class="music"><i></i><span>Track 4</span><em>Play</em></div>
-              <div class="photo" hidden><i></i>beach.jpg</div>
-              <svg class="arrow" width="14" height="18" viewBox="0 0 16 20" aria-hidden="true"><path d="M1 1V15L5 11.4L7.6 17.4L10.2 16.3L7.6 10.3H13Z" /></svg>
+                <div class="note"><b>Race notes</b><p></p></div>
+                <div class="audio"><span>Finish bell</span><svg viewBox="0 0 96 30"><use href="#wave"/></svg><em>Play</em></div>
+                <div class="photo" hidden><i></i>finish.jpg</div>
+                <div class="file" hidden>
+                  <div>finish.jpg<small>Incoming file</small></div>
+                  <em>Decline</em><em>Save</em>
+                </div>
+                <svg class="arrow" viewBox="0 0 16 20"><use href="#cursor"/></svg>
               </div>
             </div>
-            <figcaption data-hears>Mac mini in the living room</figcaption>
+            <figcaption>Mac mini</figcaption>
           </figure>
         </div>
+        <p class="feedback" role="status" data-feedback></p>
+        <p class="caption">Screen, sound, microphone, clipboard and files. Encrypted, with no account.</p>
       </section>
 
-      <section class="signs" aria-labelledby="can">
-        <h2 id="can">What you can do</h2>
-        <ul class="three">
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7H19.5A2 2 0 0 1 21.5 9V15A2 2 0 0 1 19.5 17H4.5A2 2 0 0 1 2.5 15V9A2 2 0 0 1 4.5 7ZM8 13.7L16 13.7" /><path class="full" d="M5.45 10.4A0.75 0.75 0 1 0 6.95 10.4A0.75 0.75 0 1 0 5.45 10.4ZM8.75 10.4A0.75 0.75 0 1 0 10.25 10.4A0.75 0.75 0 1 0 8.75 10.4ZM12.05 10.4A0.75 0.75 0 1 0 13.55 10.4A0.75 0.75 0 1 0 12.05 10.4ZM15.35 10.4A0.75 0.75 0 1 0 16.85 10.4A0.75 0.75 0 1 0 15.35 10.4Z" /></svg>
-            <b>Use it like your own</b>
-            <span>Mouse, keyboard, trackpad and shortcuts.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5L4 14.5L7.5 14.5L12 18.5L12 5.5L7.5 9.5ZM14.97 9.03A4.2 4.2 0 0 1 14.97 14.97M17.66 6.34A8 8 0 0 1 17.66 17.66" /></svg>
-            <b>Hear it and talk</b>
-            <span>Its sound plays here. Your microphone works in its apps.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5H13.5A2 2 0 0 1 15.5 6.5V15.5A2 2 0 0 1 13.5 17.5H6.5A2 2 0 0 1 4.5 15.5V6.5A2 2 0 0 1 6.5 4.5ZM10.5 7.5H17.5A2 2 0 0 1 19.5 9.5V18.5A2 2 0 0 1 17.5 20.5H10.5A2 2 0 0 1 8.5 18.5V9.5A2 2 0 0 1 10.5 7.5Z" /></svg>
-            <b>Copy and paste</b>
-            <span>Copy on one, paste on the other.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5L7 3.5L7 20.5L18 20.5L18 8ZM13.5 3.5L13.5 8L18 8" /></svg>
-            <b>Send files</b>
-            <span>Drop a file on the window.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5H19.5A1.5 1.5 0 0 1 21 6.5V15.5A1.5 1.5 0 0 1 19.5 17H4.5A1.5 1.5 0 0 1 3 15.5V6.5A1.5 1.5 0 0 1 4.5 5ZM9 20L15 20M12 17L12 20" /></svg>
-            <b>No monitor needed</b>
-            <span>It gets a virtual one.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.3 17.5A2.2 2.2 0 1 0 7.7 17.5A2.2 2.2 0 1 0 3.3 17.5ZM16.3 6.5A2.2 2.2 0 1 0 20.7 6.5A2.2 2.2 0 1 0 16.3 6.5ZM7.7 17.5C14 17.5 10 6.5 16.3 6.5" /></svg>
-            <b>From anywhere</b>
-            <span>Encrypted, and without an account.</span>
-          </li>
-        </ul>
-        <p>Best on the Mac today. Linux is new, and Windows has only been tested in Wine.</p>
-      </section>
-
-      <section class="parts" aria-labelledby="which">
-        <h2 id="which">Which one to install</h2>
-        <div>
-          <article>
+      <section class="programs" aria-labelledby="programs">
+        <h2 id="programs">Three programs</h2>
+        <article>
+          <div>
             <h3>kapc</h3>
-            <p>The app, for every computer that you sit at. Open it on two of them, press Add a device and type the code.</p>
-          </article>
-          <article>
+            <p>The app, for computers you sit at. Open it on both, type the code, and you’re in.</p>
+          </div>
+          <figure class="dialog" aria-label="Example pairing request on the Mac mini">
+            <b>Pair with Laptop</b>
+            <p>Enter this code on the other device, then approve it here.</p>
+            <div class="digits" aria-label="Example code 381 602" role="img">
+              <span>3</span><span>8</span><span>1</span><span>6</span><span>0</span><span>2</span>
+            </div>
+            <div class="actions"><span>Cancel</span><span>Approve</span></div>
+          </figure>
+        </article>
+        <article>
+          <div>
             <h3>kaplet</h3>
-            <p>For a server or a computer that nobody sits at. It has no window, and you set it up in the terminal.</p>
-            <pre>kaplet pair my-laptop.local</pre>
-          </article>
-        </div>
+            <p>For a server, or a Mac in a closet. It has no window, and runs in the terminal.</p>
+            <p><a href="https://github.com/willzeng274/kapc/blob/main/docs/kaplet.md">Set up kaplet</a></p>
+          </div>
+          <pre class="terminal"><i>$</i> kaplet pair laptop.local
+<i>$</i> kaplet</pre>
+        </article>
+        <article>
+          <div>
+            <h3>kapc-agent</h3>
+            <p>For your AI. Codex, Claude Code or anything that speaks <a href="https://modelcontextprotocol.io">MCP</a> can see and use the computers you allow.</p>
+            <p><a href="https://github.com/willzeng274/kapc/blob/main/docs/agents.md">Connect an agent</a></p>
+          </div>
+          <pre class="terminal"><i>$</i> codex mcp add kapc -- \
+    kapc-agent ~/codex --name "Codex"</pre>
+        </article>
+        <p class="after">They all talk to each other. No monitor? A Mac gets a virtual one. Another network? <a href="https://github.com/willzeng274/kapc/blob/main/docs/connecting.md">Use a VPN or an invitation</a>.</p>
       </section>
 
       <section id="desk" aria-labelledby="agents">
-        <h2 id="agents">Your AI agent can use it too</h2>
-        <p class="lead">An agent works in one window, with its own pointer, while you go on in another. Here it looks for flights while you write a letter. This one is called Kap.</p>
+        <h2 id="agents">Your AI works next to you</h2>
+        <p class="lead">It has its own window and its own pointer. Write your email. Then click into its window, and it stops.</p>
         <div class="desk">
-          <div class="bar" role="status">
-            <i></i><span data-says>Kap in Flights</span>
+          <div class="bar">
+            <i></i><span role="status" data-says>Kap in Flight search</span>
             <button type="button" data-pause>Pause</button>
             <button type="button" data-back hidden>Give back</button>
           </div>
 
+          <div class="window letter">
+            <b>Email draft</b>
+            <textarea aria-label="Write a draft email" placeholder="I can fly in on Friday. Is there room in the car for one more?" spellcheck="false"></textarea>
+          </div>
+
           <div class="window flights" data-kaps>
-            <b>Flights</b>
+            <b>Flight search</b>
             <svg class="route" viewBox="0 0 160 260" aria-hidden="true">
-              <path d="M38 214C38 120 70 58 122 44" />
-              <circle cx="38" cy="214" r="4" />
-              <circle cx="122" cy="44" r="4" />
-              <text x="38" y="238" data-from></text>
-              <text x="122" y="28" data-to></text>
+              <path d="M40 214C40 120 70 58 120 44" />
+              <circle cx="40" cy="214" r="4" />
+              <circle cx="120" cy="44" r="4" />
+              <text x="40" y="238" data-from></text>
+              <text x="120" y="28" data-to></text>
             </svg>
             <form>
-              <label>From <input name="from" autocomplete="off" /></label>
-              <label>To <input name="to" autocomplete="off" /></label>
-              <label>Leaves <input name="day" autocomplete="off" /></label>
-              <label class="check"><input type="checkbox" name="window" /> Window seat</label>
-              <button type="button" name="search">Search</button>
+              <label>Leaving from <input name="from" autocomplete="off" /></label>
+              <label>Flying to <input name="to" autocomplete="off" /></label>
+              <label>Departure date <input name="day" autocomplete="off" /></label>
+              <label class="check"><input type="checkbox" name="direct" /> Non-stop only</label>
+              <button type="submit" name="search">Find flights</button>
               <p data-found aria-live="polite"></p>
             </form>
           </div>
 
-          <div class="window letter">
-            <b>Letter</b>
-            <textarea aria-label="Your letter" placeholder="Dear …" spellcheck="false"></textarea>
-          </div>
-
           <div class="pointer" aria-hidden="true">
-            <svg width="16" height="20" viewBox="0 0 16 20">
-              <path d="M1 1V15L5 11.4L7.6 17.4L10.2 16.3L7.6 10.3H13Z" />
-            </svg>
+            <svg width="16" height="20" viewBox="0 0 16 20"><use href="#cursor"/></svg>
             <span>Kap</span>
           </div>
         </div>
-        <p class="next" data-next>Now click in the agent’s window. It stops at once.</p>
-      </section>
+        <p class="next" data-next></p>
 
-      <section class="talk" aria-labelledby="agent">
-        <div>
-          <h3 id="agent">What it sends and gets back</h3>
-          <p>It asks what is in a window and gets text, with a number for each button and field. It uses those numbers to click and type.</p>
-          <p>This is the agent in the window above, as it happens. Codex, Claude Code and everything else that speaks <a href="https://modelcontextprotocol.io">MCP</a> gets the same tools from <code>kapc-agent</code>.</p>
-          <pre class="add">codex mcp add kapc -- \
-  kapc-agent ~/my-agent --name "Codex"</pre>
-          <a href="https://github.com/willzeng274/kapc/blob/main/docs/agents.md">All the tools</a>
+        <div class="talk">
+          <div>
+            <h3>What kapc-agent sees</h3>
+            <p>A window arrives as text, with a number for each field and button. The agent uses the numbers, and your mouse never moves.</p>
+            <p>It asks before it looks, before it types and before it runs a command. Passwords are filled in by name, so the AI never sees them.</p>
+          </div>
+          <pre data-log tabindex="0" aria-label="Example tool calls and replies for the flight search"></pre>
         </div>
-        <pre data-log tabindex="0" aria-label="Messages between the agent and this computer"></pre>
       </section>
 
-      <section class="signs" aria-labelledby="stays">
-        <h2 id="stays">You decide who may do what</h2>
-        <ul>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5H17.5A3 3 0 0 1 20.5 7.5V13.5A3 3 0 0 1 17.5 16.5H6.5A3 3 0 0 1 3.5 13.5V7.5A3 3 0 0 1 6.5 4.5ZM8 16.5L8 20L11.8 16.5M9.9 8.7A2.1 2.1 0 1 1 12.9 10.5C12.3 10.8 12 11.1 12 11.7" /><path class="full" d="M11.1 13.8A0.9 0.9 0 1 0 12.9 13.8A0.9 0.9 0 1 0 11.1 13.8Z" /></svg>
-            <b>It asks first</b>
-            <span>Before anyone new looks, types or runs a command.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4V17.6L10.1 14.4L12.4 19.8L14.7 18.8L12.4 13.5H17.2Z" /></svg>
-            <b>Your click wins</b>
-            <span>Click in an agent’s window, and it stops.</span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12A8 8 0 1 0 20 12A8 8 0 1 0 4 12Z" /><path class="full" d="M10 9H14A1 1 0 0 1 15 10V14A1 1 0 0 1 14 15H10A1 1 0 0 1 9 14V10A1 1 0 0 1 10 9Z" /></svg>
-            <b>Stop everyone</b>
-            <span><span class="keys" role="img" aria-label="Control, Option, Command and Escape"><kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>esc</kbd></span></span>
-          </li>
-          <li>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 10.5V8A4 4 0 0 1 16 8V10.5M6.5 10.5H17.5A1.5 1.5 0 0 1 19 12V18.5A1.5 1.5 0 0 1 17.5 20H6.5A1.5 1.5 0 0 1 5 18.5V12A1.5 1.5 0 0 1 6.5 10.5Z" /><path class="full" d="M10.8 15.2A1.2 1.2 0 1 0 13.2 15.2A1.2 1.2 0 1 0 10.8 15.2Z" /></svg>
-            <b>Passwords stay hidden</b>
-            <span>kapc types them. The AI never sees them.</span>
-          </li>
-        </ul>
-        <p>The same keys bring your keyboard back while you use another computer.</p>
+      <section class="control" aria-labelledby="control">
+        <div>
+          <h2 id="control">You stay in control</h2>
+          <p>Every new person and every agent has to ask. Several can use one computer at once, and you decide who gets the mouse, the keyboard or only the picture.</p>
+          <p>These four keys end every session at once.</p>
+        </div>
+        <div class="keys" role="img" aria-label="Control, Option, Command and Escape">
+            <kbd><span>⌃</span>control</kbd>
+            <kbd><span>⌥</span>option</kbd>
+            <kbd><span>⌘</span>command</kbd>
+            <kbd>esc</kbd>
+          </div>
       </section>
 
-      <footer>
-        <p>There is no download yet, so you <a href="https://github.com/willzeng274/kapc/blob/main/docs/building.md">build it from source</a>. It is free and open source.</p>
-        <p>The painting is <i>The Biglin Brothers Racing</i> by Thomas Eakins, 1872, in the National Gallery of Art in Washington.</p>
-        <p><a href="https://kap.awz.run">Kap</a> <a href="https://awz.run">AWZ</a></p>
-      </footer>
+      <section class="build" aria-labelledby="build">
+        <h2 id="build">Free and open source</h2>
+        <p>There’s no download yet. <a href="https://github.com/willzeng274/kapc/blob/main/docs/building.md">Build it from source</a>.</p>
+        <p>Best on macOS. Linux is new, and Windows has only been tested in Wine. <a href="https://github.com/willzeng274/kapc/blob/main/docs/systems.md">What works where</a></p>
+      </section>
     </main>
+
+    <footer>
+      <p>Thomas Eakins, <cite>The Biglin Brothers Racing</cite>, 1872. National Gallery of Art, Washington.</p>
+      <nav aria-label="Related projects"><a href="https://kap.awz.run">Kap</a><a href="https://awz.run">AWZ</a></nav>
+    </footer>
+
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <defs>
+        <path id="cursor" d="M1 1V15L5 11.4L7.6 17.4L10.2 16.3L7.6 10.3H13Z" />
+        <path id="wave" d="M2 14v2m4-5v8m4-14v20m4-23v26m4-21v16m4-13v10m4-14v18m4-15v12m4-10v8m4-6v4m4-6v8m4-7v6m4-5v4m4-4v4m4-8v12m4-17v22m4-18v14m4-12v10m4-13v16m4-13v10m4-9v8m4-7v6m4-5v4m4-3v2" />
+      </defs>
+    </svg>
   </body>
 </html>
