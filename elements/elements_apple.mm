@@ -427,6 +427,7 @@ public:
     }
   }
 
+  // Never one of our own, which AppKit only allows on its main thread. windows() leaves them out.
   void bringToFront(const std::uint32_t window) override {
     const auto& found = find(window);
     AXUIElementSetAttributeValue(found.program.get(), CFSTR("AXFrontmost"), kCFBooleanTrue);

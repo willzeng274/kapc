@@ -17,15 +17,12 @@ Dialog {
     hasContent: stage === Device.TypeCode || stage === Device.ShowCode
     visible: device !== null
     onOpened: startTyping()
-    onStageChanged: {
-        typed.clear();
-        startTyping();
-    }
+    onStageChanged: typed.clear()
 
-    // It opens before there is a code to ask for, but not always long before. Someone can have
-    // typed something once it is open.
+    // It opens before there is a code to ask for, but not always long before. What cannot be seen
+    // yet does not get the keyboard, so both have to have happened.
     function startTyping() {
-        if (stage === Device.TypeCode)
+        if (typed.visible)
             typed.forceActiveFocus();
     }
     onRefused: device.cancelPairing()
@@ -42,6 +39,7 @@ Dialog {
         Layout.fillWidth: true
         visible: dialog.stage === Device.TypeCode
         name: qsTr("Pairing code")
+        onVisibleChanged: dialog.startTyping()
         onAccepted: enter.triggered()
     }
 

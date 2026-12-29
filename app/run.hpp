@@ -11,11 +11,15 @@ public:
   // Opens the journal in that folder.
   Run(std::filesystem::path folder, const std::string& program, const std::string& version);
   ~Run();
+  // The same, for when something ends the program at once. Safe in a signal handler, so it is not
+  // in the journal.
+  void endNow() const noexcept;
   Run(const Run&) = delete;
   Run& operator=(const Run&) = delete;
 
 private:
   std::filesystem::path folder_;
+  std::string running_; // The file that is there while it runs.
 };
 
 // Everything that helps to find out what went wrong, in one text: the version, the system, the

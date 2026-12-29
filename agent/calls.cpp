@@ -1,5 +1,7 @@
 #include "calls.hpp"
 
+#include <journal/guard.hpp>
+
 #include <thread>
 #include <utility>
 
@@ -20,7 +22,7 @@ Calls::~Calls() {
 void Calls::start(std::function<void()> work) {
   ++threads_;
   std::thread{[this, work = std::move(work)] {
-    work();
+    journal::guard("call", work);
     const std::scoped_lock lock{mutex_};
     --threads_;
     changed_.notify_all(); // With the lock, because this may be gone right after.
