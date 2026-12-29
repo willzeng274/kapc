@@ -176,6 +176,12 @@ message Move = 13 {
   y: u16                   # From 0 at the top to 65535 at the bottom.
 }
 
+# How far the mouse moved, for games that hold the pointer. Only to a computer that sends PointerAt.
+message MoveBy = 114 {
+  right: i32               # In 256ths of the units of the desktop.
+  down: i32
+}
+
 enum Button : u8 {
   left = 1
   right = 2

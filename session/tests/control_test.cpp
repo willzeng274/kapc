@@ -23,6 +23,9 @@ public:
   void move(const double x, const double y, const std::set<Button>&) override {
     log_.push_back("move " + std::to_string(std::lround(x)) + " " + std::to_string(std::lround(y)));
   }
+  void moveBy(const int right, const int down, const std::set<Button>&) override {
+    log_.push_back("by " + std::to_string(right) + " " + std::to_string(down));
+  }
   void button(const Button button, const bool down, const int clicks) override {
     log_.push_back("button " + std::to_string(static_cast<int>(button)) +
                    (down ? " down " : " up ") + std::to_string(clicks));
@@ -149,6 +152,30 @@ TEST_CASE("only the newest place is sent when moves come faster than packets") {
   }
   CHECK(test.both.runUntil([&] { return !test.log.empty() && test.log.back() == "move 500 0"; }));
   CHECK(test.log.size() < 10);
+}
+
+TEST_CASE("all of a movement arrives when games want to know how far") {
+  Controlling test;
+  auto& link = test.both.b.link();
+  test.controller.take(link);
+  test.controller.move({.screen = 7, .x = 0.5, .y = 0.5}, link);
+  for (int step = 0; step < 500; ++step) {
+    test.controller.moveBy(3, -1.5, link);
+  }
+  test.controller.button(Button::left, true, 1, link);
+  REQUIRE(test.both.runUntil(
+      [&] { return !test.log.empty() && test.log.back() == "button 1 down 1"; }));
+  int right = 0;
+  int down = 0;
+  for (const auto& line : test.log) {
+    if (line.starts_with("by ")) {
+      right += std::stoi(line.substr(3));
+      down += std::stoi(line.substr(line.rfind(' ')));
+    }
+  }
+  CHECK(right == 1500);
+  CHECK(down == -750);
+  CHECK(test.log.size() < 100); // Together, while the network is busy.
 }
 
 TEST_CASE("what is down goes up when control ends") {

@@ -45,6 +45,7 @@ public:
       }
     });
   }
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(const input::Button button, const bool down, int) override {
     set([&](Hands& each) {
       down ? static_cast<void>(each.buttons.insert(button))

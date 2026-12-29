@@ -25,6 +25,9 @@ public:
   void move(double, double, const std::set<Button>& held) override {
     log_.push_back(held.empty() ? "move" : "drag");
   }
+  void moveBy(const int right, const int down, const std::set<Button>&) override {
+    log_.push_back("by " + std::to_string(right) + " " + std::to_string(down));
+  }
   void button(const Button button, const bool down, const int clicks) override {
     log_.push_back("button " + std::to_string(static_cast<int>(button)) +
                    (down ? " down " : " up ") + std::to_string(clicks));
@@ -90,6 +93,15 @@ TEST_CASE("the mouse drags while a button is down") {
   injector.button(Button::left, true, 1);
   injector.move(2, 2);
   CHECK(log == Log{"move", "button 1 down 1", "drag"});
+}
+
+TEST_CASE("small movements add up") {
+  Log log;
+  Injector injector{std::make_unique<Paper>(log)};
+  for (int time = 0; time < 5; ++time) {
+    injector.moveBy(0.5, -0.375);
+  }
+  CHECK(log == Log{"by 1 0", "by 0 -1", "by 1 0"});
 }
 
 TEST_CASE("one types while another uses the mouse") {

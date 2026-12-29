@@ -16,6 +16,7 @@ public:
       machine_.pointer->y = y;
     }
   }
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(const input::Button button, const bool down, int) override {
     down ? static_cast<void>(machine_.buttonsDown.insert(button))
          : static_cast<void>(machine_.buttonsDown.erase(button));

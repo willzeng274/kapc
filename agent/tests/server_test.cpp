@@ -41,6 +41,7 @@ public:
     log_.add((held.empty() ? "move " : "drag ") + std::to_string(std::lround(x)) + " " +
              std::to_string(std::lround(y)));
   }
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(const input::Button button, const bool down, const int clicks) override {
     log_.add("button " + std::to_string(static_cast<int>(button)) + (down ? " down " : " up ") +
              std::to_string(clicks));

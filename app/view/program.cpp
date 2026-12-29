@@ -239,7 +239,9 @@ bool Program::act(const app::Action action) {
     emit streamAsked();
     return used_ != nullptr;
   case app::Action::control:
-    if (used_ != nullptr) {
+    if (used_ != nullptr && used_->holdsMouse()) {
+      used_->setHoldsMouse(false); // First of all, everyone gets their own mouse back.
+    } else if (used_ != nullptr) {
       used_->setControls(!used_->controls());
     } else if (user != nullptr) {
       user->takeBack();

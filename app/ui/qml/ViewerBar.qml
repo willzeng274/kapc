@@ -70,6 +70,14 @@ SessionBar {
         onTriggered: bar.device.controls = !bar.device.controls
     }
     IconButton {
+        visible: bar.device?.canHoldMouse ?? false
+        iconName: "mouse"
+        hint: qsTr("Hold the mouse, for games")
+        shortcut: bar.device?.holdsMouse ? bar.shortcuts[Preferences.Control] : ""
+        selected: bar.device?.holdsMouse ?? false
+        onTriggered: bar.device.holdsMouse = !bar.device.holdsMouse
+    }
+    IconButton {
         iconName: "copy"
         hint: bar.device?.clipboard ? qsTr("Pause clipboard sync") : qsTr("Resume clipboard sync")
         shortcut: bar.shortcuts[Preferences.Clipboard]

@@ -1,6 +1,7 @@
 #include "native.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <mutex>
 #include <utility>
@@ -14,6 +15,8 @@ struct Injector::Hands {
   std::unique_ptr<Native> native;
   std::multiset<Key> keys;
   std::multiset<Button> buttons;
+  double right{}; // Moved, but less than a step.
+  double down{};
 
   // Once for each.
   [[nodiscard]] std::set<Button> held() const { return {buttons.begin(), buttons.end()}; }
@@ -63,6 +66,22 @@ bool Injector::isAllowed() const {
 void Injector::move(const double x, const double y) {
   const std::scoped_lock lock{hands_->mutex};
   hands_->native->move(x, y, hands_->held());
+}
+
+void Injector::moveBy(const double right, const double down) {
+  const std::scoped_lock lock{hands_->mutex};
+  // Whole steps, with the rest for the next time.
+  const auto step = [](double& rest, const double by) {
+    rest += by;
+    const auto whole = std::trunc(rest);
+    rest -= whole;
+    return static_cast<int>(whole);
+  };
+  const int stepRight = step(hands_->right, right);
+  const int stepDown = step(hands_->down, down);
+  if (stepRight != 0 || stepDown != 0) {
+    hands_->native->moveBy(stepRight, stepDown, hands_->held());
+  }
 }
 
 void Injector::button(const Button button, const bool down, const int clicks) {

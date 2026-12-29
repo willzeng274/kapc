@@ -130,6 +130,7 @@ class Keys final : public input::Injector::Native {
 public:
   explicit Keys(std::shared_ptr<Form::State> state) : kept_{std::move(state)}, state_{*kept_} {}
   void move(double, double, const std::set<input::Button>&) override {}
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(input::Button, bool, int) override {}
   void scroll(int, int, bool) override {}
   void key(int, input::Key, bool, bool) override {}

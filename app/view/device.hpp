@@ -46,6 +46,9 @@ class Device final : public QObject {
   Q_PROPERTY(bool isRung READ isRung NOTIFY changed)   // By us, without an answer yet.
   Q_PROPERTY(bool hasMouse READ hasMouse NOTIFY changed)
   Q_PROPERTY(bool hasKeys READ hasKeys NOTIFY changed)
+  // Our mouse stays where it is and only says how far it moves, as games want it.
+  Q_PROPERTY(bool holdsMouse READ holdsMouse WRITE setHoldsMouse NOTIFY changed)
+  Q_PROPERTY(bool canHoldMouse READ canHoldMouse NOTIFY changed)
   // Why there is no picture. Empty if there is one, or soon.
   Q_PROPERTY(QString whyDark READ whyDark NOTIFY changed)
   // Why it does not feel like a computer that is here. Empty if it does.
@@ -165,6 +168,9 @@ public:
   [[nodiscard]] Question question() const { return question_; }
   void setQuestion(Question question);
   void setCall(bool isIn, bool isRung);
+  [[nodiscard]] bool holdsMouse() const { return holdsMouse_; }
+  void setHoldsMouse(bool on);
+  [[nodiscard]] bool canHoldMouse() const;
   [[nodiscard]] bool isInCall() const { return isInCall_; }
   [[nodiscard]] bool isRung() const { return isRung_; }
   [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
@@ -279,6 +285,7 @@ private:
   const net::Key key_;
   bool isInCall_{};
   bool isRung_{};
+  bool holdsMouse_{};
   Question question_{Question::Nothing};
   app::Computer computer_;
   app::Known known_;

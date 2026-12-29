@@ -15,6 +15,9 @@ public:
   void move(const double x, const double y, const std::set<Button>&) override {
     portal_.move(x, y);
   }
+  void moveBy(const int right, const int down, const std::set<Button>&) override {
+    portal_.moveBy(right, down);
+  }
   void button(const Button button, const bool down, int) override {
     constexpr int kCodes[]{0, BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA};
     portal_.button(kCodes[static_cast<std::size_t>(button)], down);

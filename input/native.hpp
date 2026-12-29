@@ -11,6 +11,7 @@ namespace input {
 struct Injector::Native {
   virtual ~Native() = default;
   virtual void move(double x, double y, const std::set<Button>& held) = 0;
+  virtual void moveBy(int right, int down, const std::set<Button>& held) = 0;
   virtual void button(Button button, bool down, int clicks) = 0;
   virtual void scroll(int right, int down, bool smooth) = 0;
   virtual void key(int code, Key key, bool down, bool repeats) = 0;

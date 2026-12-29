@@ -178,8 +178,38 @@ void RemoteScreen::follow() {
   if (!canControl()) {
     releaseButtons();
   }
-  setHolding(canControl() && device_->hasKeys() && isOver_ && window()->isActive());
+  holdMouse();
+  setHolding(canControl() && device_->hasKeys() && (isOver_ || hold_) && window()->isActive());
   showPointer();
+}
+
+void RemoteScreen::holdMouse() {
+  const bool isWanted = canControl() && device_->holdsMouse();
+  if (isWanted && !window()->isActive()) {
+    if (hold_) { // Someone went to another program, and needs the mouse there.
+      hold_.reset();
+      return device_->setHoldsMouse(false); // Calls follow again.
+    }
+    return window()->requestActivate();
+  }
+  if (isWanted == (hold_ != nullptr)) {
+    return;
+  }
+  if (!isWanted) {
+    hold_.reset();
+    return;
+  }
+  releaseButtons();
+  const auto middle = mapToGlobal(QPointF{width() / 2, height() / 2});
+  hold_ = std::make_unique<input::MouseHold>(
+      middle.x(), middle.y(),
+      [send = device_->controller()](const double right, const double down) {
+        send([right, down](auto& controller, auto& link) { controller.moveBy(right, down, link); });
+      });
+  const auto& shortcuts = program_->preferences()->settings().shortcuts;
+  program_->say(tr("The mouse is held for a game. %1 gives it back.")
+                    .arg(QString::fromStdString(
+                        toText(shortcuts[static_cast<std::size_t>(app::Action::control)]))));
 }
 
 void RemoteScreen::setHolding(const bool on) {
@@ -221,9 +251,9 @@ void RemoteScreen::showPointer() {
   const auto& there = computer.pointerAt;
   const bool hasMouse = canControl() && device_->hasMouse();
   constexpr std::chrono::milliseconds kUntilTold{100}; // How long it takes to come back to here.
-  const bool isOurs =
-      hasMouse && (!there || there->isOurs ||
-                   (sinceMove_.isValid() && sinceMove_.durationElapsed() < kUntilTold));
+  const bool isOurs = hasMouse && !hold_ &&
+                      (!there || there->isOurs ||
+                       (sinceMove_.isValid() && sinceMove_.durationElapsed() < kUntilTold));
   otherPointer_ = isOurs || !there || there->isHidden || there->screen != computer.watched
                       ? std::nullopt
                       : there;
@@ -251,7 +281,7 @@ void RemoteScreen::setPointer(const Cursor next) {
 // ---- the mouse ----
 
 void RemoteScreen::move(const QPointF& to) {
-  if (!canControl() || width() <= 0 || height() <= 0) {
+  if (!canControl() || hold_ || width() <= 0 || height() <= 0) {
     return;
   }
   const session::Controller::Place place{
