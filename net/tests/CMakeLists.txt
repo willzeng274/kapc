@@ -12,6 +12,7 @@ add_executable(
   handshake_test.cpp
   link_test.cpp
   loopback_test.cpp
+  stuck_test.cpp
   network.cpp
   pairing_test.cpp
   paths_test.cpp

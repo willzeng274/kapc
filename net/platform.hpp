@@ -32,6 +32,7 @@ namespace net {
 using Descriptor = SOCKET;
 using BufferSize = int;
 inline constexpr int kAlreadyUsed = WSAEADDRINUSE;
+inline constexpr int kWouldBlock = WSAEWOULDBLOCK;
 inline int lastError() {
   return WSAGetLastError();
 }
@@ -94,6 +95,7 @@ inline std::vector<sockaddr_storage> ownAddresses() {
 using Descriptor = int;
 using BufferSize = std::size_t;
 inline constexpr int kAlreadyUsed = EADDRINUSE;
+inline constexpr int kWouldBlock = EAGAIN;
 inline int lastError() {
   return errno;
 }

@@ -1,5 +1,6 @@
 #include "platform.hpp"
 #include "raw.hpp"
+#include "stuck.hpp"
 
 #include <net/socket.hpp>
 
@@ -200,6 +201,7 @@ struct Socket::State {
   std::chrono::milliseconds patience{};
   Clock::duration wait{};             // Longer each time that it did not help.
   std::optional<Time> unheardSince{}; // The first packet that was sent since the last arrived.
+  Stuck stuck;
   int restarts{};
 
   // What this computer says to itself, also with a packet to everyone, always arrives. So it says
@@ -255,7 +257,8 @@ int Socket::restarts() const {
 
 void Socket::restartIfSilent() {
   auto& state = *state_;
-  if (!state.unheardSince || now() - *state.unheardSince < state.wait) {
+  const bool isStuck = state.stuck.is(now());
+  if (!isStuck && (!state.unheardSince || now() - *state.unheardSince < state.wait)) {
     return;
   }
   constexpr auto kLongestWait = std::chrono::minutes{5};
@@ -264,7 +267,9 @@ void Socket::restartIfSilent() {
     return; // Another program was faster. It is tried again with the next wait.
   }
   ++state.restarts;
-  journal::write("socket_restarted", {{"after_ms", now() - *state.unheardSince}});
+  journal::write("socket_restarted", {{"could_not_send", isStuck},
+                                      {"after_ms", now() - state.unheardSince.value_or(now())}});
+  state.stuck.sent();
   state.unheardSince.reset();
   state.wait = std::min<Clock::duration>(state.wait * 2, kLongestWait);
 }
@@ -274,10 +279,17 @@ std::uint16_t Socket::port() const {
 }
 
 void Socket::send(const Address& to, const ByteView packet) {
-  if (!state_->unheardSince && !state_->isOwn(to)) {
+  const bool isOwn = state_->isOwn(to);
+  if (!state_->unheardSince && !isOwn) {
     state_->unheardSince = now();
   }
-  static_cast<void>(sendFrom(state_->network, to, packet));
+  if (sendFrom(state_->network, to, packet)) {
+    if (!isOwn) {
+      state_->stuck.sent();
+    }
+  } else if (lastError() == kWouldBlock) {
+    state_->stuck.hadNoRoom(now());
+  }
 }
 
 bool Socket::sendToAll(const std::uint16_t port, const ByteView packet) {
