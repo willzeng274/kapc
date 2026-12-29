@@ -38,106 +38,71 @@ body {
 
 a {
   color: inherit;
-  text-decoration-color: var(--quiet);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.22em;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.25em;
 }
 
-a:hover {
-  text-decoration-color: currentColor;
-  text-decoration-thickness: 2px;
-}
-
-button,
-summary {
-  font: inherit;
-  cursor: pointer;
-}
-
+/* Where the keyboard is. It follows the shape of the thing, and is light on what is dark. */
 :focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 3px;
+  outline: 2px solid var(--ring, var(--ink));
+  outline-offset: 2px;
 }
 
-[hidden] {
-  display: none !important;
+a:focus-visible {
+  border-radius: 3px;
 }
 
-h1, h2, h3, strong, b {
-  font-weight: 600;
+a.main:focus-visible {
+  border-radius: 99px;
 }
 
-h1 {
-  font-size: clamp(72px, 8vw, 116px);
-  line-height: 1;
-  letter-spacing: -0.055em;
-}
+/* ---- the first screen ---- */
 
-h2, h3 {
-  line-height: 1.14;
-  letter-spacing: -0.035em;
-  text-wrap: balance;
-}
-
-h2 {
-  font-size: clamp(32px, 3.4vw, 46px);
-}
-
-h3 {
-  font-size: clamp(23px, 2vw, 28px);
-}
-
-p {
-  text-wrap: pretty;
-}
-
-code, pre {
-  font: 400 0.88em/1.55 ui-monospace, "SF Mono", Menlo, monospace;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-/* The painting gets all the space left after the introduction wraps. */
 header {
   display: flex;
   flex-direction: column;
   height: 100svh;
-  min-height: 560px;
+  min-height: 600px;
 }
 
+/* Both rowers and the oar stay in view, however narrow it gets. */
 header > img {
-  flex: 1 1 0;
+  flex: 1;
   width: 100%;
   min-height: 0;
   object-fit: cover;
   object-position: 54% 72%;
 }
 
-header div, nav, footer {
+header div {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 12px clamp(20px, 2.1vw, 32px);
+  align-items: baseline;
+  gap: 0 32px;
+  padding: 22px var(--edge) 34px;
 }
 
-header div {
-  padding: 20px var(--edge) 34px;
-  align-items: baseline;
+h1 {
+  font-size: clamp(64px, 8vw, 116px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
 }
 
 header p {
-  font-size: clamp(20px, 1.85vw, 28px);
-  line-height: 1.3;
-  text-wrap: balance;
+  color: var(--quiet);
+  font-size: clamp(20px, 1.8vw, 26px);
 }
 
 nav {
-  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 26px;
   margin-left: auto;
 }
 
 .main {
-  padding: 13px 24px;
+  padding: 13px 26px 14px;
   border-radius: 99px;
   background: var(--ink);
   color: var(--page);
@@ -149,75 +114,41 @@ nav {
   background: #000;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 760px) {
   header div {
     flex-direction: column;
-    align-items: flex-start;
     padding-bottom: 26px;
   }
 
-  header p {
-    max-width: 23em;
-  }
-
-  header nav {
-    margin: 10px 0 0;
+  nav {
+    flex-direction: row-reverse;
+    margin: 20px 0 0;
   }
 }
 
-/* Full-width demonstrations alternate with narrower reading sections. */
-main {
-  padding: 0 var(--edge);
+/* ---- two computers ---- */
+
+#two {
+  scroll-margin-top: 48px;
 }
 
-section {
-  margin: clamp(72px, 8vw, 116px) auto 0;
-  max-width: 1080px;
-  scroll-margin-top: 32px;
-}
-
-.lead, .caption, .inset > p, details p {
-  max-width: 64ch;
-}
-
-.lead {
-  margin-top: 16px;
-  color: var(--quiet);
-  font-size: clamp(18px, 1.55vw, 21px);
-}
-
-/* Two views of the same desktop, in units of screen width. */
 .two {
   display: grid;
-  grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+  grid-template-columns: 1.25fr 1fr;
   align-items: end;
-  gap: 24px 52px;
-  /* The base of the laptop is wider than its screen, and lines up with the text. */
-  margin: 36px 0 0 2.6%;
+  gap: 28px 44px;
+  margin-top: 32px;
 }
 
 .two figcaption {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  min-height: 42px;
-  margin-top: 24px;
+  gap: 16px;
+  height: 34px;
+  margin-top: 22px;
   color: var(--quiet);
-  font-size: 16px;
-}
-
-.two figcaption button {
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: none;
-  color: var(--ink);
-}
-
-.two figcaption button:hover {
-  border-color: var(--quiet);
+  font-size: 15px;
 }
 
 .two figcaption button:disabled {
@@ -225,14 +156,21 @@ section {
   cursor: default;
 }
 
-.laptop, .monitor {
-  position: relative;
-  background: #26272b;
-  padding: clamp(6px, 0.7vw, 10px);
+.two figcaption button {
+  padding: 5px 13px 6px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
 }
 
 .laptop {
+  position: relative;
+  padding: 10px 10px 12px;
   border-radius: 16px 16px 4px 4px;
+  background: #26272b;
 }
 
 .laptop::after {
@@ -252,8 +190,8 @@ section {
   padding: 0 10px;
   border-radius: 7px 7px 0 0;
   background: #141416;
-  color: #f2f2f0;
-  font-size: 13px;
+  color: #9a9a9e;
+  font-size: 12px;
 }
 
 .title i {
@@ -268,7 +206,10 @@ section {
 }
 
 .monitor {
+  position: relative;
+  padding: 9px;
   border-radius: 12px;
+  background: #26272b;
 }
 
 .monitor::after {
@@ -276,16 +217,17 @@ section {
   position: absolute;
   inset: 100% 38% auto;
   height: 22px;
-  background: #b9bbc0;
-  border-top: 4px solid #8f9196;
+  background: linear-gradient(#8f9196, #b9bbc0 70%);
   clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%);
 }
 
+/* Everything in it is sized by its width, so both show the same. */
 .screen {
   position: relative;
   aspect-ratio: 16 / 10;
   border-radius: 0 0 5px 5px;
   background: #66727a url("sky.webp?2") center / cover;
+  color: var(--ink);
   container-type: inline-size;
   overflow: hidden;
 }
@@ -294,406 +236,224 @@ section {
   border-radius: 5px;
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .tracking, .tracking * {
-    cursor: none;
-  }
+[data-here],
+[data-here] * {
+  cursor: none;
 }
 
 .note {
   position: absolute;
-  top: 9%;
-  left: 6%;
-  width: 60%;
+  top: 12%;
+  left: 8%;
+  width: 50%;
   height: 62%;
   border-radius: 2cqw;
   background: var(--page);
-  box-shadow: 0 1cqw 3cqw rgb(0 0 0 / 20%);
+  box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 28%);
   overflow: hidden;
 }
 
 .note b {
   display: block;
-  padding: 1.4cqw 3cqw;
+  padding: 1.7cqw 2.6cqw 1.5cqw;
   border-bottom: 1px solid var(--line);
-  font-size: 3.5cqw;
+  font-size: 2.6cqw;
+  font-weight: 600;
 }
 
-.note textarea, .note p {
+.note textarea,
+.note p {
   display: block;
   width: 100%;
-  height: calc(100% - 8.05cqw - 1px);
-  padding: 1.8cqw 3cqw;
+  height: calc(100% - 6.6cqw);
+  padding: 2.4cqw 2.6cqw;
   border: 0;
+  outline: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 4.25cqw;
-  line-height: 1.35;
-  text-wrap: wrap;
+  font-size: 3.6cqw;
+  line-height: 1.4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   resize: none;
-  overflow: auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
-.note textarea:focus, .letter textarea:focus {
-  outline: 2px solid var(--ink);
-  outline-offset: -3px;
+/* The three bars of a sound, which move while it plays. */
+@property --one {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 45%;
 }
 
-.audio, .file {
+@property --two {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 90%;
+}
+
+@property --three {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 60%;
+}
+
+/* Where the keyboard of the visitor is, on the other computer. */
+.caret {
+  display: inline-block;
+  width: 1px;
+  height: 1.2em;
+  margin-right: -1px;
+  background: currentColor;
+  vertical-align: text-bottom;
+  animation: blinks 1.1s steps(1) infinite;
+}
+
+@keyframes blinks {
+  50% {
+    opacity: 0;
+  }
+}
+
+.music {
   position: absolute;
+  right: 6%;
+  bottom: 10%;
   display: flex;
   align-items: center;
-  gap: 2.5cqw;
-  right: 5%;
-  padding: 1.5cqw 2cqw 1.5cqw 3cqw;
-  border-radius: 2cqw;
+  gap: 2cqw;
+  padding: 1.6cqw 1.8cqw 1.6cqw 2.4cqw;
+  --ring: #f2f2f0;
+  border-radius: 99px;
   background: #141416;
   color: #f2f2f0;
-  font-size: 3.5cqw;
+  font-size: 2.7cqw;
 }
 
-.audio {
-  bottom: 6%;
+.music i {
+  width: 3cqw;
+  height: 3cqw;
+  background:
+    linear-gradient(currentColor 0 0) 0 100% / 24% var(--one) no-repeat,
+    linear-gradient(currentColor 0 0) 50% 100% / 24% var(--two) no-repeat,
+    linear-gradient(currentColor 0 0) 100% 100% / 24% var(--three) no-repeat;
 }
 
-.audio svg {
-  width: 22cqw;
-  height: 7cqw;
-  fill: none;
-  stroke: #9a9a9e;
-  stroke-width: 2.4;
-  stroke-linecap: round;
+.plays .music i {
+  animation: plays 0.9s ease-in-out infinite alternate;
 }
 
-.plays .audio svg {
-  stroke: #f2f2f0;
-  animation: pulse 0.6s ease-in-out infinite alternate;
-}
-
-@keyframes pulse {
-  from { transform: scaleY(0.45); }
-  to { transform: scaleY(1); }
-}
-
-.screen button, .screen em {
-  min-width: 14cqw;
-  padding: 1.7cqw 2.4cqw;
+.music button,
+.music em {
+  padding: 0.9cqw 2.2cqw;
   border: 0;
-  border-radius: 1.5cqw;
+  border-radius: 99px;
   background: #f2f2f0;
   color: #141416;
   font: inherit;
-  font-weight: 500;
-  text-align: center;
-}
-
-.screen button:focus-visible, .bar button:focus-visible {
-  outline-color: #fff;
-  outline-offset: 2px;
-}
-
-.file {
-  top: 18%;
-  background: #0c0c0d;
-  box-shadow: 0 2cqw 4cqw rgb(0 0 0 / 25%);
-}
-
-.file div {
-  min-width: 27cqw;
-}
-
-.file small {
-  display: block;
-  color: #9a9a9e;
-}
-
-.file :is(button, em) {
-  background: #202124;
-  color: #fff;
-}
-
-.file :last-child:is(button, em) {
-  background: var(--cap);
+  font-style: normal;
 }
 
 .photo {
   position: absolute;
   top: 14%;
-  right: 5%;
+  right: 9%;
   display: grid;
   justify-items: center;
-  gap: 1.3cqw;
-  font-size: 3.5cqw;
+  gap: 1cqw;
   color: #fff;
-  text-shadow: 0 1px 3px #141416;
+  font-size: 2.6cqw;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+  animation: lands 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.photo[hidden] {
+  display: none;
 }
 
 .photo i {
-  width: 18cqw;
-  height: 13cqw;
+  width: 11cqw;
+  height: 9cqw;
   border: 0.7cqw solid #fff;
-  background: url("rowers.webp?2") center 68% / cover;
+  background: url("rowers-phone.webp?1") 54% 62% / 260%;
 }
 
 .arrow {
   position: absolute;
-  top: var(--y, 55%);
-  left: var(--x, 82%);
-  width: 3.6cqw;
+  top: 0;
+  left: 0;
+  width: 3.4cqw;
   height: auto;
+  transform: translate(var(--x), var(--y));
   pointer-events: none;
 }
 
-.arrow, .pointer svg {
+.arrow path {
   fill: #111;
   stroke: #fff;
   stroke-width: 1.4;
   stroke-linejoin: round;
 }
 
-.feedback, .caption {
-  margin: 22px 0 0;
-}
-
-.feedback {
-  font-size: 16px;
-}
-
-.feedback:empty {
-  margin: 0;
-}
-
-.caption {
-  color: var(--quiet);
-}
-
-@media (max-width: 760px) {
-  .two {
-    max-width: 490px;
-    margin: 24px auto 0;
-    grid-template-columns: minmax(0, 1fr);
+@keyframes plays {
+  35% {
+    --one: 95%;
+    --two: 35%;
+    --three: 80%;
   }
-
-  .two figure:first-child {
-    margin-inline: 3%;
+  70% {
+    --one: 30%;
+    --two: 75%;
+    --three: 100%;
   }
-
-  .screen button, .screen em {
-    padding-block: 2.4cqw;
-  }
-
-  .two figure:last-child {
-    width: 86%;
-    justify-self: center;
-  }
-
-  .two figcaption {
-    margin-top: 18px;
-  }
-
-  .monitor + figcaption {
-    margin-top: 22px;
-  }
-
-  .note textarea, .note p {
-    font-size: 5.1cqw;
-  }
-
-  .note textarea {
-    font-size: max(16px, 5.1cqw);
-  }
-
-  .photo i {
-    background-image: url("rowers-phone.webp?1");
+  to {
+    --one: 80%;
+    --two: 50%;
+    --three: 30%;
   }
 }
 
-/* Crops of PairingDialog, CodeCells and RequestDialog, shown as illustrations. */
-.spread, .stop {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 460px);
-  gap: 28px clamp(36px, 6vw, 84px);
-  align-items: start;
+@keyframes lands {
+  from {
+    opacity: 0;
+    transform: scale(1.4);
+  }
 }
 
-.inset p, .talk p {
-  margin-top: 14px;
+/* ---- the small desktop ---- */
+
+main {
+  padding: 96px var(--edge) 40px;
 }
 
-.dialog {
-  padding: clamp(18px, 3vw, 24px);
-  background: #141416;
-  border: 1px solid #2a2b2f;
-  border-radius: 16px;
-  color: #f2f2f0;
-  font-size: 16px;
+section {
+  max-width: 1040px;
+  margin: 0 auto;
 }
 
-.dialog p {
-  margin-top: 8px;
-  color: #9a9a9e;
-  font-size: 14px;
-  line-height: 1.4;
+#desk {
+  margin-top: 120px;
 }
 
-.digits, .actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 20px;
-}
-
-.digits span {
-  flex: 1;
+h3 {
   font-size: 22px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-  text-align: center;
-  line-height: 46px;
-  background: #1a1b1e;
-  border: 1px solid #2a2b2f;
-  border-radius: 8px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
-.digits span:nth-child(3) {
-  margin-right: 10px;
+code {
+  font: 400 0.88em ui-monospace, "SF Mono", Menlo, monospace;
 }
 
-.actions {
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 24px;
+h2 {
+  font-size: clamp(28px, 3vw, 42px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 
-.actions span {
-  padding: 5px 14px;
-  font-size: 14px;
-  font-weight: 500;
-  background: #191a1d;
-  border: 1px solid #2a2b2f;
-  border-radius: 8px;
-}
-
-.actions span:last-child {
-  color: #fff;
-  border-color: transparent;
-  background: var(--cap);
-}
-
-.setup > p {
-  margin-block: 32px 28px;
-}
-
-details {
-  border-top: 1px solid var(--line);
-}
-
-details:last-child {
-  border-bottom: 1px solid var(--line);
-}
-
-summary {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 16px 0;
-  list-style: none;
-  font-weight: 550;
-}
-
-summary::-webkit-details-marker {
-  display: none;
-}
-
-summary::after {
-  content: "";
-  width: 9px;
-  height: 9px;
-  margin: 0 5px;
-  border-right: 1.5px solid;
-  border-bottom: 1.5px solid;
-  transform: translateY(-3px) rotate(45deg);
-  flex: none;
-}
-
-details[open] summary::after {
-  transform: rotate(225deg);
-}
-
-details[open] {
-  padding-bottom: 24px;
-}
-
-details p:first-of-type {
-  margin-top: 0;
-}
-
-details pre {
-  margin-top: 16px;
-  font-size: 14px;
-}
-
-.sharing .spread, .stop {
-  grid-template-columns: minmax(300px, 460px) minmax(0, 1fr);
-}
-
-.sharing .dialog {
-  grid-area: 1 / 1;
-}
-
-.stop {
-  margin-top: clamp(50px, 5vw, 72px);
-}
-
-.keys {
-  display: flex;
-  align-items: center;
-  gap: clamp(5px, 0.65vw, 9px);
-}
-
-.keys kbd {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  justify-content: flex-end;
-  height: clamp(64px, 5.5vw, 78px);
-  padding: 6px;
-  border: 1px solid #bbb8b2;
-  border-bottom: 4px solid #d2cfc8;
-  border-radius: 10px;
-  background: #faf9f7;
-  font: 500 clamp(11px, 1vw, 13px)/1.3 "Schibsted Grotesk", sans-serif;
-}
-
-.keys kbd:nth-child(3) {
-  flex: 1.25;
-}
-
-.keys span {
-  margin: 0 1px auto auto;
-  font: 22px/1.1 system-ui, sans-serif;
-}
-
-@media (max-width: 760px) {
-  .spread, .sharing .spread, .stop {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sharing .dialog {
-    grid-area: auto;
-  }
-
-  .dialog, .keys {
-    width: min(100%, 380px);
-    justify-self: center;
-  }
-}
-
-/* The agent demonstration */
 .desk {
   position: relative;
   height: 560px;
@@ -722,6 +482,7 @@ details pre {
   font-size: 13px;
   white-space: nowrap;
   transform: translateX(-50%);
+  --ring: #f2f2f0;
 }
 
 .bar i {
@@ -731,12 +492,12 @@ details pre {
   background: #30d158;
 }
 
-.desk:not(.running) .bar i {
+.waits .bar i {
   background: var(--oar);
 }
 
 .desk button {
-  height: 30px;
+  height: 26px;
   padding: 0 11px;
   border: 1px solid #2a2b2f;
   border-radius: 8px;
@@ -771,29 +532,33 @@ details pre {
   display: block;
   padding: 10px 14px 9px;
   border-bottom: 1px solid var(--line);
+  color: var(--quiet);
   font-size: 13px;
   font-weight: 600;
 }
 
+.window.front > b {
+  color: var(--ink);
+}
+
 .flights {
   top: 74px;
-  right: 4%;
-  width: 62%;
+  right: 6%;
+  width: 54%;
   height: 420px;
 }
 
 .flights form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: 13px;
-  padding: 22px 26px 0 45%;
+  padding: 22px 26px 0 38%;
 }
 
 .route {
   position: absolute;
   top: 84px;
-  left: 14%;
-  width: 27%;
+  left: 3%;
+  width: 31%;
   height: 260px;
 }
 
@@ -830,9 +595,8 @@ details pre {
 }
 
 .flights input:not([type]) {
-  min-width: 0;
   width: 100%;
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -841,8 +605,28 @@ details pre {
   font: inherit;
 }
 
-.flights input.now {
-  border-color: var(--cap);
+/* One ring for whoever has the field, Kap in blue and you in ink. Kap's goes when you take over. */
+.flights :is(input, button):focus-visible,
+.desk:not(.waits, .paused) .now {
+  outline: 3px solid color-mix(in srgb, var(--has) 28%, transparent);
+  outline-offset: 0;
+}
+
+.flights :is(input, button) {
+  --has: var(--ink);
+}
+
+.desk:not(.waits, .paused) .now {
+  --has: var(--cap);
+}
+
+.flights input:not([type]):focus-visible,
+.desk:not(.waits, .paused) input.now {
+  border-color: var(--has);
+}
+
+.flights input[type="checkbox"] {
+  border-radius: 4px;
 }
 
 .flights input[type="checkbox"] {
@@ -859,14 +643,14 @@ details pre {
 
 .flights p {
   min-height: 1.4em;
-  margin-top: 0;
+  margin-top: 12px;
   color: var(--quiet);
 }
 
 .letter {
   top: 150px;
-  left: 4%;
-  width: 38%;
+  left: 5%;
+  width: 52%;
   height: 350px;
 }
 
@@ -876,6 +660,7 @@ details pre {
   height: calc(100% - 38px);
   padding: 18px 20px;
   border: 0;
+  outline: 0;
   background: none;
   color: inherit;
   font: inherit;
@@ -884,7 +669,7 @@ details pre {
   resize: none;
 }
 
-/* Keep the agent pointer behind the draft. */
+/* Right above Kap's window, and below what is above that. */
 .pointer {
   position: absolute;
   z-index: 2;
@@ -894,11 +679,12 @@ details pre {
   transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
-.desk:not(.running) .pointer, .pointer:not([style]) {
+.waits .pointer,
+.paused .pointer {
   opacity: 0;
 }
 
-.pointer svg {
+.pointer path {
   fill: var(--cap);
   stroke: #fff;
   stroke-width: 1.2;
@@ -918,14 +704,14 @@ details pre {
 }
 
 .next {
-  min-height: 3em;
+  min-height: 1.5em;
   margin-top: 16px;
   color: var(--quiet);
 }
 
 @media (max-width: 760px) {
   .desk {
-    height: 625px;
+    height: 620px;
     margin-inline: calc(12px - var(--edge));
   }
 
@@ -933,7 +719,7 @@ details pre {
     top: 64px;
     right: 12px;
     width: calc(100% - 40px);
-    height: 382px;
+    height: 372px;
   }
 
   .flights form {
@@ -946,39 +732,62 @@ details pre {
   }
 
   .letter {
-    top: 430px;
+    top: 404px;
     left: 12px;
     width: calc(100% - 44px);
-    height: 178px;
+    height: 200px;
   }
 
-  /* Avoid zooming the viewport on focus. */
+  /* Or the phone makes everything larger once someone writes. */
   .flights input:not([type]) {
     font-size: 16px;
   }
 }
 
-.talk {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr);
-  gap: 28px clamp(32px, 5vw, 68px);
-  margin-top: 24px;
+/* ---- what the agent says and hears ---- */
+
+.lead {
+  margin-top: 12px;
+  color: var(--quiet);
 }
 
-.talk details {
-  margin-top: 22px;
+pre {
+  font:
+    400 13.5px/1.65 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+}
+
+.talk {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 32px 56px;
+  margin-top: 64px;
+}
+
+.talk p {
+  margin: 16px 0;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.talk pre.add {
+  margin-bottom: 18px;
+  white-space: pre-wrap;
 }
 
 .talk [data-log] {
-  height: 365px;
-  overflow: auto;
-  padding: 18px 20px;
-  font-size: 13.5px;
+  height: 400px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
   color: var(--quiet);
-  background: var(--page);
-  border-left: 2px solid var(--line);
+  white-space: pre-wrap;
+  overflow: auto;
 }
 
+/* What the agent sends. What comes back is quiet. */
 .talk pre b {
   display: block;
   margin-top: 14px;
@@ -991,88 +800,211 @@ details pre {
 }
 
 .talk pre i {
+  border-radius: 4px;
   font-style: normal;
 }
 
 .talk pre i.now {
   background: var(--cap);
+  box-shadow: 0 0 0 3px var(--cap);
   color: #fff;
 }
 
-/* The three programs, each with what it looks like. */
-.programs article {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 460px);
-  gap: 24px clamp(36px, 6vw, 84px);
-  align-items: center;
-  margin-top: 36px;
-  padding-top: 36px;
+/* ---- next to the others ---- */
+
+.against {
+  margin-top: 120px;
+}
+
+.against table {
+  width: 100%;
+  margin: 36px 0 28px;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.against thead th {
+  padding: 0 0 12px;
+  color: var(--quiet);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.against tbody :is(th, td) {
+  padding: 16px 32px 18px 0;
   border-top: 1px solid var(--line);
 }
 
-.programs h3 {
-  font-size: clamp(28px, 2.6vw, 36px);
-  letter-spacing: -0.03em;
+.against tbody th {
+  width: 18%;
+  font-weight: 600;
 }
 
-.programs p, .control p, .build p {
-  margin-top: 12px;
-  max-width: 46ch;
+.against tbody td {
+  width: 41%;
 }
 
-.programs .after {
-  max-width: 64ch;
-  margin-top: 40px;
+/* As long as its number, out of 45. */
+.against tbody td::after {
+  content: "";
+  display: block;
+  width: calc(var(--of) / 45 * 100%);
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.against tbody tr {
+  --track: #c9c4bb;
+}
+
+.against tbody tr:first-child {
+  --track: var(--ink);
+}
+
+.against > p:last-child {
   color: var(--quiet);
+  text-wrap: pretty;
 }
 
-.terminal {
-  padding: 22px 24px;
-  border-radius: 14px;
-  background: #141416;
-  color: #f2f2f0;
-  font: 400 14px/1.7 ui-monospace, "SF Mono", Menlo, monospace;
+/* ---- the programs ---- */
+
+.parts {
+  margin-top: 120px;
+}
+
+.parts > div {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 40px;
+  margin-top: 28px;
+}
+
+.parts article {
+  display: flex;
+  flex-direction: column;
+  padding-top: 18px;
+  border-top: 1px solid var(--ink);
+}
+
+.parts p {
+  flex: 1;
+  margin: 8px 0 20px;
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.parts pre {
   white-space: pre-wrap;
 }
 
-.terminal i {
-  color: #7d7e84;
-  font-style: normal;
+/* ---- what it may do ---- */
+
+/* One sign and a few words for each. */
+.signs {
+  margin-top: 120px;
 }
 
-.control {
+.signs ul {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 460px);
-  gap: 28px clamp(36px, 6vw, 84px);
-  align-items: center;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 48px 32px;
+  margin-top: 44px;
+  list-style: none;
 }
 
-.build {
-  padding-top: clamp(36px, 5vw, 60px);
-  border-top: 1px solid var(--line);
+.signs .three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.signs li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 4px;
+}
+
+.signs svg {
+  width: 32px;
+  height: 32px;
+  margin: 0 0 12px -3px;
+  fill: var(--ink);
+}
+
+.signs b {
+  font-weight: 600;
+}
+
+.signs li span {
+  color: var(--quiet);
+  text-wrap: pretty;
+}
+
+.signs .keys {
+  display: flex;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.signs kbd {
+  min-width: 30px;
+  padding: 3px 7px 4px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  text-align: center;
+}
+
+.signs > p {
+  margin-top: 44px;
+  color: var(--quiet);
 }
 
 footer {
-  justify-content: space-between;
-  max-width: calc(1080px + 2 * var(--edge));
-  margin: 64px auto 0;
-  padding: 0 var(--edge) 36px;
+  display: grid;
+  gap: 10px;
+  max-width: 1040px;
+  margin: 88px auto 0;
   color: var(--quiet);
   font-size: 15px;
 }
 
+footer p:last-child {
+  display: flex;
+  gap: 20px;
+}
+
 @media (max-width: 760px) {
-  .talk {
+  .talk,
+  .two,
+  .parts > div {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .talk [data-log] {
-    padding: 14px;
-    font-size: 13px;
+  .signs ul,
+  .signs .three {
+    grid-template-columns: 1fr;
+    gap: 28px;
   }
 
-  footer nav {
-    margin-left: 0;
+  .against tbody :is(th, td) {
+    padding-right: 16px;
+  }
+
+  /* The sign beside the words, so that the list stays short. */
+  .signs li {
+    grid-template-columns: 32px 1fr;
+    column-gap: 16px;
+  }
+
+  .signs svg {
+    grid-row: span 2;
+    margin: 0;
   }
 }
 
@@ -1081,18 +1013,8 @@ footer {
     scroll-behavior: auto;
   }
 
-  *, *::before, *::after {
+  * {
     animation: none !important;
     transition: none !important;
-  }
-}
-
-@media (max-width: 760px) {
-  .programs article, .control {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .terminal {
-    font-size: 13px;
   }
 }
