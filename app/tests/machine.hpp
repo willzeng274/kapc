@@ -70,6 +70,7 @@ private:
   class Hands;
   [[nodiscard]] session::Session::Parts parts();
 
+  std::unique_ptr<input::Injector::Seat> seat_;
   World& world_;
   World::Host host_;
   std::unique_ptr<app::Node> node_;

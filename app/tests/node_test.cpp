@@ -59,6 +59,46 @@ TEST_CASE("two computers pair, and remember it") {
   CHECK(two.laptop.settings.known.size() == 1);
 }
 
+TEST_CASE("two people use one computer at the same time") {
+  Two two;
+  two.pair();
+  two.use();
+  Machine tablet{two.world, "Tablet"};
+  tablet.node().pair(two.desk.address());
+  REQUIRE(two.eventually([&] { return two.desk.sees(tablet).stage == Stage::showCode; }));
+  tablet.node().enter(two.desk.key(), two.desk.sees(tablet).code);
+  two.desk.node().approve(tablet.key());
+  REQUIRE(two.eventually([&] { return tablet.sees(two.desk).stage == Stage::connected; }));
+  tablet.node().use(two.desk.key());
+  REQUIRE(two.eventually([&] { return two.desk.sees(tablet).theirs == Access::asked; }));
+  two.desk.node().answer(tablet.key(), true);
+  REQUIRE(two.eventually([&] { return tablet.sees(two.desk).mayControl == true; }));
+  CHECK(two.desk.watching == 2);
+
+  constexpr input::Key kShift = 0x700E1;
+  constexpr input::Key kLetter = 0x70004;
+  const auto press = [&](Machine& from, const input::Key key) {
+    from.node().control(two.desk.key(),
+                        [&](auto& controller, auto& link) { controller.key(key, true, link); });
+  };
+  // One clicks while the other types.
+  two.laptop.node().control(two.desk.key(), [](auto& controller, auto& link) {
+    controller.button(input::Button::left, true, 1, link);
+  });
+  press(tablet, kLetter);
+  press(tablet, kShift);
+  press(two.laptop, kShift);
+  CHECK(two.eventually([&] {
+    return two.desk.buttonsDown.size() == 1 && two.desk.keysDown == std::set{kLetter, kShift};
+  }));
+  two.world.run(std::chrono::seconds{1});
+  // Whoever leaves only lets go of what nobody else holds.
+  tablet.crash();
+  CHECK(two.eventually([&] { return two.desk.keysDown == std::set{kShift}; }));
+  CHECK(two.desk.buttonsDown.size() == 1);
+  CHECK(two.eventually([&] { return two.isUsed(); }));
+}
+
 TEST_CASE("paired computers connect by themselves, whichever starts first") {
   Two two;
   two.pair();

@@ -92,6 +92,52 @@ TEST_CASE("the mouse drags while a button is down") {
   CHECK(log == Log{"move", "button 1 down 1", "drag"});
 }
 
+TEST_CASE("one types while another uses the mouse") {
+  Log log;
+  Injector::Seat seat;
+  const auto join = [&] { return *seat.join([&] { return std::make_unique<Paper>(log); }); };
+  auto one = join();
+  auto other = join();
+  one.move(1, 1);
+  other.key(kA, true);
+  one.button(Button::left, true, 1);
+  other.key(kA, false);
+  one.move(2, 2);
+  one.button(Button::left, false, 1);
+  CHECK(log == Log{"move", "4 down", "button 1 down 1", "4 up", "drag", "button 1 up 1"});
+}
+
+TEST_CASE("what two hold down stays down until both let go") {
+  Log log;
+  Injector::Seat seat;
+  const auto join = [&] { return *seat.join([&] { return std::make_unique<Paper>(log); }); };
+  auto one = join();
+  one.key(kShift, true);
+  {
+    auto other = join();
+    other.key(kShift, true);
+    other.button(Button::right, true, 1);
+    one.button(Button::right, true, 1);
+  } // Its connection is lost.
+  CHECK(log == Log{"225 down", "button 2 down 1"});
+  one.key(kShift, false);
+  one.button(Button::right, false, 1);
+  CHECK(log == Log{"225 down", "button 2 down 1", "225 up", "button 2 up 1"});
+}
+
+TEST_CASE("two can write the same letter at the same time") {
+  Log log;
+  Injector::Seat seat;
+  const auto join = [&] { return *seat.join([&] { return std::make_unique<Paper>(log); }); };
+  auto one = join();
+  auto other = join();
+  one.key(kA, true);
+  other.key(kA, true);
+  one.key(kA, false);
+  other.key(kA, false);
+  CHECK(log == Log{"4 down", "4 down", "4 up"});
+}
+
 #if !defined(__APPLE__) && !defined(_WIN32)
 
 // Only where it cannot get in anyone's way.

@@ -19,11 +19,13 @@ enum class Phase : std::uint8_t { begin = 1, change, end };
 inline constexpr int kScrollStep = 120;
 inline constexpr int kPixelsInStep = 40;
 
-// Uses the mouse and the keyboard of this computer, as if someone sat there.
-// Lets go of everything when it is destroyed.
+// Uses the mouse and the keyboard of this computer, as if someone sat there. Several at the same
+// time are like several keyboards on one computer: Shift of one counts for all, and what two hold
+// down only comes up once both let go. Lets go of everything when it is destroyed.
 class Injector {
 public:
   struct Native; // What each system does differently.
+  class Seat;    // Of one computer, for all who use it.
 
   explicit Injector(std::unique_ptr<Native> native);
   // Nothing if this program may not do it.
@@ -50,8 +52,11 @@ public:
   [[nodiscard]] std::vector<Key> modifiersDown() const;
 
 private:
-  std::unique_ptr<Native> native_;
-  std::set<Key> keys_;
+  struct Hands; // What all of them do.
+  explicit Injector(std::shared_ptr<Hands> hands);
+
+  std::shared_ptr<Hands> hands_;
+  std::set<Key> keys_; // Only what this one holds down.
   std::set<Button> buttons_;
   bool pinching_{};
 };

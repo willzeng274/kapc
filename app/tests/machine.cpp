@@ -39,8 +39,8 @@ net::Key makeSecret(std::mt19937_64& random) {
 } // namespace
 
 Machine::Machine(World& world, const std::string& name)
-    : settings{.secret = makeSecret(world.random()), .name = name, .known = {}}, world_{world},
-      host_{world.add()} {
+    : settings{.secret = makeSecret(world.random()), .name = name, .known = {}},
+      seat_{std::make_unique<input::Injector::Seat>()}, world_{world}, host_{world.add()} {
   start();
 }
 Machine::~Machine() {
@@ -88,7 +88,8 @@ session::Session::Parts Machine::parts() {
                                                                     delete gone;
                                                                   }};
           },
-      .makeInjector = [this] { return input::Injector{std::make_unique<Hands>(*this)}; },
+      .makeInjector =
+          [this] { return seat_->join([this] { return std::make_unique<Hands>(*this); }); },
       .look = [] { return std::nullopt; },
       .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
 }
