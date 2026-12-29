@@ -19,7 +19,16 @@ struct Pointer {
   bool operator==(const Pointer&) const = default;
 };
 
-// The one that is on the screen now, whichever program it belongs to.
+// What it looks like now, whichever program it belongs to. A hidden one may still have a shape.
 [[nodiscard]] std::optional<Pointer> currentPointer();
+
+struct PointerPlace {
+  double x{}; // On the desktop.
+  double y{};
+  bool isHidden{}; // As in games, or while someone types.
+  bool operator==(const PointerPlace&) const = default;
+};
+// Nothing if the system does not say, as with Wayland.
+[[nodiscard]] std::optional<PointerPlace> pointerPlace();
 
 } // namespace desktop

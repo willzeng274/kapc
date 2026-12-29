@@ -28,6 +28,30 @@ Item {
         width: Math.round(pictureSize.width * factor)
         height: Math.round(pictureSize.height * factor)
         program: page.program
+
+        PointerImage {
+            id: pointer
+            visible: screen.showsPointer
+            device: page.device
+            x: screen.pointerAt.x * screen.width - tip.x
+            y: screen.pointerAt.y * screen.height - tip.y
+        }
+        Rectangle {
+            visible: pointer.visible && name.text !== ""
+            x: pointer.x + pointer.width
+            y: pointer.y + pointer.height / 2
+            width: name.implicitWidth + 12
+            height: 20
+            radius: Theme.radius.small
+            color: Theme.color.floating
+            border.color: Theme.color.borderQuiet
+            Words {
+                id: name
+                anchors.centerIn: parent
+                text: screen.pointerOf
+                font.pixelSize: Theme.font.tiny
+            }
+        }
     }
 
     // Until there is something to see.

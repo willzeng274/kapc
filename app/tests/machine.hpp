@@ -62,9 +62,14 @@ public:
   // What others do here now.
   int watching{}; // How many look at a screen.
   bool controlled{};
+  bool showsPointer{}; // In the newest pictures.
   std::set<input::Key> keysDown;
   std::vector<input::Key> pressed; // All that were, in their order.
   std::set<input::Button> buttonsDown;
+
+  // The mouse pointer. Nothing as with Wayland.
+  std::optional<desktop::PointerPlace> pointer;
+  std::optional<desktop::Pointer> pointerShape;
 
 private:
   class Hands;

@@ -208,6 +208,7 @@ struct Device {
             },
         .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
         .look = [] { return std::nullopt; },
+        .whereIsPointer = [] { return std::nullopt; },
         .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
         .makeReader = [this] { return std::make_unique<Notes>(log); },
         .makeHands = [this] { return std::make_unique<NotesBehind>(log); },

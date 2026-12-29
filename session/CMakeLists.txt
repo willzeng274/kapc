@@ -14,6 +14,7 @@ add_library(
   file_share.cpp
   invitation.cpp
   meeting.cpp
+  pointer_share.cpp
   ports.cpp
   screen_host.cpp
   screen_viewer.cpp

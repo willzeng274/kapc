@@ -1,6 +1,5 @@
 #pragma once
 
-#include <desktop/pointer.hpp>
 #include <input/injector.hpp>
 #include <net/link.hpp>
 #include <video/screen.hpp>
@@ -17,10 +16,8 @@ namespace session {
 class ControlHost {
 public:
   using Make = std::function<std::optional<input::Injector>()>;
-  using Look = std::function<std::optional<desktop::Pointer>()>;
 
-  explicit ControlHost(Make make = input::Injector::make, Look look = desktop::currentPointer)
-      : make_{std::move(make)}, look_{std::move(look)} {}
+  explicit ControlHost(Make make = input::Injector::make) : make_{std::move(make)} {}
 
   void setScreens(std::vector<video::Screen> screens) { screens_ = std::move(screens); }
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
@@ -33,7 +30,11 @@ public:
   void allow(Allowed allowed, net::Link& link);
   // Whether the message is a use of the mouse or the keyboard.
   [[nodiscard]] static bool isUse(net::ByteView message);
-  // When that last happened here.
+  // Where the other computer moved the mouse last, and when. Nothing if it did not yet.
+  [[nodiscard]] const std::optional<std::pair<double, double>>& place() const { return place_; }
+  [[nodiscard]] net::Time movedAt() const { return movedAt_; }
+  [[nodiscard]] std::uint32_t moves() const { return moves_; } // Since it took control.
+  // When it last did anything here.
   [[nodiscard]] net::Time usedAt() const { return usedAt_; }
   // What came since the last call, and the longest time that it took from here to the other
   // computer and back, behind everything that waited to be sent.
@@ -95,14 +96,13 @@ private:
   Lately lately_;
 
   std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
-  net::Time settledAt_{};                          // Before that, no button changes.
+  net::Time movedAt_{net::Time::min()};
+  std::uint32_t moves_{};
+  net::Time settledAt_{}; // Before that, no button changes.
   net::Time usedAt_{net::Time::min()};
   std::deque<net::Bytes> later_; // What came since a button had to wait.
 
   Make make_;
-  Look look_;
-  std::optional<desktop::Pointer> pointer_;
-  net::Time lookAt_{};
   net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
   Allowed allowed_;

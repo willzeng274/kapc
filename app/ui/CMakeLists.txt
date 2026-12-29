@@ -21,6 +21,8 @@ qt_add_qml_module(
     permissions.hpp
     picture_node.cpp
     picture_node.hpp
+    pointer_image.cpp
+    pointer_image.hpp
     remote_screen.cpp
     remote_screen.hpp
     shortcut_input.cpp

@@ -10,7 +10,12 @@ public:
   explicit Hands(Machine& machine) : machine_{machine} { machine_.controlled = true; }
   ~Hands() override { machine_.controlled = false; }
 
-  void move(double, double, const std::set<input::Button>&) override {}
+  void move(const double x, const double y, const std::set<input::Button>&) override {
+    if (machine_.pointer) {
+      machine_.pointer->x = x;
+      machine_.pointer->y = y;
+    }
+  }
   void button(const input::Button button, const bool down, int) override {
     down ? static_cast<void>(machine_.buttonsDown.insert(button))
          : static_cast<void>(machine_.buttonsDown.erase(button));
@@ -80,8 +85,9 @@ session::Session::Parts Machine::parts() {
       .wake = {},
       .onPicture = {},
       .take =
-          [this](const auto&, const auto&) {
+          [this](const auto& wanted, const auto&) {
             ++watching;
+            showsPointer = wanted.withPointer;
             return std::shared_ptr<session::ScreenHost::Pictures>{new session::ScreenHost::Pictures,
                                                                   [this](auto* gone) {
                                                                     --watching;
@@ -90,7 +96,8 @@ session::Session::Parts Machine::parts() {
           },
       .makeInjector =
           [this] { return seat_->join([this] { return std::make_unique<Hands>(*this); }); },
-      .look = [] { return std::nullopt; },
+      .look = [this] { return pointerShape; },
+      .whereIsPointer = [this] { return pointer; },
       .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
 }
 

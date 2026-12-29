@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <vector>
 
 namespace session {
@@ -22,14 +21,14 @@ std::uint16_t scaled(const double place) {
 
 void Controller::take(net::Link& link) {
   allowed_.reset();
-  pointer_.reset();
+  moves_ = 0;
   place_.reset();
   send(TakeControl{}, net::Stream::input, link);
 }
 
 void Controller::stop(net::Link& link) {
   allowed_.reset();
-  pointer_.reset();
+  moves_ = 0;
   place_.reset();
   send(StopControl{}, net::Stream::input, link);
 }
@@ -42,6 +41,7 @@ void Controller::move(const Place& place, net::Link& link) {
 void Controller::sendMove(net::Link& link) {
   if (const auto place = std::exchange(place_, std::nullopt)) {
     ++sent_;
+    ++moves_;
     send(Move{.screen = place->screen, .x = scaled(place->x), .y = scaled(place->y)},
          net::Stream::input, link);
   }
@@ -104,22 +104,6 @@ bool Controller::on(const net::ByteView message, net::Link& link) {
     allowed_ = controlled->allowed;
     mayUseMouse_ = controlled->mouse.value_or(true);
     mayUseKeys_ = controlled->keys.value_or(true);
-    return true;
-  }
-  if (const auto pointer = kapb::decode<Pointer>(message)) {
-    std::vector<std::uint32_t> pixels(std::size_t{pointer->width} * pointer->height);
-    const bool fits = pointer->pixels.size() == pixels.size() * sizeof(std::uint32_t) &&
-                      pointer->left < pointer->width && pointer->top < pointer->height &&
-                      pointer->scale > 0;
-    if (fits) {
-      std::memcpy(pixels.data(), pointer->pixels.data(), pointer->pixels.size());
-      pointer_ = {.width = pointer->width,
-                  .height = pointer->height,
-                  .left = pointer->left,
-                  .top = pointer->top,
-                  .scale = pointer->scale,
-                  .pixels = std::move(pixels)};
-    }
     return true;
   }
   return false;

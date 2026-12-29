@@ -1,6 +1,5 @@
 #pragma once
 
-#include <desktop/pointer.hpp>
 #include <input/injector.hpp>
 #include <net/link.hpp>
 
@@ -29,8 +28,8 @@ public:
   [[nodiscard]] bool mayUseMouse() const { return mayUseMouse_; }
   [[nodiscard]] bool mayUseKeys() const { return mayUseKeys_; }
 
-  // What the pointer looks like there.
-  [[nodiscard]] const std::optional<desktop::Pointer>& pointer() const { return pointer_; }
+  // How many times we moved the mouse since we have it.
+  [[nodiscard]] std::uint32_t moves() const { return moves_ + (place_ ? 1 : 0); }
 
   // Clicks that came too late there, since the last call.
   [[nodiscard]] std::uint32_t clicksLeftOut() { return std::exchange(clicksLeftOut_, 0); }
@@ -57,7 +56,7 @@ private:
   std::optional<bool> allowed_;
   bool mayUseMouse_{true};
   bool mayUseKeys_{true};
-  std::optional<desktop::Pointer> pointer_;
+  std::uint32_t moves_{};
   std::optional<Place> place_; // Not sent yet.
   std::uint32_t clicksLeftOut_{};
   int sent_{};

@@ -56,14 +56,15 @@ video::Size toSize(const Quality quality) {
 // 4 Mbps, which is less than two gigabytes in an hour.
 constexpr std::uint32_t kSaverBytes = 4'000'000 / 8;
 
-session::Wish toWish(const std::uint32_t screen, const Stream& stream,
-                     const session::Prefer prefer) {
+session::Wish toWish(const std::uint32_t screen, const Stream& stream, const session::Prefer prefer,
+                     const bool drawsPointer) {
   return {.screen = screen,
           .quality = {.largest = toSize(stream.quality),
                       .perSecond = stream.perSecond,
                       .leastPerSecond = stream.leastPerSecond},
           .prefer = prefer,
-          .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0};
+          .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0,
+          .drawsPointer = drawsPointer};
 }
 
 std::string hostOf(const net::Address& address) {
@@ -666,7 +667,11 @@ void Node::keepAwake(const net::Key& key, const bool on) {
 void Node::control(const net::Key& key, const Control& use) {
   auto* const link = linkTo(key);
   if (link != nullptr && find(key)->applied.control) {
-    use(find(key)->session->controller(), *link);
+    auto& session = *find(key)->session;
+    const auto seen = [&] { return session.pointer().seen(session.controller().moves()); };
+    const auto before = seen();
+    use(session.controller(), *link);
+    changed_ |= seen() != before; // The pointer is ours now.
   }
 }
 
@@ -803,6 +808,7 @@ void Node::run() {
         }
         return isCalm.has_value();
       });
+      tellWhoMoved(*peer);
       until = std::min(
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }
@@ -1388,7 +1394,8 @@ void Node::applyUse(Peer& peer) {
   const bool exists =
       use.screen && std::ranges::find(screens, *use.screen, &video::Screen::id) != screens.end();
   const Peer::Applied next{.wish = toWish(exists ? *use.screen : screens.front().id,
-                                          settings_.streamOf(peer.key), settings_.prefer),
+                                          settings_.streamOf(peer.key), settings_.prefer,
+                                          !parts_.isProgram),
                            .watch = use.show && use.visible,
                            .paused = use.paused,
                            .control = use.show && use.control,
@@ -1399,12 +1406,20 @@ void Node::applyUse(Peer& peer) {
     session.pause(next.paused, *link);
   }
   if (next.watch && (!before.watch || next.wish != before.wish)) {
+    if (!before.watch) {
+      session.pointer().startAgain();
+    }
     session.viewer().watch(next.wish, *link);
   } else if (!next.watch && before.watch) {
     session.viewer().stop(*link);
   }
   if (next.control != before.control) {
-    next.control ? session.controller().take(*link) : session.controller().stop(*link);
+    if (next.control) {
+      session.pointer().forgetShape(); // It comes again.
+      session.controller().take(*link);
+    } else {
+      session.controller().stop(*link);
+    }
   }
   if (next.listen != before.listen) {
     session.sound().listen(next.listen, *link);
@@ -1412,6 +1427,21 @@ void Node::applyUse(Peer& peer) {
   if (next.speak != before.speak) {
     session.sound().speak(next.speak);
   }
+}
+
+// So that everyone who sees the mouse knows who moves it.
+void Node::tellWhoMoved(Peer& peer) {
+  const Peer* last = nullptr;
+  for (const auto& [id, other] : peers_) {
+    if (other->session && other->session->control().place() &&
+        (last == nullptr ||
+         other->session->control().movedAt() > last->session->control().movedAt())) {
+      last = other.get();
+    }
+  }
+  const bool isOther = last != nullptr && last != &peer;
+  peer.session->tellOther(isOther ? nameOf(*last) : "",
+                          isOther ? last->session->control().place() : std::nullopt);
 }
 
 Time Node::callAgain(const Time now) {
@@ -1522,11 +1552,12 @@ std::vector<Computer> Node::describe() {
     computer.mayControl = session.controller().allowed();
     computer.mayUseMouse = session.controller().mayUseMouse();
     computer.mayUseKeys = session.controller().mayUseKeys();
-    if (const auto& pointer = session.controller().pointer();
-        pointer && (!peer->pointer || *peer->pointer != *pointer)) {
-      peer->pointer = std::make_shared<const desktop::Pointer>(*pointer);
+    if (const auto& shape = session.pointer().shape();
+        shape && (!peer->pointer || *peer->pointer != *shape)) {
+      peer->pointer = std::make_shared<const desktop::Pointer>(*shape);
     }
     computer.pointer = peer->pointer;
+    computer.pointerAt = session.pointer().seen(session.controller().moves());
     computer.video = session.viewer().statistics(now);
     if (const auto* const link = endpoint_.link(id)) {
       const auto statistics = link->statistics();

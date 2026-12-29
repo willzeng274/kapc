@@ -19,7 +19,8 @@ constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
-      control_{parts.makeInjector, parts.look}, sound_{parts.wake, parts.devices},
+      control_{parts.makeInjector}, pointerHere_{parts.look, parts.whereIsPointer},
+      sound_{parts.wake, parts.devices},
       elementsHere_{parts.wake, parts.makeReader, parts.makeInjector, parts.makeHands},
       courtesy_{parts.lookForPerson} {
   elementsHere_.askFirst([this](const std::uint32_t window) {
@@ -107,15 +108,16 @@ void Session::stopUsing(net::Link& link) {
   send(StopUsing{}, net::Stream::control, link);
 }
 
-// Whoever uses the mouse needs speed, and sees the pointer without the video.
+// Whoever uses the mouse needs speed, and does not want the pointer to be late.
 void Session::showControl() {
-  host_.showPointer(!control_.isControlled());
+  host_.showPointer(!control_.isControlled() && !pointerHere_.isDrawnThere());
   host_.hurry(control_.isControlled());
 }
 
 void Session::stopForThem() {
   host_.stop();
   control_.stop();
+  pointerHere_.stop();
   showControl();
   sound_.stopForThem();
 }
@@ -189,6 +191,7 @@ void Session::setMay(const May& may, net::Link& link) {
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
   screens_ = std::move(screens);
   control_.setScreens(screens_);
+  pointerHere_.setScreens(screens_);
   if (theirs_ == Access::allowed) {
     tellScreens(link);
   }
@@ -309,6 +312,13 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
   if (isProgram_ && ControlHost::isUse(message) && !courtesy_.mayUse(std::nullopt, now)) {
     return true;
   }
+  if (kapb::decode<Watch>(message)) {
+    pointerHere_.look(message);
+    showControl(); // Before the first picture.
+  }
+  if (kapb::decode<TakeControl>(message)) {
+    pointerHere_.startAgain();
+  }
   if (control_.on(message, link, now)) {
     showControl();
     return true;
@@ -326,7 +336,7 @@ void Session::on(const net::Event& event, net::Link& link, const net::Time now) 
     return;
   }
   if (onUse(message, link, now) || onGeneral(message, link) || controller_.on(message, link) ||
-      viewer_.on(stream, message, now)) {
+      pointerThere_.on(message) || viewer_.on(stream, message, now)) {
     return;
   }
   if (clipboard_.on(message) && !sharesClipboard()) {
@@ -355,6 +365,14 @@ net::Time Session::update(net::Link& link, const net::Time now) {
   if (control_.isControlled() != wasControlled) {
     showControl();
   }
+  next = std::min(next, pointerHere_.update({.isWatched = isWatched() && !pausedForThem_.isOn(),
+                                             .isControlled = control_.isControlled(),
+                                             .theirs = control_.place(),
+                                             .movedAt = control_.movedAt(),
+                                             .moves = control_.moves(),
+                                             .others = otherPlace_,
+                                             .who = other_},
+                                            link, now));
   return std::min(host_.update(link, now), next);
 }
 

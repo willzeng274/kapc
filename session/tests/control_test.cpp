@@ -50,13 +50,9 @@ struct Controlling {
   Connected both;
   Log log;
   bool allowed{true};
-  std::optional<desktop::Pointer> pointer;
-  session::ControlHost host{
-      [this]() -> std::optional<Injector> {
-        return allowed ? std::optional{Injector{std::make_unique<Paper>(log, allowed)}}
-                       : std::nullopt;
-      },
-      [this] { return pointer; }};
+  session::ControlHost host{[this]() -> std::optional<Injector> {
+    return allowed ? std::optional{Injector{std::make_unique<Paper>(log, allowed)}} : std::nullopt;
+  }};
   session::Controller controller;
 
   Controlling() {
@@ -183,21 +179,4 @@ TEST_CASE("control ends when the permission is taken back, and goes on when it i
   CHECK(test.both.runUntil([&] { return test.controller.allowed() == true; }));
   test.controller.key(0x70004, true, link);
   CHECK(test.both.runUntil([&] { return test.log.size() == 3; }));
-}
-
-TEST_CASE("the pointer looks the same on both sides") {
-  Controlling test;
-  const auto shape = [](const std::uint32_t colour) {
-    return desktop::Pointer{.width = 3,
-                            .height = 2,
-                            .left = 1,
-                            .top = 1,
-                            .scale = 2,
-                            .pixels = std::vector<std::uint32_t>(6, colour)};
-  };
-  test.pointer = shape(0x80FF0000);
-  test.controller.take(test.both.b.link());
-  CHECK(test.both.runUntil([&] { return test.controller.pointer() == shape(0x80FF0000); }));
-  test.pointer = shape(0xFF00FF00);
-  CHECK(test.both.runUntil([&] { return test.controller.pointer() == shape(0xFF00FF00); }));
 }

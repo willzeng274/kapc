@@ -28,8 +28,6 @@ template <typename... Messages> bool isOneOf(const net::ByteView message) {
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
-// How often to look whether the pointer looks different. Later than this is seen.
-constexpr auto kLookEvery = std::chrono::milliseconds{50};
 // Systems do not tell when a permission changes.
 constexpr auto kCheckPermissionEvery = std::chrono::seconds{1};
 
@@ -44,8 +42,6 @@ void ControlHost::start(net::Link& link) {
   isLate_ = false;
   letGo_.clear();
   clicksLeftOut_ = 0;
-  pointer_.reset();
-  lookAt_ = {};
   tell(link);
 }
 
@@ -114,6 +110,7 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
   }
   if (kapb::decode<TakeControl>(message)) {
     isWanted_ = true;
+    moves_ = 0;
     if (!isPaused_) {
       start(link);
     }
@@ -123,6 +120,7 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     stop();
     return true;
   }
+  moves_ += kapb::decode<Move>(message) ? 1 : 0;
   if (isLate_) {
     return useLate(message, now);
   }
@@ -215,6 +213,7 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
         settledAt_ = now + kSettle;
       }
       place_ = {x, y};
+      movedAt_ = now;
       injector_->move(x, y);
     }
     return Used::yes;
@@ -278,22 +277,7 @@ net::Time ControlHost::update(net::Link& link, const net::Time now) {
   }
   checkInput(link, now);
   useLater(now);
-  if (now >= lookAt_) {
-    lookAt_ = now + kLookEvery;
-    auto pointer = look_();
-    if (pointer && pointer != pointer_) {
-      send(Pointer{.width = static_cast<std::uint16_t>(pointer->width),
-                   .height = static_cast<std::uint16_t>(pointer->height),
-                   .left = static_cast<std::uint16_t>(pointer->left),
-                   .top = static_cast<std::uint16_t>(pointer->top),
-                   .scale = static_cast<std::uint8_t>(pointer->scale),
-                   .pixels = std::as_bytes(std::span{pointer->pixels})},
-           net::Stream::control, link);
-      pointer_ = std::move(pointer);
-    }
-  }
-  return std::min(
-      {lookAt_, expires_, checkPermissionAt_, later_.empty() ? net::Time::max() : settledAt_});
+  return std::min({expires_, checkPermissionAt_, later_.empty() ? net::Time::max() : settledAt_});
 }
 
 } // namespace session

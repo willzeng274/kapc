@@ -10,6 +10,7 @@
 #include <session/elements_guest.hpp>
 #include <session/elements_host.hpp>
 #include <session/invitation.hpp>
+#include <session/pointer_share.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
 #include <session/sound_share.hpp>
@@ -83,7 +84,8 @@ public:
     std::function<void(video::Picture)> onPicture;
     ScreenHost::Take take = ScreenHost::takeFromScreen;
     ControlHost::Make makeInjector = input::Injector::make;
-    ControlHost::Look look = desktop::currentPointer;
+    PointerHost::Look look = desktop::currentPointer;
+    PointerHost::Where whereIsPointer = desktop::pointerPlace;
     SoundShare::Devices devices = SoundShare::realDevices();
     ElementsHost::Make makeReader = elements::Reader::make;
     ElementsHost::MakeHands makeHands = behind::Hands::make;
@@ -98,6 +100,7 @@ public:
   [[nodiscard]] Access ours() const { return ours_; }
   ScreenViewer& viewer() { return viewer_; }
   Controller& controller() { return controller_; }
+  PointerGuest& pointer() { return pointerThere_; }
   ElementsGuest& elements() { return elementsThere_; }
   // What came since the last call.
   [[nodiscard]] std::vector<ElementsGuest::Answer> answers() { return std::exchange(answers_, {}); }
@@ -138,6 +141,13 @@ public:
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }
+  // Where they moved the mouse last, and when.
+  [[nodiscard]] const ControlHost& control() const { return control_; }
+  // Someone else who uses this computer moved the mouse there last.
+  void tellOther(std::string name, const std::optional<PointerHost::Place>& place) {
+    other_ = std::move(name);
+    otherPlace_ = place;
+  }
   [[nodiscard]] ControlHost::Lately usedLately() { return control_.lately(); }
   [[nodiscard]] bool isWatched() const { return may_.screen && host_.isWatched(); }
   void pauseForThem(bool on, net::Link& link);
@@ -229,6 +239,10 @@ private:
   ScreenViewer viewer_;
   ControlHost control_;
   Controller controller_;
+  PointerHost pointerHere_;
+  PointerGuest pointerThere_;
+  std::string other_;
+  std::optional<PointerHost::Place> otherPlace_;
   ClipboardShare clipboard_;
   SoundShare sound_;
   ElementsHost elementsHere_;

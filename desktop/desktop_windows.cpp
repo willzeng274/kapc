@@ -66,6 +66,17 @@ std::vector<std::uint32_t> draw(const HCURSOR cursor, const int width, const int
 
 } // namespace
 
+std::optional<PointerPlace> pointerPlace() {
+  CURSORINFO info{};
+  info.cbSize = sizeof(info);
+  if (GetCursorInfo(&info) == 0) {
+    return std::nullopt;
+  }
+  return PointerPlace{.x = static_cast<double>(info.ptScreenPos.x),
+                      .y = static_cast<double>(info.ptScreenPos.y),
+                      .isHidden = info.flags != CURSOR_SHOWING};
+}
+
 std::optional<Pointer> currentPointer() {
   CURSORINFO info{};
   info.cbSize = sizeof(info);

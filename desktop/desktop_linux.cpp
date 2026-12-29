@@ -50,6 +50,24 @@ bool hasMonitor() {
 
 // ---- pointer ----
 
+std::optional<PointerPlace> pointerPlace() {
+  static thread_local const auto display = open();
+  // Below Wayland, X11 only knows it while it is over a window of its own.
+  if (!display || std::getenv("WAYLAND_DISPLAY") != nullptr) {
+    return std::nullopt;
+  }
+  Window window{};
+  int x = 0;
+  int y = 0;
+  int ignored = 0;
+  unsigned buttons = 0;
+  if (XQueryPointer(display.get(), DefaultRootWindow(display.get()), &window, &window, &x, &y,
+                    &ignored, &ignored, &buttons) == False) {
+    return std::nullopt;
+  }
+  return PointerPlace{.x = static_cast<double>(x), .y = static_cast<double>(y)};
+}
+
 std::optional<Pointer> currentPointer() {
   static thread_local const auto display = open();
   int ignored = 0;

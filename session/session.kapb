@@ -60,6 +60,9 @@ message Watch = 2 {
   per_second: u8
   least_per_second: u8     # Pictures get smaller before there are fewer than this.
   prefer: Rather
+  # The one that watches draws the pointer itself, so the video goes without. Only an answer with
+  # PointerAt says that the other one does so.
+  added draws_pointer: bool
 }
 
 message StopWatching = 3 {
@@ -222,6 +225,17 @@ message Pointer = 18 {
   top: u16
   scale: u8                # Pixels for each unit that the mouse uses.
   pixels: bytes<1000000>   # As in B, G, R and A, row by row.
+}
+
+# To one that draws the pointer, whenever it changes. Pointer says what it looks like.
+message PointerAt = 107 {
+  screen: u32
+  x: u16                   # As in Move. Only counts if it is neither hidden nor yours.
+  y: u16
+  hidden: bool             # By a program there, as in games or while someone types.
+  yours: bool              # It is where you moved it.
+  moves: u32               # How many Move came since TakeControl.
+  who: string<255>         # Someone else who moved it. Empty for whoever sits there.
 }
 
 # ---- clipboard ----

@@ -24,6 +24,7 @@ struct Wish {
   video::Quality quality{};
   Prefer prefer{Prefer::either};
   std::uint32_t mostBytes{}; // In a second. 0 is as fast as the network allows.
+  bool drawsPointer{};       // Here, and not in the pictures.
   bool operator==(const Wish&) const = default;
 };
 

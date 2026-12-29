@@ -143,6 +143,19 @@ bool VirtualScreen::works() const {
 
 // ---- pointer ----
 
+std::optional<PointerPlace> pointerPlace() {
+  const auto event = CGEventCreate(nullptr);
+  if (event == nullptr) {
+    return std::nullopt;
+  }
+  const auto place = CGEventGetLocation(event);
+  CFRelease(event);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // The cursor of AppKit does not know.
+  return PointerPlace{.x = place.x, .y = place.y, .isHidden = CGCursorIsVisible() == 0};
+#pragma clang diagnostic pop
+}
+
 std::optional<Pointer> currentPointer() {
   @autoreleasepool {
 #pragma clang diagnostic push

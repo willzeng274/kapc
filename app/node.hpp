@@ -102,7 +102,8 @@ struct Computer {
   bool mayUseKeys{true};
   // For a program. False while a person there has what it was using.
   bool isOurTurn{true};
-  std::shared_ptr<const desktop::Pointer> pointer{};
+  std::shared_ptr<const desktop::Pointer> pointer{}; // What it looks like.
+  std::optional<session::SeenPointer> pointerAt{};   // Nothing if it is in the pictures.
   std::chrono::microseconds roundTrip{};
   session::ViewerStatistics video{};
   double megabits{}; // That the network carries, per second.
@@ -321,6 +322,7 @@ private:
   // Returns when to call it again.
   // Drops neighbours that stopped answering. Gives when the next one is due.
   net::Time forgetNearby(net::Time now);
+  void tellWhoMoved(Peer& peer);
   net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);

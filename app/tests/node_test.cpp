@@ -59,6 +59,125 @@ TEST_CASE("two computers pair, and remember it") {
   CHECK(two.laptop.settings.known.size() == 1);
 }
 
+TEST_CASE("there is one mouse pointer, wherever it is moved from") {
+  Two two;
+  const auto shape = [](const std::uint32_t colour) {
+    return desktop::Pointer{.width = 3,
+                            .height = 2,
+                            .left = 1,
+                            .top = 1,
+                            .scale = 2,
+                            .pixels = std::vector<std::uint32_t>(6, colour)};
+  };
+  two.desk.pointer = desktop::PointerPlace{.x = 160, .y = 45};
+  two.desk.pointerShape = shape(0x80FF0000);
+  two.pair();
+  two.use();
+  const auto seen = [&] { return two.laptop.sees(two.desk).pointerAt; };
+  const auto looksLike = [&](const std::uint32_t colour) {
+    const auto pointer = two.laptop.sees(two.desk).pointer;
+    return pointer != nullptr && *pointer == shape(colour);
+  };
+  const auto moveTo = [&](Machine& from, const double x) {
+    from.node().control(two.desk.key(), [x](auto& controller, auto& link) {
+      controller.move({.screen = 7, .x = x, .y = 0.5}, link);
+    });
+  };
+
+  // Nobody moved it from here yet.
+  REQUIRE(two.eventually([&] { return seen() && looksLike(0x80FF0000); }));
+  CHECK(!seen()->isOurs);
+  CHECK(!seen()->isHidden);
+  CHECK(seen()->screen == 7);
+  CHECK(seen()->x == doctest::Approx(0.5).epsilon(0.01));
+  CHECK(seen()->y == doctest::Approx(0.25).epsilon(0.01));
+  CHECK(!two.desk.showsPointer); // The video goes without, or there would be two.
+
+  moveTo(two.laptop, 0.25);
+  CHECK(two.eventually([&] { return seen()->isOurs; }));
+  two.world.run(1s);
+  CHECK(seen()->isOurs);
+
+  SUBCASE("it looks different") {
+    two.desk.pointerShape = shape(0xFF00FF00);
+    CHECK(two.eventually([&] { return looksLike(0xFF00FF00); }));
+  }
+  SUBCASE("a program hides it") {
+    two.desk.pointer->isHidden = true;
+    CHECK(two.world.runUntil([&] { return seen()->isHidden; }, 1s));
+    two.desk.pointer->isHidden = false;
+    CHECK(two.world.runUntil([&] { return !seen()->isHidden; }, 1s));
+  }
+  SUBCASE("a program shows a see-through one instead") {
+    two.desk.pointerShape = shape(0x00FFFFFF);
+    CHECK(two.world.runUntil([&] { return seen()->isHidden; }, 1s));
+  }
+  SUBCASE("whoever sits there moves it, and then we do again") {
+    two.desk.pointer = desktop::PointerPlace{.x = 320 + 32, .y = 90};
+    CHECK(two.world.runUntil([&] { return !seen()->isOurs && seen()->screen == 8; }, 1s));
+    CHECK(seen()->x == doctest::Approx(0.1).epsilon(0.01));
+    CHECK(seen()->who.empty());
+    moveTo(two.laptop, 0.75);
+    two.world.run(17ms);   // That is how often a view changes.
+    CHECK(seen()->isOurs); // At once, whatever still arrives.
+    two.world.run(1s);
+    CHECK(seen()->isOurs);
+  }
+  SUBCASE("control is given back, and taken again") {
+    two.laptop.node().changeUse(two.desk.key(), [](app::Use& use) { use.control = false; });
+    CHECK(two.eventually([&] { return !seen()->isOurs; }));
+    CHECK(seen()->x == doctest::Approx(0.25).epsilon(0.01));
+    CHECK(!two.desk.showsPointer);
+    two.laptop.node().changeUse(two.desk.key(), [](app::Use& use) { use.control = true; });
+    CHECK(two.eventually([&] { return two.desk.controlled && looksLike(0x80FF0000); }));
+    moveTo(two.laptop, 0.3);
+    CHECK(two.eventually([&] { return seen()->isOurs; }));
+  }
+  SUBCASE("only the keyboard is allowed") {
+    two.desk.node().changeSettings(
+        [&](Settings& settings) { settings.find(two.laptop.key())->may.mouse = false; });
+    CHECK(two.eventually([&] { return !two.laptop.sees(two.desk).mayUseMouse; }));
+    two.desk.pointer->x = 32;
+    CHECK(two.eventually([&] { return !seen()->isOurs; }));
+  }
+  SUBCASE("the connection is lost") {
+    two.laptop.crash();
+    two.laptop.start();
+    REQUIRE(two.eventually([&] { return two.laptop.sees(two.desk).stage == Stage::connected; }));
+    two.laptop.node().use(two.desk.key()); // It was allowed a moment ago, so nobody is asked.
+    CHECK(two.eventually([&] { return seen() && !seen()->isOurs && looksLike(0x80FF0000); }));
+    CHECK(!two.desk.showsPointer);
+  }
+  SUBCASE("someone else uses the computer too") {
+    Machine tablet{two.world, "Tablet"};
+    tablet.node().pair(two.desk.address());
+    REQUIRE(two.eventually([&] { return two.desk.sees(tablet).stage == Stage::showCode; }));
+    tablet.node().enter(two.desk.key(), two.desk.sees(tablet).code);
+    two.desk.node().approve(tablet.key());
+    REQUIRE(two.eventually([&] { return tablet.sees(two.desk).stage == Stage::connected; }));
+    tablet.node().use(two.desk.key());
+    REQUIRE(two.eventually([&] { return two.desk.sees(tablet).theirs == Access::asked; }));
+    two.desk.node().answer(tablet.key(), true);
+    REQUIRE(two.eventually([&] { return tablet.sees(two.desk).mayControl == true; }));
+    CHECK(two.eventually([&] {
+      const auto there = tablet.sees(two.desk).pointerAt;
+      return there && !there->isOurs && there->who == "Laptop";
+    }));
+    moveTo(tablet, 0.9);
+    CHECK(two.eventually([&] { return !seen()->isOurs && seen()->who == "Tablet"; }));
+    CHECK(two.eventually([&] { return tablet.sees(two.desk).pointerAt->isOurs; }));
+  }
+}
+
+TEST_CASE("the pointer stays in the pictures where the system does not say where it is") {
+  Two two;
+  two.pair();
+  two.use();
+  two.laptop.node().changeUse(two.desk.key(), [](app::Use& use) { use.control = false; });
+  CHECK(two.eventually([&] { return two.desk.showsPointer; }));
+  CHECK(!two.laptop.sees(two.desk).pointerAt);
+}
+
 TEST_CASE("two people use one computer at the same time") {
   Two two;
   two.pair();

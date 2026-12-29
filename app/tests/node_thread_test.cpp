@@ -34,6 +34,7 @@ session::Session::Parts withoutDevices() {
           },
       .makeInjector = [] { return input::Injector{std::make_unique<Nothing>()}; },
       .look = [] { return std::nullopt; },
+      .whereIsPointer = [] { return std::nullopt; },
       .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
 }
 

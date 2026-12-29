@@ -46,6 +46,7 @@ struct Pair {
                 },
             .makeInjector = [] { return input::Injector{std::make_unique<Nothing>()}; },
             .look = [] { return std::nullopt; },
+            .whereIsPointer = [] { return std::nullopt; },
             .devices = {.system = [](const auto&) { return std::make_shared<int>(); },
                         .microphone = [](const auto&) { return std::make_shared<int>(); },
                         .speaker = [](const auto&) { return std::make_shared<int>(); },

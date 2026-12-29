@@ -1,5 +1,6 @@
 #include "person.hpp"
 #include "ui/application.hpp"
+#include "ui/remote_screen.hpp"
 #include "ui/windows.hpp"
 
 #include <native.hpp>
@@ -9,6 +10,7 @@
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QTemporaryDir>
+#include <QTest>
 
 #include <filesystem>
 #include <fstream>
@@ -23,6 +25,8 @@ struct Hands {
   std::set<input::Key> keys;
   std::set<input::Button> buttons;
   bool isThere{};
+  std::optional<desktop::PointerPlace> pointer;
+  std::optional<desktop::Pointer> shape;
 };
 
 class Pretend final : public input::Injector::Native {
@@ -33,7 +37,14 @@ public:
   ~Pretend() override {
     set([](Hands& each) { each.isThere = false; });
   }
-  void move(double, double, const std::set<input::Button>&) override {}
+  void move(const double x, const double y, const std::set<input::Button>&) override {
+    set([&](Hands& each) {
+      if (each.pointer) {
+        each.pointer->x = x;
+        each.pointer->y = y;
+      }
+    });
+  }
   void button(const input::Button button, const bool down, int) override {
     set([&](Hands& each) {
       down ? static_cast<void>(each.buttons.insert(button))
@@ -107,7 +118,16 @@ struct Computer {
               return std::make_shared<session::ScreenHost::Pictures>();
             },
         .makeInjector = [this] { return input::Injector{std::make_unique<Pretend>(hands)}; },
-        .look = [] { return std::nullopt; },
+        .look =
+            [this] {
+              const std::scoped_lock lock{hands.mutex};
+              return hands.shape;
+            },
+        .whereIsPointer =
+            [this] {
+              const std::scoped_lock lock{hands.mutex};
+              return hands.pointer;
+            },
         .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
         .lookForPerson = [] { return std::nullopt; }};
   }
@@ -251,6 +271,78 @@ TEST_CASE("the window stays open during a session, and says why") {
   QEvent quit{QEvent::Quit};
   static_cast<QObject*>(two.laptop.program.get())->eventFilter(qGuiApp, &quit);
   CHECK(two.laptop.program->window()->close());
+}
+
+TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {
+  Two two;
+  const auto change = [&](const auto& how) {
+    const std::scoped_lock lock{two.desk.hands.mutex};
+    how(two.desk.hands);
+  };
+  change([](Hands& hands) {
+    hands.pointer = desktop::PointerPlace{.x = 320, .y = 90};
+    hands.shape = desktop::Pointer{
+        .width = 12, .height = 18, .pixels = std::vector<std::uint32_t>(12 * 18, 0xFFE0E0E0)};
+  });
+  auto atLaptop = two.laptop.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  two.desk.person().press("Allow");
+  auto& program = two.laptop.program->program();
+  REQUIRE(waitFor([&] {
+    return program.used() != nullptr && program.used()->state() == view::Device::State::Shown;
+  }));
+  auto* const window = two.laptop.program->window();
+  auto* const screen = window->findChild<ui::RemoteScreen*>();
+  REQUIRE(screen != nullptr);
+  const auto isOurs = [&] {
+    return !screen->showsPointer() && screen->cursor().shape() == Qt::BitmapCursor;
+  };
+  const auto isOther = [&] {
+    return screen->showsPointer() && screen->cursor().shape() == Qt::BlankCursor;
+  };
+  const auto isHidden = [&] {
+    return !screen->showsPointer() && screen->cursor().shape() == Qt::BlankCursor;
+  };
+  const auto moveTo = [&](const double x, const double y) {
+    QTest::mouseMove(window,
+                     screen->mapToScene({x * screen->width(), y * screen->height()}).toPoint());
+  };
+
+  CHECK(waitFor(isOther)); // Before we ever moved it.
+  CHECK(screen->pointerAt().x() == doctest::Approx(0.5).epsilon(0.01));
+  atLaptop.takePicture("pointer of the other one");
+  moveTo(0.3, 0.3);
+  moveTo(0.4, 0.4);
+  CHECK(isOurs()); // At once.
+  CHECK(waitFor([&] {
+    bool isThere = false;
+    change([&](const Hands& hands) { isThere = std::abs(hands.pointer->x - 256) < 2; });
+    return isThere;
+  }));
+  QTest::qWait(300);
+  CHECK(isOurs());
+
+  change([](Hands& hands) { hands.pointer->isHidden = true; });
+  CHECK(waitFor(isHidden));
+  change([](Hands& hands) { hands.pointer->isHidden = false; });
+  CHECK(waitFor(isOurs));
+
+  change([](Hands& hands) { hands.pointer->x = 64; }); // Whoever sits there.
+  CHECK(waitFor(isOther));
+  moveTo(0.6, 0.6);
+  CHECK(isOurs());
+
+  program.used()->setControls(false);
+  CHECK(waitFor(isOther));
+  program.used()->setControls(true);
+  CHECK(waitFor([&] { return program.used()->mayControl(); }));
+  moveTo(0.5, 0.5);
+  CHECK(waitFor(isOurs));
+
+  program.used()->setPaused(true);
+  CHECK(waitFor([&] { return screen->cursor().shape() == Qt::ArrowCursor; }));
+  CHECK(!screen->showsPointer());
 }
 
 TEST_CASE("a session does not move or resize anything while it goes on") {

@@ -27,6 +27,10 @@ class RemoteScreen : public QQuickItem {
   // can be smaller, and that changes all the time.
   Q_PROPERTY(bool hasPicture READ hasPicture NOTIFY pictureSizeChanged)
   Q_PROPERTY(QSize pictureSize READ pictureSize NOTIFY pictureSizeChanged)
+  // The mouse pointer of the other computer, while someone else moves it.
+  Q_PROPERTY(bool showsPointer READ showsPointer NOTIFY pointerChanged)
+  Q_PROPERTY(QPointF pointerAt READ pointerAt NOTIFY pointerChanged) // From 0 to 1.
+  Q_PROPERTY(QString pointerOf READ pointerOf NOTIFY pointerChanged)
 
 public:
   explicit RemoteScreen(QQuickItem* parent = nullptr);
@@ -37,12 +41,21 @@ public:
   [[nodiscard]] bool hasPicture() const { return shown_.has_value(); }
   [[nodiscard]] QSize pictureSize() const { return size_; }
 
+  [[nodiscard]] bool showsPointer() const { return otherPointer_.has_value(); }
+  [[nodiscard]] QPointF pointerAt() const {
+    return otherPointer_ ? QPointF{otherPointer_->x, otherPointer_->y} : QPointF{};
+  }
+  [[nodiscard]] QString pointerOf() const {
+    return otherPointer_ ? QString::fromStdString(otherPointer_->who) : QString{};
+  }
+
   // The keyboard works on the other computer now, wherever Qt sends the keys.
   [[nodiscard]] static bool hasKeyboard() { return holder_ != nullptr; }
 
 signals:
   void programChanged();
   void pictureSizeChanged();
+  void pointerChanged();
 
 protected:
   QSGNode* updatePaintNode(QSGNode* before, UpdatePaintNodeData* data) override;
@@ -68,6 +81,8 @@ private:
   void setHolding(bool on);
   void updateSize();
   void showPointer();
+  enum class Cursor { ofSystem, ofOther, none };
+  void setPointer(Cursor next);
   void move(const QPointF& to);
   void press(QMouseEvent* event, bool down);
   void releaseButtons();
@@ -88,7 +103,11 @@ private:
   int clicks_{};
   QElapsedTimer sinceClick_;
   QPointF clickedAt_;
-  std::shared_ptr<const desktop::Pointer> pointer_;
+  Cursor cursor_{};
+  std::shared_ptr<const desktop::Pointer> pointer_; // What the one of this computer looks like.
+  std::optional<session::SeenPointer> otherPointer_;
+  QElapsedTimer sinceMove_;
+  QPointF movedAt_; // On the desktop.
   // Where the keys go. Only changes while there is no grab, which uses another thread.
   view::Device::Controller keysTo_;
   std::unique_ptr<app::Keyboard> keyboard_;

@@ -60,7 +60,8 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
              .highest = static_cast<std::uint16_t>(quality.largest.height),
              .per_second = static_cast<std::uint8_t>(quality.perSecond),
              .least_per_second = static_cast<std::uint8_t>(quality.leastPerSecond),
-             .prefer = static_cast<session::Rather>(wish.prefer)},
+             .prefer = static_cast<session::Rather>(wish.prefer),
+             .draws_pointer = wish.drawsPointer},
        net::Stream::control, link);
 }
 
