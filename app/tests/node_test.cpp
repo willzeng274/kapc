@@ -99,6 +99,46 @@ TEST_CASE("two people use one computer at the same time") {
   CHECK(two.eventually([&] { return two.isUsed(); }));
 }
 
+TEST_CASE("someone may use only the mouse, or only the keyboard") {
+  Two two;
+  two.pair();
+  two.use();
+  constexpr input::Key kLetter = 0x70004;
+  const auto useBoth = [&] {
+    two.laptop.node().control(two.desk.key(), [](auto& controller, auto& link) {
+      for (const bool down : {true, false}) {
+        controller.key(kLetter, down, link);
+      }
+      controller.button(input::Button::left, true, 1, link);
+    });
+    two.world.run(std::chrono::seconds{1});
+  };
+  const auto allow = [&](const bool mouse, const bool keys) {
+    two.desk.node().changeSettings([&](Settings& settings) {
+      auto& may = settings.find(two.laptop.key())->may;
+      may.mouse = mouse;
+      may.keys = keys;
+    });
+    REQUIRE(two.eventually([&] {
+      const auto seen = two.laptop.sees(two.desk);
+      return seen.mayControl == (mouse || keys) && seen.mayUseMouse == mouse &&
+             seen.mayUseKeys == keys;
+    }));
+  };
+  useBoth();
+  CHECK(two.desk.pressed.size() == 1);
+  CHECK(two.desk.buttonsDown.size() == 1);
+  allow(false, true);
+  CHECK(two.desk.buttonsDown.empty()); // It does not stay down.
+  useBoth();
+  CHECK(two.desk.pressed.size() == 2);
+  CHECK(two.desk.buttonsDown.empty());
+  allow(true, false);
+  useBoth();
+  CHECK(two.desk.pressed.size() == 2);
+  CHECK(!two.desk.sees(two.laptop).wantsInput); // Nobody is asked again and again.
+}
+
 TEST_CASE("paired computers connect by themselves, whichever starts first") {
   Two two;
   two.pair();
@@ -608,7 +648,7 @@ TEST_CASE("each thing that another computer may do can be switched off while it 
     two.desk.node().changeSettings([&](Settings& settings) { settings.known.front().may = may; });
   };
 
-  set({.input = false});
+  set({.mouse = false, .keys = false});
   CHECK(two.eventually([&] { return !two.desk.controlled; }));
   CHECK(two.desk.watching == 1);
   CHECK(two.eventually([&] { return two.laptop.sees(two.desk).mayControl == false; }));
@@ -646,7 +686,8 @@ TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
   REQUIRE(two.eventually([&] { return two.areConnected(); }));
   for (const auto* const machine : {&two.desk, &two.laptop}) {
     const auto& known = machine->settings.known.front();
-    CHECK(known.may == session::May{.screen = false, .input = false, .clipboard = false});
+    CHECK(known.may ==
+          session::May{.screen = false, .mouse = false, .keys = false, .clipboard = false});
   }
 
   // Every address of it is kept, because the first that worked may not always be there.
@@ -753,32 +794,35 @@ TEST_CASE("a computer can be shared, with no more than one may do itself") {
   };
 
   SUBCASE("not before someone there allowed it") {
-    may({.input = false});
+    may({.mouse = false, .keys = false});
     share({});
     REQUIRE(two.eventually([&] { return two.desk.sees(two.laptop).wantsShare; }));
     CHECK(!isShared());
     SUBCASE("who may say no") {
       two.desk.node().refuseShare(two.laptop.key());
-      may({.input = false, .share = true});
+      may({.mouse = false, .keys = false, .share = true});
       CHECK(!two.world.runUntil(isShared, 10s));
     }
     SUBCASE("who may say yes") {
-      may({.input = false, .share = true});
+      may({.mouse = false, .keys = false, .share = true});
       REQUIRE(two.eventually(isShared));
       const auto* const known = two.desk.settings.find(friends.key());
       REQUIRE(known != nullptr);
-      CHECK(known->may == session::May{.screen = true, .input = false, .clipboard = true});
+      CHECK(known->may ==
+            session::May{.screen = true, .mouse = false, .keys = false, .clipboard = true});
       CHECK(known->sharedBy == two.laptop.key());
       friends.node().use(two.desk.key());
       CHECK(two.eventually([&] { return two.desk.watching > 0; }));
 
       SUBCASE("and may less as soon as the one that shared it does") {
-        two.desk.node().changeSettings(
-            [&](Settings& settings) { settings.find(friends.key())->may.input = true; });
-        may({.screen = false, .input = false, .share = true});
+        two.desk.node().changeSettings([&](Settings& settings) {
+          settings.find(friends.key())->may.mouse = true;
+          settings.find(friends.key())->may.keys = true;
+        });
+        may({.screen = false, .mouse = false, .keys = false, .share = true});
         const auto left = two.desk.settings.find(friends.key())->may;
         CHECK(!left.screen);
-        CHECK(left.input); // Someone allowed this one by itself.
+        CHECK(left.allInput()); // Someone allowed this one by itself.
         CHECK(two.eventually([&] { return two.desk.watching == 0; }));
       }
       SUBCASE("and it ends together with the one that shared it") {
@@ -974,8 +1018,10 @@ TEST_CASE("two people with an invitation allow each other one thing at a time") 
         [&](Settings& settings) { settings.find(user.key())->may.screen = true; });
     CHECK(two.eventually([&] { return host.watching == 1 && host.sees(user).wantsInput; }));
     CHECK(!host.controlled);
-    host.node().changeSettings(
-        [&](Settings& settings) { settings.find(user.key())->may.input = true; });
+    host.node().changeSettings([&](Settings& settings) {
+      settings.find(user.key())->may.mouse = true;
+      settings.find(user.key())->may.keys = true;
+    });
     CHECK(two.eventually([&] { return host.controlled; }));
     user.node().stopUsing(host.key());
     CHECK(two.eventually([&] { return host.watching == 0 && !host.controlled; }));

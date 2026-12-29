@@ -134,7 +134,8 @@ Loaded load(const fs::path& file) {
            .leastPerSecond = orNothing(known->least_per_second),
            .route = toRoute(known->route),
            .may = {.screen = !known->keeps_screen.value_or(false),
-                   .input = !known->keeps_input.value_or(false),
+                   .mouse = !known->keeps_mouse.value_or(known->keeps_input.value_or(false)),
+                   .keys = !known->keeps_keys.value_or(known->keeps_input.value_or(false)),
                    .clipboard = !known->keeps_clipboard.value_or(false),
                    .share = known->may_share.value_or(false),
                    .shell = known->may_shell.value_or(false)},
@@ -192,7 +193,7 @@ bool save(const Settings& settings, const fs::path& file) {
                                 static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
                             .route = static_cast<std::uint8_t>(known.route),
                             .keeps_screen = !known.may.screen,
-                            .keeps_input = !known.may.input,
+                            .keeps_input = !known.may.allInput(),
                             .keeps_clipboard = !known.may.clipboard,
                             .last_seen = toSeconds(known.lastSeen),
                             .may_share = known.may.share,
@@ -200,7 +201,9 @@ bool save(const Settings& settings, const fs::path& file) {
                             .until = toSeconds(known.until),
                             .may_shell = known.may.shell,
                             .ports = ports,
-                            .is_guest = known.isGuest});
+                            .is_guest = known.isGuest,
+                            .keeps_mouse = !known.may.mouse,
+                            .keeps_keys = !known.may.keys});
   }
   return writeRecords(file, records);
 }

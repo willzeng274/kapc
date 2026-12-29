@@ -41,9 +41,11 @@ Settings example() {
        .quality = app::Quality::saver,
        .perSecond = 120,
        .route = app::Route::tailnet,
-       .may = {.input = false},
+       .may = {.mouse = false, .keys = false},
        .lastSeen = std::chrono::system_clock::time_point{std::chrono::seconds{1'798'000'000}}});
   settings.known.push_back({.key = net::makeKeyPair().open, .name = "Desk", .addresses = {}});
+  settings.known.push_back(
+      {.key = net::makeKeyPair().open, .name = "Tablet", .may = {.keys = false}});
   return settings;
 }
 

@@ -180,7 +180,7 @@ void RemoteScreen::follow() {
   if (!canControl()) {
     releaseButtons();
   }
-  setHolding(canControl() && isOver_ && window()->isActive());
+  setHolding(canControl() && device_->hasKeys() && isOver_ && window()->isActive());
   showPointer();
 }
 

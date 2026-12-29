@@ -37,10 +37,13 @@ enum class Access : std::uint8_t { none, asked, allowed, refused };
 // What the other computer may do here once it may use this one, each for itself.
 struct May {
   bool screen{true}; // See it, and hear what plays.
-  bool input{true};  // Use the mouse and the keyboard.
+  bool mouse{true};
+  bool keys{true};
   bool clipboard{true};
   bool share{}; // Let others do as much as it may itself.
   bool shell{}; // Run commands.
+  [[nodiscard]] bool anyInput() const { return mouse || keys; }
+  [[nodiscard]] bool allInput() const { return mouse && keys; }
   bool operator==(const May&) const = default;
 };
 
@@ -131,7 +134,7 @@ public:
   void setMay(const May& may, net::Link& link);
   // Whether it waits for something that it may not do.
   [[nodiscard]] bool wantsScreen() const { return !may_.screen && host_.isWatched(); }
-  [[nodiscard]] bool wantsInput() const { return !may_.input && control_.isWanted(); }
+  [[nodiscard]] bool wantsInput() const { return !may_.anyInput() && control_.isWanted(); }
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }

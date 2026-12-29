@@ -98,6 +98,8 @@ struct Computer {
   std::uint32_t watched{};
   session::Dark dark{};
   std::optional<bool> mayControl{};
+  bool mayUseMouse{true}; // If it may control, maybe only one of them.
+  bool mayUseKeys{true};
   // For a program. False while a person there has what it was using.
   bool isOurTurn{true};
   std::shared_ptr<const desktop::Pointer> pointer{};

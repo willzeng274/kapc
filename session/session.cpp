@@ -83,7 +83,7 @@ void Session::applyPause(net::Link& link) {
 
 void Session::allowElements() {
   const bool isOn = !pausedForThem_.isOn();
-  elementsHere_.allow(isOn && may_.screen, isOn && may_.input);
+  elementsHere_.allow(isOn && may_.screen, isOn && may_.allInput());
 }
 
 void Session::stopShowing(net::Link& link) {
@@ -156,7 +156,7 @@ void Session::introduce(const Introduction& introduction, net::Link& link) {
   const auto& may = introduction.may;
   send(Introduce{.invitation = toText(introduction.invitation),
                  .screen = may.screen,
-                 .input = may.input,
+                 .input = may.allInput(),
                  .clipboard = may.clipboard,
                  .until = static_cast<std::uint64_t>(until.count()),
                  .shell = may.shell},
@@ -181,7 +181,7 @@ void Session::setMay(const May& may, net::Link& link) {
   may_ = may;
   host_.allow(may.screen);
   sound_.allowSystem(may.screen);
-  control_.allow(may.input, link);
+  control_.allow({.mouse = may.mouse, .keys = may.keys}, link);
   showControl();
   allowElements();
 }
@@ -256,7 +256,8 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     if (auto invitation = toInvitation(introduce->invitation)) {
       introduction_ = {.invitation = std::move(*invitation),
                        .may = {.screen = introduce->screen,
-                               .input = introduce->input,
+                               .mouse = introduce->input,
+                               .keys = introduce->input,
                                .clipboard = introduce->clipboard,
                                .shell = introduce->shell.value_or(false)},
                        .until = std::chrono::system_clock::time_point{
@@ -281,7 +282,7 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     return true;
   }
   if (const auto over = kapb::decode<TakeOver>(message)) {
-    if (theirs_ == Access::allowed && may_.input) {
+    if (theirs_ == Access::allowed && may_.anyInput()) {
       wantsTurn_ = over->on;
     }
     return true;

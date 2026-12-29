@@ -159,6 +159,8 @@ message StopControl = 11 {
 # The answer to TakeControl.
 message Controlled = 12 {
   allowed: bool            # By the system. macOS asks the user first.
+  added mouse: bool        # These say which of the two, if only one is.
+  added keys: bool
 }
 
 # The one that is controlled does not want that any more. TakeControl starts it again.

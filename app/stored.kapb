@@ -38,6 +38,8 @@ message Known = 2 {
   added may_shell: bool    # Run commands.
   added ports: string<2048> # That may lead there. With spaces between them.
   added is_guest: bool     # Came with an invitation from here.
+  added keeps_mouse: bool  # These two count if they are there. Older programs only know
+  added keeps_keys: bool   # keeps_input, which is there if it may not use both.
 }
 
 # Only for one that is not as it was at first.

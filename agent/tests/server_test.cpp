@@ -311,7 +311,7 @@ TEST_CASE("an agent uses a device as far as the person there allows it") {
   CHECK(refused["isError"] == true);
   CHECK(Pair::textOf(refused).starts_with("The screen of Laptop cannot be used yet."));
 
-  pair.laptop.allow({.input = false});
+  pair.laptop.allow({.mouse = false, .keys = false});
   const auto seen = pair.call("look", laptop);
   REQUIRE(!seen.contains("isError"));
   CHECK(seen["content"][0]["mimeType"] == "image/jpeg");
@@ -499,7 +499,7 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
   const auto closed = use({{{"click", {{"element", 10}}}}});
   CHECK(!closed.contains("isError"));
   CHECK(Pair::textOf(closed) == "Done. This window is closed now.");
-  pair.laptop.allow({.input = false});
+  pair.laptop.allow({.mouse = false, .keys = false});
   CHECK(use(json::array({write}))["isError"] == true);
 }
 

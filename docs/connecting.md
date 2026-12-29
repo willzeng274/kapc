@@ -19,7 +19,7 @@ Nothing is allowed at first. Whoever wants to use the other computer presses **C
 
 ## What each device may do
 
-Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings. Running commands and sharing this computer are off until someone allows them.
+Each device can be kept from the screen, the mouse, the keyboard, or the clipboard in its settings. Several people can use one computer at the same time, for example one with the mouse while another types. Nobody has to wait for a turn. Running commands and sharing this computer are off until someone allows them.
 
 ## Stopping
 

@@ -25,7 +25,12 @@ public:
   void setScreens(std::vector<video::Screen> screens) { screens_ = std::move(screens); }
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
   [[nodiscard]] bool isWanted() const { return isWanted_; }
-  void allow(bool on, net::Link& link);
+  struct Allowed {
+    bool mouse{true};
+    bool keys{true};
+    bool operator==(const Allowed&) const = default;
+  };
+  void allow(Allowed allowed, net::Link& link);
   // Whether the message is a use of the mouse or the keyboard.
   [[nodiscard]] static bool isUse(net::ByteView message);
   // When that last happened here.
@@ -63,9 +68,11 @@ private:
   [[nodiscard]] Used use(net::ByteView message, net::Time now);
   [[nodiscard]] Used useNow(net::ByteView message, net::Time now);
   void useLater(net::Time now);
+  [[nodiscard]] bool isAllowed(net::ByteView message) const;
+  void tell(net::Link& link) const;
   // Nothing if this computer or its system does not allow it.
   [[nodiscard]] std::optional<input::Injector> make() const {
-    return isAllowed_ ? make_() : std::nullopt;
+    return allowed_.mouse || allowed_.keys ? make_() : std::nullopt;
   }
   // Someone can allow it or take that back at any time.
   void checkPermission(net::Link& link);
@@ -98,7 +105,7 @@ private:
   net::Time lookAt_{};
   net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
-  bool isAllowed_{true};
+  Allowed allowed_;
   bool isWanted_{};
   bool isPaused_{};
   std::optional<input::Injector> injector_;

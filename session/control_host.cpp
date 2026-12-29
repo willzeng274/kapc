@@ -46,14 +46,20 @@ void ControlHost::start(net::Link& link) {
   clicksLeftOut_ = 0;
   pointer_.reset();
   lookAt_ = {};
-  send(Controlled{.allowed = injector_.has_value()}, net::Stream::input, link);
+  tell(link);
 }
 
-void ControlHost::allow(const bool on, net::Link& link) {
-  isAllowed_ = on;
-  if (!on && injector_) {
+void ControlHost::tell(net::Link& link) const {
+  send(Controlled{.allowed = injector_.has_value(), .mouse = allowed_.mouse, .keys = allowed_.keys},
+       net::Stream::input, link);
+}
+
+void ControlHost::allow(const Allowed allowed, net::Link& link) {
+  if (std::exchange(allowed_, allowed) != allowed && injector_) {
     letGo();
-    send(Controlled{.allowed = false}, net::Stream::input, link);
+    letGo_.clear();
+    injector_ = make();
+    tell(link);
   }
   checkPermissionAt_ = {};
 }
@@ -183,7 +189,14 @@ void ControlHost::useLater(const net::Time now) {
   }
 }
 
+bool ControlHost::isAllowed(const net::ByteView message) const {
+  return isOneOf<Type, Write>(message) ? allowed_.keys : allowed_.mouse;
+}
+
 ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time now) {
+  if (isUse(message) && !isAllowed(message)) {
+    return Used::yes; // As far as this computer lets it.
+  }
   const auto used = useNow(message, now);
   if (used == Used::yes) {
     ++lately_.used;
@@ -246,7 +259,7 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
 void ControlHost::checkPermission(net::Link& link) {
   if (injector_ && !injector_->isAllowed()) {
     letGo();
-    send(Controlled{.allowed = false}, net::Stream::input, link);
+    tell(link);
   } else if (!injector_ && make()) {
     start(link);
   }

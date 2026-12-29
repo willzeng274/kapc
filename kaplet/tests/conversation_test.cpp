@@ -145,7 +145,7 @@ TEST_CASE("a computer that was invited is asked for each thing when the other on
           return line.find("mouse") != std::string::npos;
         }) == 1);
   const auto& may = server.machine.settings.known.front().may;
-  CHECK(may == session::May{.screen = true, .input = false, .clipboard = false});
+  CHECK(may == session::May{.screen = true, .mouse = false, .keys = false, .clipboard = false});
 
   // It may ask for the same once more in a new session.
   agent.node().stopUsing(server.machine.key());

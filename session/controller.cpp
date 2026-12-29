@@ -102,6 +102,8 @@ bool Controller::on(const net::ByteView message, net::Link& link) {
   }
   if (const auto controlled = kapb::decode<Controlled>(message)) {
     allowed_ = controlled->allowed;
+    mayUseMouse_ = controlled->mouse.value_or(true);
+    mayUseKeys_ = controlled->keys.value_or(true);
     return true;
   }
   if (const auto pointer = kapb::decode<Pointer>(message)) {

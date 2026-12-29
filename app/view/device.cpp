@@ -273,8 +273,11 @@ void Device::setWithoutAsking(const bool on) {
 void Device::setMaySeeScreen(const bool on) {
   changeKnown([on](app::Known& known) { known.may.screen = on; });
 }
-void Device::setMayUseInput(const bool on) {
-  changeKnown([on](app::Known& known) { known.may.input = on; });
+void Device::setMayUseMouse(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.mouse = on; });
+}
+void Device::setMayUseKeys(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.keys = on; });
 }
 void Device::setMayUseClipboard(const bool on) {
   changeKnown([on](app::Known& known) { known.may.clipboard = on; });

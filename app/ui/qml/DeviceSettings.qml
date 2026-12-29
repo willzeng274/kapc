@@ -103,11 +103,19 @@ ColumnLayout {
             }
         }
         FormRow {
-            text: qsTr("Use the mouse and keyboard")
+            text: qsTr("Use the mouse")
             Toggle {
-                name: qsTr("Use the mouse and keyboard")
-                on: settings.device.mayUseInput
-                onAsked: on => settings.device.mayUseInput = on
+                name: qsTr("Use the mouse")
+                on: settings.device.mayUseMouse
+                onAsked: on => settings.device.mayUseMouse = on
+            }
+        }
+        FormRow {
+            text: qsTr("Use the keyboard")
+            Toggle {
+                name: qsTr("Use the keyboard")
+                on: settings.device.mayUseKeys
+                onAsked: on => settings.device.mayUseKeys = on
             }
         }
         FormRow {

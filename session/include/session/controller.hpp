@@ -25,6 +25,9 @@ public:
   void stop(net::Link& link);
   // Nothing until the other computer answered.
   [[nodiscard]] std::optional<bool> allowed() const { return allowed_; }
+  // Someone there can allow only one of them.
+  [[nodiscard]] bool mayUseMouse() const { return mayUseMouse_; }
+  [[nodiscard]] bool mayUseKeys() const { return mayUseKeys_; }
 
   // What the pointer looks like there.
   [[nodiscard]] const std::optional<desktop::Pointer>& pointer() const { return pointer_; }
@@ -52,6 +55,8 @@ public:
 
 private:
   std::optional<bool> allowed_;
+  bool mayUseMouse_{true};
+  bool mayUseKeys_{true};
   std::optional<desktop::Pointer> pointer_;
   std::optional<Place> place_; // Not sent yet.
   std::uint32_t clicksLeftOut_{};

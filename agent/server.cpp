@@ -676,7 +676,8 @@ json Server::share(const std::string& device, const json& given) {
   }
   const bool isAllowed = devices_.share(device, {*invitation,
                                                  {.screen = isIn(given, "screen", true),
-                                                  .input = isIn(given, "input", true),
+                                                  .mouse = isIn(given, "input", true),
+                                                  .keys = isIn(given, "input", true),
                                                   .clipboard = false,
                                                   .shell = isIn(given, "commands", false)},
                                                  time});

@@ -216,7 +216,7 @@ void Node::takeFromShared(const Settings& before) {
       if (brought.sharedBy != known.key) {
         continue;
       }
-      for (const auto right : {&session::May::screen, &session::May::input,
+      for (const auto right : {&session::May::screen, &session::May::mouse, &session::May::keys,
                                &session::May::clipboard, &session::May::shell}) {
         if (old->may.*right && !(known.may.*right)) {
           brought.may.*right = false;
@@ -284,7 +284,8 @@ void Node::followIntroduction(Peer& peer) {
   join(introduction->invitation);
   calls_.back()->introduced = {.by = peer.key,
                                .may = {.screen = may.screen && own.screen,
-                                       .input = may.input && own.input,
+                                       .mouse = may.mouse && own.mouse,
+                                       .keys = may.keys && own.keys,
                                        .clipboard = may.clipboard && own.clipboard,
                                        .shell = may.shell && own.shell},
                                .until = introduction->until};
@@ -744,7 +745,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
   };
   peer.session->tellAbout({.status = status_,
                            .screen = combine(known->may.screen, seesScreen_),
-                           .input = combine(known->may.input, usesInput_),
+                           .input = combine(known->may.allInput(), usesInput_),
                            .clipboard = combine(known->may.clipboard, true),
                            .share = combine(known->may.share, true),
                            .shell = combine(known->may.shell, true),
@@ -949,7 +950,7 @@ namespace {
 
 // Then it is asked for the screen and the rest, one at a time, and coming in gives it nothing.
 bool mayDoNothing(const Known& known) {
-  return !known.may.screen && !known.may.input;
+  return !known.may.screen && !known.may.anyInput();
 }
 
 } // namespace
@@ -1308,7 +1309,7 @@ void Node::startSession(Peer& peer) {
     settings_.known.push_back({.key = peer.key, .name = peer.meeting.name(), .addresses = {}});
     known = &settings_.known.back();
     if (peer.wasInvited) {
-      known->may = {.screen = false, .input = false, .clipboard = false};
+      known->may = {.screen = false, .mouse = false, .keys = false, .clipboard = false};
       known->isGuest = !peer.weCalled;
       peer.isNewHost = peer.weCalled;
       known->addresses = peer.hosts; // Another one may be better, or work when this one does not.
@@ -1519,6 +1520,8 @@ std::vector<Computer> Node::describe() {
     computer.watched = peer->applied.wish.screen;
     computer.dark = session.viewer().dark();
     computer.mayControl = session.controller().allowed();
+    computer.mayUseMouse = session.controller().mayUseMouse();
+    computer.mayUseKeys = session.controller().mayUseKeys();
     if (const auto& pointer = session.controller().pointer();
         pointer && (!peer->pointer || *peer->pointer != *pointer)) {
       peer->pointer = std::make_shared<const desktop::Pointer>(*pointer);

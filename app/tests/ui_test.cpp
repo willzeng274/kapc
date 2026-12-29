@@ -398,7 +398,7 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
     CHECK(!laptop.hands.isThere);
     const auto& known = laptop.program->program().preferences()->settings().known;
     REQUIRE(known.size() == 1);
-    CHECK(known.front().may == session::May{.input = false, .clipboard = false});
+    CHECK(known.front().may == session::May{.mouse = false, .keys = false, .clipboard = false});
   }
 }
 

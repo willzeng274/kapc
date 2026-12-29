@@ -26,6 +26,8 @@ SessionBar {
     text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
         : trouble ? trouble
         : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
+        : device?.controls && !device.hasKeys ? qsTr("%1, only the mouse").arg(device.name)
+        : device?.controls && !device.hasMouse ? qsTr("%1, only the keyboard").arg(device.name)
         : device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
         : device?.whoWorks ? qsTr("%1, %2").arg(device.name).arg(device.whoWorks)
         : device?.name ?? ""
