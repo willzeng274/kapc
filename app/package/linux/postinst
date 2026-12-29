@@ -1,0 +1,10 @@
+#!/bin/sh
+# kapc-update.service itself runs this too, so it only touches the timer.
+set -e
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  # Whoever switched it off keeps it off.
+  if [ -z "$2" ]; then
+    systemctl enable --now kapc-update.timer
+  fi
+fi

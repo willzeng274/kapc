@@ -13,6 +13,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace kaplet {
 namespace {
@@ -44,18 +45,25 @@ public:
   TemporaryFolder(const TemporaryFolder&) = delete;
   TemporaryFolder& operator=(const TemporaryFolder&) = delete;
 
-  [[nodiscard]] std::string get(const std::string& name) const {
-    if (!net::download(releases() + name, path_ / name)) {
-      throw std::runtime_error{name + " could not be downloaded"};
-    }
-    std::ifstream file{path_ / name, std::ios::binary};
-    return {std::istreambuf_iterator<char>{file}, {}};
-  }
-  [[nodiscard]] fs::path operator/(const std::string& name) const { return path_ / name; }
+  [[nodiscard]] const fs::path& path() const { return path_; }
 
 private:
   fs::path path_;
 };
+
+constexpr const char* kList = "versions.txt";
+constexpr const char* kSignature = "versions.txt.sig";
+
+std::string read(const fs::path& path) {
+  std::ifstream file{path, std::ios::binary};
+  return {std::istreambuf_iterator<char>{file}, {}};
+}
+
+void get(const std::string& name, const fs::path& folder) {
+  if (!net::download(releases() + name, folder / name)) {
+    throw std::runtime_error{name + " could not be downloaded"};
+  }
+}
 
 net::ByteView bytes(const std::string_view text) {
   return std::as_bytes(std::span{text.data(), text.size()});
@@ -106,31 +114,93 @@ bool isNewer(const std::string_view version, const std::string_view than) {
   return numbers(version) > numbers(than);
 }
 
-void update() {
+namespace {
+
+// What the list in a folder has for this computer. Nothing if that is not newer than this one.
+std::optional<Release> newerIn(const fs::path& folder) {
   if (kind().empty()) {
     throw std::runtime_error{"there are no finished versions for this kind of computer"};
   }
-  const TemporaryFolder folder;
-  const auto list = folder.get("versions.txt");
-  const auto signature = folder.get("versions.txt.sig");
   net::Key signer;
   std::ranges::transform(kSigner, signer.begin(), [](const auto each) { return std::byte{each}; });
-  const auto release = readRelease(list, bytes(signature), signer, kind());
+  const auto list = read(folder / kList);
+  const auto signature = read(folder / kSignature);
+  auto release = readRelease(list, bytes(signature), signer, kind());
   if (!release) {
     throw std::runtime_error{"the list of versions is damaged, or has none for this computer"};
   }
-  if (!isNewer(release->version, KAPC_VERSION)) {
+  return isNewer(release->version, KAPC_VERSION) ? std::move(release) : std::nullopt;
+}
+
+bool isWhole(const Release& release, const fs::path& folder) {
+  return net::hash(bytes(read(folder / release.file))) == release.hash;
+}
+
+// Nothing if this is the newest already.
+std::optional<Release> download(const fs::path& folder) {
+  get(kList, folder);
+  get(kSignature, folder);
+  auto release = newerIn(folder);
+  if (!release) {
     std::cout << "This is the newest version, " << KAPC_VERSION << ".\n";
-    return;
+    return std::nullopt;
   }
   std::cout << "Getting version " << release->version << ".\n";
-  const auto file = folder.get(release->file);
-  if (net::hash(bytes(file)) != release->hash) {
+  get(release->file, folder);
+  if (!isWhole(*release, folder)) {
     throw std::runtime_error{release->file + " is damaged"};
   }
-  install(folder / release->file);
+  return release;
+}
+
+} // namespace
+
+bool update() {
+  const TemporaryFolder folder;
+  const auto release = download(folder.path());
+  if (!release) {
+    return false;
+  }
+  install(folder.path() / release->file);
   std::cout << "Version " << release->version
             << " is installed. Start kapc and kaplet again to use it.\n";
+  return true;
+}
+
+bool prepare(const fs::path& folder) {
+  const TemporaryFolder fresh;
+  const auto release = download(fresh.path());
+  if (!release) {
+    return false;
+  }
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  for (const auto& name : {release->file, std::string{kSignature}, std::string{kList}}) {
+    fs::copy_file(fresh.path() / name, folder / name); // The list last, so that it means all.
+  }
+  std::cout << "Version " << release->version << " is ready.\n";
+  return true;
+}
+
+bool applyPrepared(const fs::path& folder) {
+  if (!fs::exists(folder / kList)) {
+    return false;
+  }
+  // Out of the way first. What cannot be installed is not tried again at each start.
+  const TemporaryFolder here;
+  for (const auto& each : fs::directory_iterator{folder}) {
+    fs::copy_file(each.path(), here.path() / each.path().filename());
+  }
+  fs::remove_all(folder);
+  const auto release = newerIn(here.path());
+  if (!release) {
+    return false;
+  }
+  if (!isWhole(*release, here.path())) {
+    throw std::runtime_error{release->file + " is damaged"};
+  }
+  install(here.path() / release->file);
+  return true;
 }
 
 } // namespace kaplet

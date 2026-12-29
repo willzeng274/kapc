@@ -1,6 +1,5 @@
 #include "native.hpp"
-
-#include <windows.h>
+#include "windows.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -78,18 +77,19 @@ public:
         event.type = INPUT_KEYBOARD;
         event.ki.wScan = static_cast<WORD>(letter);
         event.ki.dwFlags = KEYEVENTF_UNICODE | up;
+        event.ki.dwExtraInfo = kFromUs;
         send(event);
       }
     }
   }
 
   void key(const int code, Key, const bool down, bool) override {
-    constexpr int kExtended = 0xE000;
     INPUT event{};
     event.type = INPUT_KEYBOARD;
     event.ki.wScan = static_cast<WORD>(code & ~kExtended);
     event.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0U : KEYEVENTF_KEYUP) |
                        ((code & kExtended) != 0 ? KEYEVENTF_EXTENDEDKEY : 0U);
+    event.ki.dwExtraInfo = kFromUs;
     send(event);
   }
 };

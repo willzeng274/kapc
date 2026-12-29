@@ -9,6 +9,7 @@
 
 #include <QGuiApplication>
 #include <QQmlEngine>
+#include <QScreen>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -554,4 +555,24 @@ TEST_CASE("someone stops everyone who uses their computer, and lets them back in
   atDesk.press("Allow again");
   CHECK(waitFor([&] { return !atDesk.sees("Stopped. Nobody can use this computer."); }));
   CHECK(!two.desk.program->program().isStopped());
+}
+
+TEST_CASE("the bar is on the same screen as kapc and stays inside of it") {
+  Two two;
+  two.pair();
+  two.laptop.person().press("Control screen");
+  auto atDesk = two.desk.person();
+  REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
+  atDesk.press("Allow");
+  auto* const bar = two.laptop.atBar().window();
+  const auto isInTheMiddleOf = [&](const QScreen* const screen) {
+    const auto room = screen->availableGeometry();
+    return room.contains(bar->geometry()) &&
+           std::abs(bar->geometry().center().x() - room.center().x()) <= 1;
+  };
+  for (auto* const screen : QGuiApplication::screens()) {
+    two.laptop.program->window()->setScreen(screen);
+    two.laptop.program->window()->setPosition(screen->geometry().center());
+    CHECK(waitFor([&] { return isInTheMiddleOf(screen); }));
+  }
 }

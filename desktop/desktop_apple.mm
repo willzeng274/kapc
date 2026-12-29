@@ -29,6 +29,8 @@
 #include <atomic>
 #include <chrono>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <string>
 
 // ---- virtual screen ----
@@ -143,6 +145,34 @@ bool VirtualScreen::works() const {
 
 // ---- pointer ----
 
+namespace {
+
+// macOS hides it while someone types, until the mouse moves. It does not count moves that
+// come from a program, such as those of another computer.
+class HiddenPointer {
+public:
+  bool isHidden(const bool saysHidden, const CGPoint place) {
+    const std::scoped_lock lock{mutex_};
+    if (!saysHidden) {
+      typedAt_.reset();
+    } else if (!wasHidden_) {
+      constexpr double kJustNow = 0.5;
+      const double sinceKey = CGEventSourceSecondsSinceLastEventType(
+          kCGEventSourceStateCombinedSessionState, kCGEventKeyDown);
+      typedAt_ = sinceKey < kJustNow ? std::optional{place} : std::nullopt;
+    }
+    wasHidden_ = saysHidden;
+    return saysHidden && (!typedAt_ || CGPointEqualToPoint(*typedAt_, place));
+  }
+
+private:
+  std::mutex mutex_;
+  bool wasHidden_{};
+  std::optional<CGPoint> typedAt_; // Where it was when typing hid it.
+};
+
+} // namespace
+
 std::optional<PointerPlace> pointerPlace() {
   const auto event = CGEventCreate(nullptr);
   if (event == nullptr) {
@@ -152,8 +182,10 @@ std::optional<PointerPlace> pointerPlace() {
   CFRelease(event);
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations" // The cursor of AppKit does not know.
-  return PointerPlace{.x = place.x, .y = place.y, .isHidden = CGCursorIsVisible() == 0};
+  const bool saysHidden = CGCursorIsVisible() == 0;
 #pragma clang diagnostic pop
+  static HiddenPointer pointer;
+  return PointerPlace{.x = place.x, .y = place.y, .isHidden = pointer.isHidden(saysHidden, place)};
 }
 
 std::optional<Pointer> currentPointer() {

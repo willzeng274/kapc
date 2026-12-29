@@ -110,6 +110,10 @@ private:
   bool speaks_{};
   net::Time tellAt_{};
   std::optional<net::Time> circleSince_;
+  void note(net::Time now);
+  net::Time noteAt_{};
+  int arrived_{}; // Packets, since the last note.
+  int left_{};
 };
 
 } // namespace session

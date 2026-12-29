@@ -31,7 +31,7 @@ if(APPLE)
   set(ENTITLEMENTS)
   configure_file(cmake/Sign.cmake.in "${CMAKE_BINARY_DIR}/SignKaplet.cmake" @ONLY)
   install(SCRIPT "${CMAKE_BINARY_DIR}/SignKaplet.cmake" COMPONENT kaplet)
-  set(KAPLET_FOLDER "${CMAKE_BINARY_DIR}/kaplet-${PROJECT_VERSION}")
+  set(KAPLET_FOLDER "${CMAKE_BINARY_DIR}/kaplet-${KAPC_VERSION}")
   add_custom_target(
     package-kaplet
     COMMAND "${CMAKE_COMMAND}" --install . --component kaplet --prefix "${KAPLET_FOLDER}"
@@ -61,6 +61,15 @@ else()
   install(TARGETS kapc kaplet kapc-agent RUNTIME DESTINATION bin COMPONENT kapc)
   install(FILES app/package/kapc.desktop DESTINATION share/applications COMPONENT kapc)
   install(FILES app/package/kapc.png DESTINATION share/icons/hicolor/256x256/apps COMPONENT kapc)
+  # Gets new versions without asking anyone for a password. It only takes what we signed.
+  install(
+    FILES app/package/linux/kapc-update.service app/package/linux/kapc-update.timer
+    DESTINATION lib/systemd/system
+    COMPONENT kapc
+  )
+  set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+      "${CMAKE_SOURCE_DIR}/app/package/linux/postinst;${CMAKE_SOURCE_DIR}/app/package/linux/prerm"
+  )
   set(CPACK_GENERATOR DEB)
   set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
   set(CPACK_DEBIAN_PACKAGE_MAINTAINER "https://github.com/willzeng274/kapc")
@@ -77,6 +86,7 @@ endif()
 # Only that, and not the parts of the libraries that others would use to build.
 set(CPACK_INSTALL_CMAKE_PROJECTS "${CMAKE_BINARY_DIR};kapc;kapc;/")
 set(CPACK_PACKAGE_NAME kapc)
+set(CPACK_PACKAGE_VERSION "${KAPC_VERSION}")
 set(CPACK_PACKAGE_VENDOR kapc)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Use one computer from another")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")

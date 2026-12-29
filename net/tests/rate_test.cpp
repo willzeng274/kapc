@@ -167,6 +167,23 @@ TEST_CASE("Wi-Fi as it was measured carries most of what it can") {
   }
 }
 
+TEST_CASE("the way to a far Wi-Fi carries most of what it can") {
+  // Its delay changes all the time by more than a full queue adds elsewhere.
+  for (const double megabits : {3.0, 10.0, 40.0}) {
+    CAPTURE(megabits);
+    Network network{{.delay = 36ms,
+                     .bytesPerSecond = perSecond(megabits),
+                     .longestQueue = 1s,
+                     .likeFar = true}};
+    Video video{network};
+    measure(network, 10s);
+    const auto result = measure(network, 40s);
+    CHECK(result.arrived > 0.5);
+    CHECK(result.usualWait < 60ms);
+    CHECK(result.longWait < 200ms);
+  }
+}
+
 TEST_CASE("a queue is noticed also when everything arrives in bunches") {
   // A busy Wi-Fi collects packets and lets them go together.
   Network network{{.delay = 5ms,

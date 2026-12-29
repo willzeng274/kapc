@@ -4,6 +4,7 @@
 
 #include <QDeadlineTimer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QTest>
 
@@ -60,14 +61,19 @@ QString Person::everything() const {
 QPoint Person::middleOf(const QString& name) const {
   // A panel can be sliding in from outside the window. Click when the
   // target can receive the event and its centre has stopped moving.
+  constexpr int kStill = 50; // Milliseconds. Some systems move a window a little later.
   QRect place;
+  QElapsedTimer since;
   const bool ready = waitFor([&] {
     auto* const item = find(name);
     if (!item || item->state().disabled || !window_->geometry().contains(item->rect())) {
       place = {};
       return false;
     }
-    return std::exchange(place, item->rect()) == item->rect();
+    if (std::exchange(place, item->rect()) != item->rect() || !since.isValid()) {
+      since.start();
+    }
+    return since.elapsed() >= kStill;
   });
   REQUIRE_MESSAGE(ready, "could not click ", name.toStdString(),
                   ", visible: ", everything().toStdString());

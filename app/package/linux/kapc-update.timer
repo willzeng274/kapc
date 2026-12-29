@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new version of kapc every hour
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

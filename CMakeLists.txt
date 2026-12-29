@@ -13,6 +13,12 @@ if(CMAKE_HOST_APPLE)
 endif()
 
 project(kapc VERSION 0.1.0 LANGUAGES C CXX)
+# Each beta has a higher one, so that the one before finds it.
+set(KAPC_BETA "" CACHE STRING "The number of a beta")
+set(KAPC_VERSION "${PROJECT_VERSION}")
+if(KAPC_BETA)
+  string(APPEND KAPC_VERSION ".${KAPC_BETA}")
+endif()
 if(APPLE)
   enable_language(OBJCXX)
 endif()

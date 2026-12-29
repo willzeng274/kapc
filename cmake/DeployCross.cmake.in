@@ -5,3 +5,11 @@ execute_process(
           "Z:$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/kapc.exe"
   COMMAND_ERROR_IS_FATAL ANY
 )
+# It brings every look that Qt has, and kapc only uses Basic.
+set(BIN "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin")
+foreach(STYLE FluentWinUI3 Fusion Imagine Material Native Universal Windows)
+  file(GLOB UNUSED "${BIN}/Qt6QuickControls2${STYLE}*.dll")
+  list(APPEND UNUSED "${BIN}/qml/QtQuick/Controls/${STYLE}")
+  file(REMOVE_RECURSE ${UNUSED})
+endforeach()
+file(REMOVE_RECURSE "${BIN}/Qt6QuickNativeStyle.dll" "${BIN}/qml/QtQuick/NativeStyle")

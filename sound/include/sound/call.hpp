@@ -71,6 +71,9 @@ public:
   void setMuted(bool on);
   // Whether someone here says something right now.
   [[nodiscard]] bool isSpeaking() const;
+  // The loudest that the microphone gave since the last call, from 0 to 1. Exactly 0 is one that is
+  // switched off, such as in a laptop that is closed.
+  [[nodiscard]] float loudest();
 
 private:
   struct State;

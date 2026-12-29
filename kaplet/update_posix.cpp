@@ -11,6 +11,8 @@
 #include <array>
 #include <climits>
 #include <stdexcept>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 extern char** environ;
@@ -55,6 +57,13 @@ std::string_view kind() {
 #endif
 }
 
+bool wasReplaced() {
+  return false;
+}
+bool canUpdateAlone() {
+  return app().extension() == ".app"; // Not one that someone built.
+}
+
 void install(const fs::path& file) {
   const auto place = app();
   if (place.extension() != ".app") {
@@ -91,13 +100,25 @@ std::string_view kind() {
 #endif
 }
 
+bool wasReplaced() {
+  std::error_code error;
+  const auto own = fs::read_symlink("/proc/self/exe", error).string();
+  return !error && own.ends_with(" (deleted)");
+}
+bool canUpdateAlone() {
+  return geteuid() == 0; // As the service that comes with the package.
+}
+
 void install(const fs::path& file) {
   if (!fs::exists("/usr/bin/apt-get")) {
     throw std::runtime_error{"only Debian and systems like it can be updated this way"};
   }
-  // Asks for the password in the terminal, or in a window if there is none.
-  run({isatty(STDIN_FILENO) != 0 ? "sudo" : "pkexec", "apt-get", "install", "--yes",
-       file.string()});
+  std::vector<std::string> words{"apt-get", "install", "--yes", file.string()};
+  if (geteuid() != 0) {
+    // Asks for the password in the terminal, or in a window if there is none.
+    words.insert(words.begin(), isatty(STDIN_FILENO) != 0 ? "sudo" : "pkexec");
+  }
+  run(std::move(words));
 }
 #endif
 

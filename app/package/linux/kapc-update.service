@@ -1,0 +1,9 @@
+[Unit]
+Description=Get the newest version of kapc
+Documentation=https://github.com/willzeng274/kapc
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/kaplet update

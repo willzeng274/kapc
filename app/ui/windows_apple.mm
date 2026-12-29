@@ -133,8 +133,7 @@ void FloatingWindow::setFloating(const bool on) {
                                      owner:view
                                   userInfo:nil]];
   }
-  wasMoved_ = false;
-  applyPlace();
+  followScreen();
   setVisible(on);
   if (!on) {
     [native_->panel orderOut:nil];

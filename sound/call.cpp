@@ -138,6 +138,7 @@ struct Call::State {
 
   Queue heard;
   std::atomic<Clock::time_point> spokeAt{Clock::time_point{}};
+  std::atomic<float> loudest{};
 
   Device speaker;
   Device microphone;
@@ -280,13 +281,23 @@ void Call::setMuted(const bool on) {
   state_->spokeAt = Clock::time_point{};
   if (!on) {
     auto* const state = state_.get();
-    state->microphone = state->devices.microphone(
-        [state](const std::span<const float> samples) { state->heard.give(samples); });
+    state->microphone = state->devices.microphone([state](const std::span<const float> samples) {
+      state->heard.give(samples);
+      float loud = state->loudest;
+      for (const float sample : samples) {
+        loud = std::max(loud, std::abs(sample));
+      }
+      state->loudest = loud;
+    });
   }
 }
 
 bool Call::isSpeaking() const {
   return Clock::now() - state_->spokeAt.load() < kSpeaksFor;
+}
+
+float Call::loudest() {
+  return state_->loudest.exchange(0);
 }
 
 Device ring(const std::function<Device(Fill)>& speaker) {

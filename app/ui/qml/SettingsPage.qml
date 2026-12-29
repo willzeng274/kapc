@@ -95,8 +95,8 @@ Flickable {
             }
             ToggleRow {
                 visible: page.updates.canBeAutomatic
-                text: qsTr("Update automatically")
-                hint: qsTr("Installs new versions while nobody uses this device")
+                text: qsTr("Download updates automatically")
+                hint: qsTr("A new version only starts when you restart kapc")
                 on: page.updates.automatic
                 onAsked: on => page.updates.automatic = on
             }
@@ -118,8 +118,10 @@ Flickable {
                 text: qsTr("Version %1").arg(Qt.application.version)
                 ActionButton {
                     visible: page.updates.works
-                    text: qsTr("Look for updates")
-                    onTriggered: page.updates.look()
+                    text: page.updates.ready ? qsTr("Restart to update") : qsTr("Look for updates")
+                    kind: page.updates.ready ? ActionButton.Primary : ActionButton.Quiet
+                    whyNot: page.updates.ready && (page.program.inSession || page.program.call.isIn) ? qsTr("End the session or call first") : ""
+                    onTriggered: page.updates.ready ? page.updates.restart() : page.updates.look()
                 }
             }
             FormRow {

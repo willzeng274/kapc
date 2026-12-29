@@ -220,7 +220,7 @@ void RemoteScreen::setHolding(const bool on) {
   if (on) {
     keysTo_ = device_->controller();
   }
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
   grab_ = on ? std::make_unique<input::KeyGrab>(
                    [this](const input::Key key, const bool down) { keyboard_->press(key, down); })
              : nullptr;
@@ -402,7 +402,7 @@ bool RemoteScreen::event(QEvent* const event) {
 // ---- the keyboard ----
 
 void RemoteScreen::key(QKeyEvent* const event, const bool down) {
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
   if (grab_ && grab_->works()) {
     return; // It took this key already.
   }

@@ -10,6 +10,7 @@ Item {
     required property bool last
     required property Call call
     property string whyNotUse
+    readonly property string whyNotCall: device.inCall ? qsTr("Already in the call") : device.isRung ? qsTr("Calling…") : ""
 
     signal talkAsked
     signal useAsked
@@ -23,6 +24,9 @@ Item {
         id: patience
         interval: 4000
     }
+
+    // Then there is no room for all words, also with the wider letters of other systems.
+    readonly property bool isNarrow: width < 520
 
     implicitHeight: 54
 
@@ -85,25 +89,41 @@ Item {
                 font.weight: Font.Medium
             }
             Words {
+                Layout.fillWidth: true
                 text: row.isChecking ? qsTr("Checking…") : row.device.connection
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.tiny
             }
         }
 
+        IconButton {
+            visible: row.isNarrow && (row.device.online || row.isUsed)
+            iconName: "chat"
+            hint: qsTr("Messages and files")
+            Accessible.name: qsTr("Message")
+            onTriggered: row.talkAsked()
+        }
+        IconButton {
+            visible: row.isNarrow && (row.device.online || row.isUsed)
+            iconName: "phone"
+            hint: qsTr("Talk with %1").arg(row.device.name)
+            Accessible.name: qsTr("Call")
+            whyNot: row.whyNotCall
+            onTriggered: row.call.ring(row.device)
+        }
         ActionButton {
-            visible: row.device.online || row.isUsed
+            visible: !row.isNarrow && (row.device.online || row.isUsed)
             small: true
             text: qsTr("Message")
             hint: qsTr("Messages and files")
             onTriggered: row.talkAsked()
         }
         ActionButton {
-            visible: row.device.online || row.isUsed
+            visible: !row.isNarrow && (row.device.online || row.isUsed)
             small: true
             text: qsTr("Call")
             hint: row.call.isIn ? qsTr("Ask %1 into your call").arg(row.device.name) : qsTr("Talk with %1").arg(row.device.name)
-            whyNot: row.device.inCall ? qsTr("Already in the call") : row.device.isRung ? qsTr("Calling…") : ""
+            whyNot: row.whyNotCall
             onTriggered: row.call.ring(row.device)
         }
         ActionButton {

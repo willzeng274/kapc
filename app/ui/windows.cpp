@@ -31,6 +31,33 @@ QRect FloatingWindow::placeOf(const QQuickItem* const item) const {
   return item->mapRectToScene(item->boundingRect()).toRect().translated(corner());
 }
 
+void FloatingWindow::setFollows(QWindow* const window) {
+  if (window == follows_) {
+    return;
+  }
+  if (follows_) {
+    disconnect(follows_, nullptr, this, nullptr);
+  }
+  follows_ = window;
+  if (follows_) {
+    connect(follows_, &QWindow::screenChanged, this, &FloatingWindow::followScreen);
+  }
+  followScreen();
+  emit placeChanged();
+}
+
+QScreen* FloatingWindow::ownScreen() const {
+  return follows_ && follows_->screen() != nullptr ? follows_->screen() : screen();
+}
+
+void FloatingWindow::followScreen() {
+  disconnect(ofScreen_);
+  ofScreen_ =
+      connect(ownScreen(), &QScreen::availableGeometryChanged, this, &FloatingWindow::applyPlace);
+  wasMoved_ = false; // That was on the other one.
+  applyPlace();
+}
+
 QPoint FloatingWindow::origin() const {
   if (place_ == At) {
     return beside_.topLeft();
@@ -43,7 +70,7 @@ QPoint FloatingWindow::origin() const {
                        std::max(room.left(), room.right() - width())),
             above >= room.top() ? above : beside_.bottom() + kFromEdge};
   }
-  const auto room = screen()->availableGeometry();
+  const auto room = ownScreen()->availableGeometry();
   const int fromEdge = kFromEdge + row_ * (height() + kBetweenRows);
   return {room.center().x() - width() / 2,
           place_ == Top ? room.top() + fromEdge : room.bottom() - height() - fromEdge};

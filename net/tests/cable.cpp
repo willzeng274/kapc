@@ -62,10 +62,16 @@ Cable::Sent Cable::send(const std::size_t size, const net::Time now, const Netwo
     const auto extra = std::chrono::microseconds{static_cast<std::int64_t>(
         random() % static_cast<std::uint64_t>(options.jitter.count() + 1))};
     auto arrival = freeAt_ + options.delay + extra;
-    if (options.likeWifi) {
-      const auto place = static_cast<std::size_t>(freeAt_.time_since_epoch() / kWifiEvery);
-      arrival = std::max(arrival + 100us * kWifi[place % kWifi.size()], lastArrival_);
+    const auto addMeasured = [&](const auto& late, const auto every, const auto part) {
+      const auto place = static_cast<std::size_t>(freeAt_.time_since_epoch() / every);
+      arrival = std::max(arrival + part * late[place % late.size()], lastArrival_);
       lastArrival_ = arrival;
+    };
+    if (options.likeWifi) {
+      addMeasured(kWifi, kWifiEvery, 100us);
+    }
+    if (options.likeFar) {
+      addMeasured(kFar, kFarEvery, 50us); // Half of it on each way.
     }
     sent.arrivals.push_back(arrival);
   }

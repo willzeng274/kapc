@@ -64,6 +64,8 @@ private:
   [[nodiscard]] std::chrono::microseconds usualTrip() const;
   [[nodiscard]] double arrivingPerSecond() const;
   [[nodiscard]] double sendingPerSecond() const;
+  [[nodiscard]] double carried() const; // The most of the last seconds.
+  [[nodiscard]] static double sizeOf(const std::deque<Sent>& all);
   // More arrives than was sent, so a queue is on its way out.
   [[nodiscard]] bool isDraining() const;
   [[nodiscard]] bool isUsed(Time now) const;
@@ -87,6 +89,9 @@ private:
   std::optional<Time> notDrainingSince_{};
   std::optional<Time> emptySince_{};
   bool isShared_{};
+  double carried_{}; // The most bytes a second, over this and the previous period.
+  double carriedBefore_{};
+  Time carriedSince_{};
   // From time to time less is sent, to see whether the queue is only ours by now.
   Time tryAt_{};
   std::optional<double> rateBefore_{}; // While that is tried.

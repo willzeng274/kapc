@@ -66,7 +66,7 @@ private:
   std::unique_ptr<app::Desk> desk_;
   app::Requests requests_;
   std::vector<desktop::Permission> needed_;
-  bool isBusy_{}; // With something that would be lost.
+  bool isQuiet_{true}; // Nothing would be disturbed by a restart.
   Updates updates_;
   QTimer lookTimer_;
   QTimer inviteTimer_;

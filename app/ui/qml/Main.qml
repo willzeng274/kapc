@@ -137,6 +137,14 @@ MainWindow {
                 font.pixelSize: Theme.font.title
                 font.weight: Font.DemiBold
             }
+            ActionButton {
+                visible: window.updates.ready && window.page !== Main.Settings
+                small: true
+                text: qsTr("Restart to update")
+                hint: qsTr("A new version is ready")
+                whyNot: window.program.inSession || window.program.call.isIn ? qsTr("End the session or call first") : ""
+                onTriggered: window.updates.restart()
+            }
             IconButton {
                 visible: window.page === Main.Devices
                 iconName: "plus"
@@ -231,6 +239,7 @@ MainWindow {
 
     ViewerBar {
         id: viewerBar
+        follows: window
         program: window.program
         isFullScreen: window.isFullScreen
         isKeyboardKept: window.isKeyboardKept

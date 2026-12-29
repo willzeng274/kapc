@@ -24,17 +24,6 @@
 #include <stdexcept>
 
 namespace ui {
-namespace {
-
-bool isBusyWith(const app::Computer& computer) {
-  return !computer.commands.empty() || !computer.openPorts.empty() ||
-         std::ranges::any_of(computer.files, [](const auto& file) {
-           return file.state == session::FileState::moving;
-         });
-}
-
-} // namespace
-
 Application::Application(Options options)
     : options_{std::move(options)}, program_{[this](auto task) { node_->tell(std::move(task)); }},
       requests_{options_.needs,
@@ -44,7 +33,7 @@ Application::Application(Options options)
                   }
                 },
                 [this](const std::string& line) { program_.say(QString::fromStdString(line)); }},
-      updates_{[this] { return !isBusy_ && !program_.isInSession() && !window_->isActive(); }} {
+      updates_{[this] { return isQuiet_; }} {
   auto loaded = app::load(options_.folder / "settings");
   if (loaded.settings.name.empty()) {
     loaded.settings.name = app::computerName();
@@ -103,7 +92,7 @@ app::Node::Parts Application::parts() {
                 QMetaObject::invokeMethod(this, [this, view = std::move(view)] {
                   desk_->set(view);
                   needed_ = app::neededFor(view, false);
-                  isBusy_ = std::ranges::any_of(view.computers, isBusyWith);
+                  isQuiet_ = app::isQuiet(view);
                   program_.set(view);
                 });
               },

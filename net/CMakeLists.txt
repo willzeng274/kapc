@@ -29,7 +29,7 @@ add_library(
 target_include_directories(net PUBLIC include)
 target_link_libraries(net PUBLIC kapb PRIVATE call_schema wire_schema journal monocypher plum Threads::Threads warnings)
 if(WIN32)
-  target_link_libraries(net PRIVATE bcrypt iphlpapi urlmon winhttp ws2_32)
+  target_link_libraries(net PRIVATE bcrypt iphlpapi urlmon wininet winhttp ws2_32)
 else()
   find_package(CURL REQUIRED)
   target_link_libraries(net PRIVATE CURL::libcurl)

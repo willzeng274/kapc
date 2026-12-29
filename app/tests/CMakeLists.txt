@@ -20,6 +20,12 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 target_include_directories(app_tests PRIVATE .. ../../input)
 target_link_libraries(app_tests PRIVATE ui uiplugin viewplugin machine warnings Qt6::Gui Qt6::Test)
 add_test(NAME app COMMAND app_tests)
+if(NOT WIN32) # The path would have a colon, which Qt takes for the end of it.
+  set_tests_properties(
+    app PROPERTIES ENVIRONMENT
+                   "QT_QPA_PLATFORM=offscreen:configfile=${CMAKE_CURRENT_SOURCE_DIR}/screens.json"
+  )
+endif()
 # Runs for as long as someone wants, best with a preset that sanitizes.
 add_executable(chaos chaos.cpp doctest.cpp)
 target_link_libraries(chaos PRIVATE machine warnings)

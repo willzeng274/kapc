@@ -48,6 +48,11 @@ constexpr double kLess = 0.5;
 // Unless it only takes a moment to empty. Then clearly more arrives than is sent.
 constexpr double kDraining = 1.2;
 constexpr auto kDrainWindow = 400ms;
+// Then the delay says nothing about what we send. But when as much as may be on its way
+// is, and less than this much of the rate arrives, that is all that the network carries.
+constexpr auto kCarriedPeriod = 1s;
+constexpr double kCarried = 0.75;
+constexpr double kAfterFull = 0.95;
 constexpr auto kTryEvery = 3s;
 constexpr auto kTryFor = 300ms;
 
@@ -135,12 +140,24 @@ void Rate::forgetOld(const Time now) {
       each->pop_front();
     }
   }
+  carried_ =
+      std::max(carried_, sizeOf(received_) / std::chrono::duration<double>{kDrainWindow}.count());
+  if (now - carriedSince_ >= kCarriedPeriod) {
+    carriedSince_ = now;
+    carriedBefore_ = std::exchange(carried_, 0);
+  }
   if (now - periodStart_ >= kPeriod) {
     periodStart_ = now;
     shortestBefore_ = shortest_;
     shortest_ = microseconds::max();
     shortestRoundTrip_ = microseconds::max();
   }
+}
+
+double Rate::sizeOf(const std::deque<Sent>& all) {
+  return std::accumulate(all.begin(), all.end(), 0.0, [](const double sum, const Sent& each) {
+    return sum + static_cast<double>(each.size);
+  });
 }
 
 microseconds Rate::usualTrip() const {
@@ -177,6 +194,10 @@ double Rate::arrivingPerSecond() const {
   return std::max(during(kArrivingWindow), during(kWindow));
 }
 
+double Rate::carried() const {
+  return std::max(carried_, carriedBefore_);
+}
+
 double Rate::sendingPerSecond() const {
   std::size_t size = 0;
   for (auto at = sent_.rbegin(); at != sent_.rend() && sent_.back().at - at->at <= kWindow; ++at) {
@@ -186,11 +207,6 @@ double Rate::sendingPerSecond() const {
 }
 
 bool Rate::isDraining() const {
-  const auto sizeOf = [](const std::deque<Sent>& all) {
-    return std::accumulate(all.begin(), all.end(), 0.0, [](const double sum, const Sent& each) {
-      return sum + static_cast<double>(each.size);
-    });
-  };
   return sizeOf(received_) > kDraining * sizeOf(sent_);
 }
 
@@ -219,7 +235,8 @@ void Rate::lookAtQueue(const microseconds standing, const Time now) {
   }
   // A file pauses a little after each lost packet, and goes on.
   emptySince_ = emptySince_.value_or(now);
-  if (isShared_ && now - *emptySince_ < kDrainWindow) {
+  // The delay of a far Wi-Fi changes all the time.
+  if (now - *emptySince_ < kDrainWindow) {
     return;
   }
   rateAtQueue_.reset();
@@ -307,7 +324,12 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     return;
   }
   if (isShared_) {
-    rate_ = std::min(rate_ * kStepAbove, kMost);
+    const bool isFull = now - heldBackAt_ <= kWindow && carried() < kCarried * rate_;
+    if (!isFull) {
+      rate_ = std::min(rate_ * kStepAbove, kMost);
+    } else if (now - slowedAt_ >= std::max<microseconds>(roundTrip, kDrainWindow)) {
+      slowTo(std::max(carried() * kAfterFull, rate_ * kMostAtOnce), now);
+    }
     changedAt_ = now;
     return;
   }

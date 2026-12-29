@@ -30,7 +30,7 @@ Updates::Updates(IsIdle isIdle, QObject* const parent)
   native_ = std::make_unique<Native>();
   native_->delegate.onReady = ^(void (^restart)(void)) {
     void (^kept)(void) = [restart copy];
-    install([kept] { kept(); });
+    setReady([kept] { kept(); });
   };
   native_->controller =
       [[SPUStandardUpdaterController alloc] initWithUpdaterDelegate:native_->delegate

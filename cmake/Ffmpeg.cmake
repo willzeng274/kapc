@@ -1,12 +1,12 @@
-# https://ffmpeg.org, GPL 3 in these builds. From the system on Linux, and a ready
-# build on Windows, where it is linked as a DLL.
+# https://ffmpeg.org, GPL 3 in these builds. From the system on Linux. On Windows only the parts that
+# kapc needs, linked as DLLs, as tools/ffmpeg-windows.Dockerfile makes them.
 add_library(ffmpeg INTERFACE)
 if(WIN32)
   include(FetchContent)
   FetchContent_Declare(
     ffmpeg_build
-    URL https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z
-    URL_HASH SHA256=6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7
+    URL https://github.com/willzeng274/kapc/releases/download/ffmpeg-9.1/ffmpeg-9.1-kapc-windows-x64.zip
+    URL_HASH SHA256=f1d268f92d50958e0fb0c672e561271e962c2c6716fb1f695e1a3a919d2a580a
   )
   FetchContent_MakeAvailable(ffmpeg_build)
   target_include_directories(ffmpeg SYSTEM INTERFACE "${ffmpeg_build_SOURCE_DIR}/include")

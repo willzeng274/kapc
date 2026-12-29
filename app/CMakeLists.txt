@@ -28,7 +28,7 @@ add_subdirectory(view)
 add_subdirectory(ui)
 
 qt_add_executable(kapc WIN32 MACOSX_BUNDLE ui/main.cpp)
-target_compile_definitions(kapc PRIVATE KAPC_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(kapc PRIVATE KAPC_VERSION="${KAPC_VERSION}")
 target_link_libraries(kapc PRIVATE ui uiplugin viewplugin SDL3::SDL3-static warnings)
 if(APPLE)
   # For others. A version that someone built stays as it is.
@@ -43,6 +43,7 @@ if(APPLE)
     kapc PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/package/Info.plist.in"
   )
 elseif(WIN32)
+  target_link_libraries(kapc PRIVATE kaplet_core) # Puts a newer version in place at the start.
   enable_language(RC)
   target_sources(kapc PRIVATE package/kapc.rc)
 endif()

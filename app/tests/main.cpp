@@ -5,7 +5,9 @@
 #include <QQuickStyle>
 
 int main(int count, char** arguments) {
-  qputenv("QT_QPA_PLATFORM", "offscreen"); // Nobody sees any of these windows.
+  if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) {
+    qputenv("QT_QPA_PLATFORM", "offscreen"); // Nobody sees any of these windows.
+  }
   const QGuiApplication application{count, arguments};
   QQuickStyle::setStyle(QStringLiteral("Basic"));
   // A mistake in QML only gives a warning, and then something does not work.

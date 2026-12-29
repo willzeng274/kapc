@@ -21,6 +21,20 @@ Nothing is allowed at first. Whoever wants to use the other computer presses **C
 
 Each device can be kept from the screen, the mouse, the keyboard, or the clipboard in its settings. Several people can use one computer at the same time, for example one with the mouse while another types. Nobody has to wait for a turn. Running commands and sharing this computer are off until someone allows them.
 
+## Calling
+
+Press **Call** next to a device. It rings there, and nobody hears anything before someone joins. Everyone joins muted and hears the others. The plus in the bar asks someone else into the call, and they do not have to know each other's computers.
+
+You can mute anyone for everyone, and only they can turn their microphone on again. Whoever leaves does not end the call for the others, but their computer has to stay on if the others were only connected through it. On Windows and Linux, whoever is in a call with you does not hear what plays on your computer meanwhile, because they would hear themselves in it.
+
+## Files
+
+A file goes on where it stopped, also after either computer started again. At the end both compare all of it, so it is complete or it is not there.
+
+## Games
+
+Some games hold the mouse and want to know how far it moves. While you use the other computer, press the mouse in the bar. Your pointer then stays where it is, until you press Control, Option, Command and Escape or go to another window. It does not work from a computer with Wayland.
+
 ## Stopping
 
 Control, Option, Command and Escape together stop everyone who uses the computer, also commands and ports, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.

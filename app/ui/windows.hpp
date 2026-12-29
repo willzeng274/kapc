@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QKeySequence>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
@@ -55,6 +56,8 @@ class FloatingWindow : public QQuickWindow {
   Q_PROPERTY(int row MEMBER row_ NOTIFY placeChanged) // From the edge, if there are several.
   Q_PROPERTY(QRect beside MEMBER beside_ NOTIFY placeChanged) // On the desktop.
   Q_PROPERTY(int above MEMBER above_ NOTIFY placeChanged)     // As elements::Window counts them.
+  // It is on the same screen as this one, if there is any.
+  Q_PROPERTY(QWindow* follows READ follows WRITE setFollows NOTIFY placeChanged)
   Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY floatingChanged)
 
 public:
@@ -68,6 +71,8 @@ public:
 
   [[nodiscard]] bool isFloating() const { return isFloating_; }
   void setFloating(bool on);
+  [[nodiscard]] QWindow* follows() const { return follows_; }
+  void setFollows(QWindow* window);
   // Where something in this window is on the desktop.
   Q_INVOKABLE [[nodiscard]] QRect placeOf(const QQuickItem* item) const;
 
@@ -83,16 +88,21 @@ private:
   // Where it belongs, until someone moves it.
   [[nodiscard]] QPoint origin() const;
   [[nodiscard]] QPoint corner() const; // Where it is now.
+  [[nodiscard]] QScreen* ownScreen() const;
+  void followScreen();
   void applyPlace();
 
   struct Native;
   std::unique_ptr<Native> native_;
   Place place_{};
   int row_{};
+  QPointer<QWindow> follows_;
+  QMetaObject::Connection ofScreen_;
   QRect beside_;
   int above_{};
   bool isFloating_{};
   bool wasMoved_{};
+  int shownWidth_{};
 };
 
 } // namespace ui

@@ -42,6 +42,7 @@ if(APPLE)
                                    "${sparkle_SOURCE_DIR}/Sparkle.framework")
 else()
   target_sources(ui PRIVATE planes_ffmpeg.cpp updates_other.cpp windows_other.cpp)
+  target_link_libraries(ui PRIVATE kaplet_core) # Gets newer versions.
 endif()
 qt_add_shaders(
   ui shaders

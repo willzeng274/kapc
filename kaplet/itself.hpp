@@ -13,8 +13,10 @@ void actForItself(char** arguments);
 inline constexpr const char* kMaySeeScreen = "--may-see-screen";
 // Whether starting again would help. Always false elsewhere.
 [[nodiscard]] bool wouldSeeScreen();
-// As if it was just started, without any arguments, in the same process and terminal. Only
-// returns if that fails.
+// Before anything can take the place of this program, so that startAgain finds what does.
+void rememberItself();
+// As if it was just started, without any arguments, in the same terminal. Only returns if that
+// fails.
 void startAgain();
 
 } // namespace kaplet

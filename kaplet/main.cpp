@@ -2,6 +2,7 @@
 #include "events.hpp"
 #include "itself.hpp"
 #include "update.hpp"
+#include "updater.hpp"
 
 #include <desk.hpp>
 #include <desktop/permission.hpp>
@@ -111,6 +112,7 @@ bool run(const Wish& wish) {
   kaplet::Conversation conversation{[&node](auto task) { node->tell(std::move(task)); }, write};
   app::Requests requests{desktop::needs, ask, write};
   std::vector<desktop::Permission> needed;
+  bool isQuiet = true;
   node = std::make_unique<app::NodeThread>(
       app::kPort, loaded.settings, app::loadTalks(folder / "messages"),
       app::Node::Parts{
@@ -119,6 +121,7 @@ bool run(const Wish& wish) {
                 tasks->add([&, view = std::move(view)] {
                   desk->set(view);
                   conversation.set(view);
+                  isQuiet = app::isQuiet(view);
                   needed = app::neededFor(view, true);
                 });
               },
@@ -172,6 +175,7 @@ bool run(const Wish& wish) {
   if (stopKey.works()) {
     write(std::string{kStopKeys} + " together stop everyone who uses this computer.");
   }
+  kaplet::Updater updater{write};
   bool isClosed = false;
   auto lookAt = net::Clock::now();
   while (isStopped == 0) {
@@ -185,6 +189,9 @@ bool run(const Wish& wish) {
     if (const auto now = net::Clock::now(); now >= lookAt) {
       lookAt = now + kLookAtPermissionsEvery;
       requests.look(needed);
+      if (updater.look(isQuiet, now)) {
+        return true;
+      }
       if (requests.isWaitingFor(desktop::Permission::seeScreen) && kaplet::wouldSeeScreen()) {
         write("It is allowed now. Starting again, because macOS wants that.");
         return true;
@@ -201,10 +208,17 @@ int main(const int count, char** const arguments) {
   if (count == 2 && std::string_view{arguments[1]} == kaplet::kMaySeeScreen) {
     return desktop::isAllowed(desktop::Permission::seeScreen) ? EXIT_SUCCESS : EXIT_FAILURE;
   }
-  if (count == 2 && std::string_view{arguments[1]} == "update") {
+  const std::string_view step = count == 3 ? arguments[2] : "";
+  const bool prepares = step == kaplet::kPrepare;
+  const bool applies = step == kaplet::kApply;
+  if (count >= 2 && std::string_view{arguments[1]} == "update" &&
+      (count == 2 || prepares || applies)) {
     try {
-      kaplet::update();
-      return EXIT_SUCCESS;
+      const auto folder = app::folder() / "update";
+      const bool didSomething = prepares  ? kaplet::prepare(folder)
+                                : applies ? kaplet::applyPrepared(folder)
+                                          : kaplet::update();
+      return didSomething && count == 3 ? kaplet::kUpdated : EXIT_SUCCESS;
     } catch (const std::exception& error) {
       std::cerr << "kaplet was not updated: " << error.what() << ".\n";
       return EXIT_FAILURE;
@@ -241,6 +255,7 @@ int main(const int count, char** const arguments) {
   if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
     std::cerr << "There is no sound: " << SDL_GetError() << '\n';
   }
+  kaplet::rememberItself();
   int result = EXIT_SUCCESS;
   bool startsAgain = false;
   try {

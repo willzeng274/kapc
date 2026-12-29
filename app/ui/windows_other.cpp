@@ -1,5 +1,9 @@
 #include "windows.hpp"
 
+#include <QGuiApplication>
+#include <QScreen>
+
+#include <algorithm>
 #include <utility>
 
 namespace ui {
@@ -36,8 +40,7 @@ void FloatingWindow::setFloating(const bool on) {
     return;
   }
   isFloating_ = on;
-  wasMoved_ = false;
-  applyPlace();
+  followScreen();
   setVisible(on);
   emit floatingChanged();
 }
@@ -48,9 +51,18 @@ QPoint FloatingWindow::corner() const {
 
 void FloatingWindow::applyPlace() {
   setFlag(Qt::WindowTransparentForInput, place_ == Beside || place_ == At);
-  if (!wasMoved_) {
-    setPosition(origin());
+  auto next = origin();
+  if (wasMoved_) { // Around the same middle, as far as there is room.
+    const auto* const there = QGuiApplication::screenAt(geometry().center());
+    const auto room = (there != nullptr ? there : ownScreen())->availableGeometry();
+    const auto within = [](const int at, const int size, const int start, const int whole) {
+      return std::clamp(at, start, std::max(start, start + whole - size));
+    };
+    next = {within(x() + (shownWidth_ - width()) / 2, width(), room.x(), room.width()),
+            within(y(), height(), room.y(), room.height())};
   }
+  shownWidth_ = width();
+  setPosition(next);
 }
 
 void FloatingWindow::startMove() {

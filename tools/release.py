@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Make the version in CMakeLists.txt available to others. Run it on a Mac.
 
-  tools/release.py           build, sign and check it, and stop there
-  tools/release.py --publish the same, and publish it on GitHub
+  tools/release.py                  build, sign and check it, and stop there
+  tools/release.py --publish        the same, and publish it on GitHub
+  tools/release.py --beta           a beta, with the number of commits behind the version
+  tools/release.py --beta --publish the same. Everyone who has a beta gets it within an hour
 
-It takes the packages for Linux from build/packages, where tools/linux.Dockerfile puts them.
+It takes the packages for Linux from build/packages, where tools/linux.Dockerfile puts them. With
+--build-arg BETA=<number> they are for that beta.
 
 It needs Qt from its own installer with the part for LLVM-MinGW, Zig and Wine, and in the keychain
 a Developer ID and the key for updates. macOS only opens what Apple has checked without a warning.
@@ -14,6 +17,7 @@ For that, once:
 """
 import base64
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -66,9 +70,9 @@ def check_by_apple(*files):
             run("xcrun", "stapler", "staple", file)
 
 
-def build_mac(version):
+def build_mac(version, beta):
     """The image with kapc, and kaplet alone."""
-    run("cmake", "--preset", "publish", f"-DKAPC_SIGN_AS={identity()}", f"-DCMAKE_PREFIX_PATH={qt() / 'macos'}")
+    run("cmake", "--preset", "publish", f"-DKAPC_BETA={beta}", f"-DKAPC_SIGN_AS={identity()}", f"-DCMAKE_PREFIX_PATH={qt() / 'macos'}")
     run("cmake", "--build", "--preset", "publish", "--target", "package", "package-kaplet")
     image = (MAC / f"kapc-{version}-Darwin.dmg").rename(OUT / f"kapc-{version}.dmg")
     kaplet = (MAC / f"kaplet-{version}.zip").rename(OUT / f"kaplet-{version}-macos-arm64.zip")
@@ -76,8 +80,8 @@ def build_mac(version):
     return image, kaplet
 
 
-def build_windows(version):
-    run("cmake", "--preset", "publish-windows", f"-DCMAKE_PREFIX_PATH={qt() / 'llvm-mingw_64'}", f"-DQT_HOST_PATH={qt() / 'macos'}")
+def build_windows(version, beta=""):
+    run("cmake", "--preset", "publish-windows", f"-DKAPC_BETA={beta}", f"-DCMAKE_PREFIX_PATH={qt() / 'llvm-mingw_64'}", f"-DQT_HOST_PATH={qt() / 'macos'}")
     run("cmake", "--build", "--preset", "publish-windows", "--target", "package")
     return (WINDOWS / f"kapc-{version}-win64.zip").rename(OUT / f"kapc-{version}-windows-x64.zip")
 
@@ -110,30 +114,45 @@ def write_list(version, files):
     (OUT / "versions.txt.sig").write_bytes(base64.b64decode(signature))
 
 
+def remove_old_betas():
+    """The last few are enough, in case the newest has a mistake."""
+    kept = 5
+    releases = json.loads(output("gh", "release", "list", "--limit", 100, "--json", "tagName,createdAt"))
+    betas = sorted((each for each in releases if "-beta." in each["tagName"]), key=lambda each: each["createdAt"])
+    for each in betas[:-kept]:
+        run("gh", "release", "delete", each["tagName"], "--cleanup-tag", "--yes")
+
+
 def main():
-    publishes = sys.argv[1:] == ["--publish"]
-    if sys.argv[1:] and not publishes:
+    wishes = set(sys.argv[1:])
+    if wishes - {"--publish", "--beta"}:
         sys.exit(__doc__)
+    publishes = "--publish" in wishes
     version = re.search(r"project\(kapc VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text())[1]
-    tag = f"v{version}"
+    beta = output("git", "rev-list", "--count", "HEAD") if "--beta" in wishes else ""
+    tag = f"v{version}-beta.{beta}" if beta else f"v{version}"
+    version = f"{version}.{beta}" if beta else version
     if publishes and output("git", "status", "--porcelain"):
         sys.exit("Commit everything first, so that the version is what is in the repository.")
     if tag in output("git", "tag").split():
-        sys.exit(f"{tag} exists already. Change the version in CMakeLists.txt.")
+        sys.exit(f"{tag} exists already.")
 
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.iterdir():
         old.unlink()
-    image, kaplet = build_mac(version)
+    image, kaplet = build_mac(version, beta)
     write_appcast(image, tag)
-    files = {"macos-arm64": kaplet, "windows-x64": build_windows(version), **dict(linux_packages(version))}
+    files = {"macos-arm64": kaplet, "windows-x64": build_windows(version, beta), **dict(linux_packages(version))}
     write_list(version, files)
     print(f"{version} is ready in {OUT}, for {', '.join(files)}.")
 
     if publishes:
         run("git", "tag", "--sign", tag, "--message", tag)
         run("git", "push", "origin", "HEAD", tag)
-        run("gh", "release", "create", tag, *sorted(OUT.iterdir()), "--title", version, "--generate-notes")
+        notes = ["--notes", "A beta. Whoever has one gets the next by itself."] if beta else ["--generate-notes"]
+        # The programs look at the latest one, also for a beta.
+        run("gh", "release", "create", tag, *sorted(OUT.iterdir()), "--title", tag.removeprefix("v"), "--latest", *notes)
+        remove_old_betas()
 
 
 if __name__ == "__main__":

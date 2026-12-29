@@ -13,7 +13,7 @@
 #include <memory>
 #include <optional>
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
 #include <input/key_grab.hpp>
 #endif
 
@@ -115,7 +115,7 @@ private:
   // Where the keys go. Only changes while there is no grab, which uses another thread.
   view::Device::Controller keysTo_;
   std::unique_ptr<app::Keyboard> keyboard_;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(_WIN32)
   std::unique_ptr<input::KeyGrab> grab_;
 #endif
 };

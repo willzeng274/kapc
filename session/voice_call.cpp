@@ -5,8 +5,10 @@
 #include <journal/journal.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iterator>
+#include <utility>
 
 namespace session {
 namespace {
@@ -288,6 +290,7 @@ void VoiceCall::onDatagram(const net::Key& from, const net::ByteView data) {
     return;
   }
   if (const auto sound = kapb::decode<Sound>(data); sound && sound->source == Source::call) {
+    ++arrived_;
     sound_->give(known->second.sound, {.number = sound->number,
                                        .sound = {sound->sound.begin(), sound->sound.end()},
                                        .before = {sound->before.begin(), sound->before.end()}});
@@ -347,6 +350,21 @@ net::Time VoiceCall::openCircle(const net::Time now) {
   return at;
 }
 
+// To find out later why someone was not heard.
+void VoiceCall::note(const net::Time now) {
+  constexpr auto kNoteEvery = 1s;
+  if (now < noteAt_ || !journal::isDetailed()) {
+    return;
+  }
+  noteAt_ = now + kNoteEvery;
+  journal::write("call", {{"others", view().others.size()},
+                          {"muted", isMuted_},
+                          {"speaks", speaks_},
+                          {"microphone_percent", std::lround(sound_->loudest() * 100)},
+                          {"packets_in", std::exchange(arrived_, 0)},
+                          {"packets_out", std::exchange(left_, 0)}});
+}
+
 net::Time VoiceCall::update(const net::Time now) {
   auto next = net::Time::max();
   for (auto each = others_.begin(); each != others_.end();) {
@@ -386,9 +404,11 @@ net::Time VoiceCall::update(const net::Time now) {
                                                 .before = packet.before},
                                           data)) {
         link->sendDatagram(std::move(data));
+        ++left_;
       }
     }
     speaks_ = isIn_ && !isMuted_ && sound_->isSpeaking();
+    note(now);
   }
   if (now < tellAt_) {
     return std::min(next, tellAt_);

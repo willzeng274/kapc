@@ -55,4 +55,8 @@ TEST_CASE("versions are compared by their numbers") {
   CHECK(kaplet::isNewer("1.0", "0.9.9"));
   CHECK(!kaplet::isNewer("0.1.0", "0.1.0"));
   CHECK(!kaplet::isNewer("0.1.0", "0.2.0"));
+  CHECK(kaplet::isNewer("0.1.0.7", "0.1.0")); // A beta.
+  CHECK(kaplet::isNewer("0.1.0.10", "0.1.0.9"));
+  CHECK(!kaplet::isNewer("0.1.0.9", "0.1.0.9"));
+  CHECK(kaplet::isNewer("0.1.1", "0.1.0.9"));
 }

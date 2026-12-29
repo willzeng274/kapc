@@ -4,5 +4,7 @@
   <string>4gQHCY891KJsbGG5grak4BamvUWZca+vB+DhEIlYMCE=</string>
   <key>SUEnableAutomaticChecks</key>
   <true/>
+  <key>SUScheduledCheckInterval</key>
+  <integer>3600</integer>
   <key>SUAutomaticallyUpdate</key>
   <true/>

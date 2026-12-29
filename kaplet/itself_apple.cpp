@@ -68,6 +68,8 @@ bool wouldSeeScreen() {
          WEXITSTATUS(status) == 0;
 }
 
+void rememberItself() {} // Its place stays the same.
+
 void startAgain() {
   std::string name{"kaplet"};
   std::array<char*, 2> arguments{name.data(), nullptr};

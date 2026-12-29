@@ -26,6 +26,20 @@ std::vector<Permission> neededFor(const View& view, const bool early) {
   return needed;
 }
 
+bool isQuiet(const View& view) {
+  const auto& call = view.call;
+  return !call.isIn && !call.ringing && call.calling.empty() &&
+         std::ranges::none_of(view.computers, [](const auto& computer) {
+           using session::Access;
+           return computer.use || computer.theirs == Access::asked ||
+                  computer.theirs == Access::allowed || !computer.commands.empty() ||
+                  !computer.openPorts.empty() ||
+                  std::ranges::any_of(computer.files, [](const auto& file) {
+                    return file.state == session::FileState::moving;
+                  });
+         });
+}
+
 Requests::Requests(Needs needs, Ask ask, Write write)
     : needs_{std::move(needs)}, ask_{std::move(ask)}, write_{std::move(write)} {}
 

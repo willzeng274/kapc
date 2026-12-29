@@ -14,6 +14,8 @@ namespace app {
 // What the system has to allow for those who use this computer now, the most important
 // first. With early, also for those who may do it at any time.
 [[nodiscard]] std::vector<desktop::Permission> neededFor(const View& view, bool early);
+// Whether this program could start again without disturbing anyone.
+[[nodiscard]] bool isQuiet(const View& view);
 
 // Asks the system for what other computers may do here, once it is needed, and for one
 // thing at a time. Otherwise someone finds several windows on top of each other.
