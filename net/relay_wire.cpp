@@ -2,11 +2,14 @@
 
 #include <net/relay_wire.hpp>
 
+#include <journal/journal.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <deque>
 #include <mutex>
+#include <string_view>
 #include <utility>
 
 namespace net {
@@ -35,9 +38,10 @@ Address toAddress(const ByteView bytes) {
 
 // Filled by the thread of the tunnel.
 struct RelayWire::Arrivals {
-  mutable std::mutex mutex; // For the next two.
+  mutable std::mutex mutex; // For the next three.
   std::deque<Received> packets;
   std::optional<Address> own;
+  std::optional<Problem> problem;
   std::atomic<bool> isClosed{};
   std::atomic<bool> isAsked{}; // By wake, and not by a packet.
 };
@@ -55,6 +59,29 @@ std::optional<Address> RelayWire::address() const {
   return arrivals_->own;
 }
 
+std::optional<RelayWire::Problem> RelayWire::problem() const {
+  const std::scoped_lock lock{arrivals_->mutex};
+  return arrivals_->problem;
+}
+
+// On the thread of the tunnel.
+void RelayWire::onClosed(const TunnelEnd end) {
+  constexpr std::array<std::string_view, 4> kNames{"lost", "unreachable", "crowded", "full"};
+  const auto next = end == TunnelEnd::crowded ? Problem::crowded
+                    : end == TunnelEnd::full  ? Problem::full
+                                              : Problem::unreachable;
+  {
+    const std::scoped_lock lock{arrivals_->mutex};
+    arrivals_->own.reset();
+    // Otherwise the journal would grow with every try.
+    if (std::exchange(arrivals_->problem, next) != next || end == TunnelEnd::lost) {
+      journal::write("relay_closed", {{"why", kNames.at(static_cast<std::size_t>(end))}});
+    }
+  }
+  arrivals_->isClosed = true;
+  wire_->wake();
+}
+
 void RelayWire::connect() {
   arrivals_->isClosed = false;
   tunnel_ = openTunnel(relay_.url,
@@ -68,6 +95,8 @@ void RelayWire::connect() {
                                 const std::scoped_lock lock{arrivals.mutex};
                                 if (!arrivals.own) {
                                   arrivals.own = address; // The first answer.
+                                  arrivals.problem.reset();
+                                  journal::write("relay_connected", {});
                                 } else if (arrivals.packets.size() < kMostArrived) {
                                   message.erase(message.begin(), message.begin() + kAddressSize);
                                   arrivals.packets.push_back({address, std::move(message)});
@@ -75,15 +104,7 @@ void RelayWire::connect() {
                               }
                               wire_->wake();
                             },
-                        .onClosed =
-                            [this, &arrivals = *arrivals_] {
-                              {
-                                const std::scoped_lock lock{arrivals.mutex};
-                                arrivals.own.reset();
-                              }
-                              arrivals.isClosed = true;
-                              wire_->wake();
-                            }});
+                        .onClosed = [this](const TunnelEnd end) { onClosed(end); }});
   tunnel_->send({relay_.secret.begin(), relay_.secret.end()});
 }
 
@@ -114,6 +135,7 @@ void RelayWire::meetAt(const std::string& url) {
   {
     const std::scoped_lock lock{arrivals_->mutex};
     arrivals_->own.reset();
+    arrivals_->problem.reset();
   }
   tryAgainAt_ = {};
   tryAgainAfter_ = kTryAgainAtFirst;

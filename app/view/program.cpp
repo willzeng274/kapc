@@ -1,5 +1,7 @@
 #include "program.hpp"
 
+#include "../here.hpp"
+
 #include <algorithm>
 #include <set>
 
@@ -86,6 +88,7 @@ void Program::set(const app::View& view) {
   preferences_.set(view.settings);
   std::vector<Device*> devices;
   std::vector<Device*> users;
+  bool isActive = false;
   strangers_.clear();
   question_ = questions_.next(view);
   Device* used = nullptr;
@@ -107,6 +110,7 @@ void Program::set(const app::View& view) {
     if (device->usesUs()) {
       users.push_back(device);
     }
+    isActive |= device->isActive();
     used = computer.use && used == nullptr ? device : used;
     const bool asks = question_ && question_->key == computer.key;
     device->setQuestion(asks ? toQuestion(question_->what) : Device::Question::Nothing);
@@ -125,7 +129,8 @@ void Program::set(const app::View& view) {
   updateNearby();
   const bool isUsed = !users.empty();
   if (used != used_ || isUsed != isUsed_ || asking != asking_ || pairing != pairing_ ||
-      view.isClosed != isStopped_) {
+      view.isClosed != isStopped_ || isActive != isActive_) {
+    isActive_ = isActive;
     isStopped_ = view.isClosed;
     used_ = used;
     isUsed_ = isUsed;
@@ -226,6 +231,20 @@ void Program::setStopped(const bool on) {
          : tr("Others can use this computer again."));
 }
 
+bool Program::toggleInput() {
+  const auto& users = users_.rows();
+  if (users.empty()) {
+    return false;
+  }
+  const bool keeps = !std::ranges::all_of(users, &Device::keepsInput);
+  for (auto* const user : users) {
+    user->setKeepsInput(keeps);
+  }
+  say(keeps ? tr("Only you can use the mouse and keyboard now.")
+            : tr("Others can use the mouse and keyboard again."));
+  return true;
+}
+
 bool Program::act(const app::Action action) {
   auto* const user = users_.rows().empty() ? nullptr : users_.rows().front();
   switch (action) {
@@ -243,8 +262,8 @@ bool Program::act(const app::Action action) {
       used_->setHoldsMouse(false); // First of all, everyone gets their own mouse back.
     } else if (used_ != nullptr) {
       used_->setControls(!used_->controls());
-    } else if (user != nullptr) {
-      user->takeBack();
+    } else {
+      return toggleInput();
     }
     break;
   case app::Action::pause:
@@ -287,6 +306,13 @@ void Program::look(const bool active) {
 void Program::pair(const QString& text) {
   const auto written = text.trimmed().toStdString();
   if (const auto invitation = session::toInvitation(written)) {
+    const auto ours = app::relayForOthers(preferences_.settings().relay);
+    if (!invitation->relay.empty() && invitation->relay != ours) {
+      return say(tr("This invitation needs the relay %1. Enter it in the settings under Relay for "
+                    "invitations, and paste the invitation again.")
+                     .arg(QString::fromStdString(invitation->relay)),
+                 MessageKind::Problem);
+    }
     tell_([invitation = *invitation](app::Node& node) { node.join(invitation); });
   } else if (written.starts_with(session::kInvitationStart)) {
     say(tr("This invitation is not complete. Copy all of it."), MessageKind::Problem);

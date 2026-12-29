@@ -19,7 +19,7 @@ public:
 
   void set(const app::View& view);
   void on(const app::Notice& notice);
-  // One line that the person wrote.
+  // One line that the person wrote. Other than answers there are stop and start, for everyone.
   void answer(const std::string& line);
   // Nobody is there any more, so every question is answered with no.
   void leave();

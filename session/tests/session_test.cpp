@@ -169,11 +169,18 @@ TEST_CASE("the computer that is used can end a part of it") {
   test.b.controller().take(test.both.b.link());
   REQUIRE(test.both.runUntil([&] { return test.taking == 1 && test.a.isControlled(); }));
 
-  test.a.takeBack(test.both.a.link());
+  test.a.keepInput(true, test.both.a.link());
   CHECK(!test.a.isControlled());
   CHECK(test.taking == 1);
   CHECK(test.both.runUntil([&] { return test.pointer; }));
-  CHECK(test.both.runUntil([&] { return test.b.tookBack(); }));
+  CHECK(test.both.runUntil([&] { return test.b.controller().allowed() == false; }));
+  // The other one cannot take it again by itself.
+  test.b.controller().take(test.both.b.link());
+  CHECK(!test.both.runUntil([&] { return test.a.isControlled(); }));
+  CHECK(!test.a.wantsInput()); // And nobody is asked, because the answer is known.
+  test.a.keepInput(false, test.both.a.link());
+  CHECK(test.both.runUntil(
+      [&] { return test.a.isControlled() && test.b.controller().allowed() == true; }));
   test.a.stopShowing(test.both.a.link());
   CHECK(test.taking == 0);
   CHECK(test.both.runUntil([&] { return test.b.stoppedShowing(); }));

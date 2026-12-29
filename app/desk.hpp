@@ -6,10 +6,12 @@
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
+#include <desktop/wifi.hpp>
 #include <video/screen.hpp>
 
 #include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,6 +31,8 @@ public:
   void write(const clipboard::Content& content) { clipboard_.write(content); }
 
 private:
+  void lookAtWifi(net::Time now);
+
   NodeThread& node_;
   const Screens findScreens_;
   bool wantsScreen_{};
@@ -49,6 +53,8 @@ private:
   };
   std::optional<Condition> condition_;
   net::Time lookAtDesktopAt_{};
+  net::Time lookAtWifiAt_{};
+  std::future<std::optional<desktop::Wifi>> wifi_; // Ends before the rest does.
 };
 
 } // namespace app

@@ -64,6 +64,7 @@ struct About {
   bool isClosed{};
   std::string working{}; // The program that uses it now, and in which app. Empty if none does.
   bool waits{};          // That one, for a person who has what it was using.
+  bool isOnSlowWifi{};   // 2.4 GHz, where 5 GHz would mostly be faster.
   bool operator==(const About&) const = default;
 };
 
@@ -154,7 +155,10 @@ public:
   [[nodiscard]] const Pause& pausedForThem() const { return pausedForThem_; }
   // They stay allowed to start again.
   void stopShowing(net::Link& link);
-  void takeBack(net::Link& link);
+  // Keeps the mouse and the keyboard for whoever sits here, until it is off again. Then the other
+  // computer goes on, if it still wants to.
+  void keepInput(bool on, net::Link& link);
+  [[nodiscard]] bool keepsInput() const { return keepsInput_; }
 
   // ---- how they are ----
 
@@ -225,6 +229,7 @@ private:
   May may_;
   std::optional<About> about_;
   std::optional<About> told_;
+  bool keepsInput_{};
   std::optional<Introduction> introduction_;
   std::optional<std::vector<net::Address>> reach_;
   Pause paused_;

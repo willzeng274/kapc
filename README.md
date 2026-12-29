@@ -8,7 +8,9 @@ Use one computer from another, with its screen, sound, files and clipboard. An A
 
 ## Install
 
-There is no download yet. You need CMake, Ninja and Qt 6.8, and [Building](docs/building.md) says what else.
+Download the latest beta for macOS, Windows or Debian from [Releases](https://github.com/willzeng274/kapc/releases/latest).
+
+To build it yourself, you need CMake, Ninja and Qt 6.8, and [Building](docs/building.md) says what else.
 
 ```sh
 git clone https://github.com/willzeng274/kapc && cd kapc

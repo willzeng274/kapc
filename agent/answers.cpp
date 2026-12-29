@@ -84,7 +84,7 @@ json describe(const app::Computer& device) {
           std::to_string(*status.battery) + (status.isCharging ? "% charging" : "%");
     }
     if (about->isClosed) {
-      result["stopped"] = "Someone there pressed the stop key. Ask them before you try again.";
+      result["stopped"] = "Someone there stopped everyone. Ask them before you try again.";
     }
     result["allows"] = {{"screen", toText(about->screen)},
                         {"input", toText(about->input)},

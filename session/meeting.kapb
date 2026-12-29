@@ -37,4 +37,5 @@ message Invitation = 7 {
   key: u8[32]              # Of the computer that invites.
   secret: u8[32]
   addresses: string<1024>  # One on each line.
+  added relay: string<255> # Where both meet. Not said if that is the usual one.
 }

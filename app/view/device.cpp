@@ -192,7 +192,15 @@ QString Device::whyDark() const {
 }
 
 QString Device::trouble() const {
-  const auto& [what, amount] = computer_.trouble;
+  const auto& [what, amount, slowWifiHere, slowWifiThere] = computer_.trouble;
+  const bool isSlow = what == app::Trouble::What::narrow || what == app::Trouble::What::late;
+  if (isSlow && slowWifiHere) {
+    return slowWifiThere ? tr("Slow: both are on 2.4 GHz Wi-Fi, try 5 GHz")
+                         : tr("Slow: you are on 2.4 GHz Wi-Fi, try 5 GHz");
+  }
+  if (isSlow && slowWifiThere) {
+    return tr("Slow: 2.4 GHz Wi-Fi on %1").arg(name());
+  }
   switch (what) {
   case app::Trouble::What::none:
     return {};
@@ -377,8 +385,8 @@ void Device::yield(const bool on) {
 void Device::takeOver(const bool on) {
   tell_([key = key_, on](app::Node& node) { node.takeOver(key, on); });
 }
-void Device::takeBack() {
-  tell_([key = key_](app::Node& node) { node.takeBack(key); });
+void Device::setKeepsInput(const bool on) {
+  tell_([key = key_, on](app::Node& node) { node.keepInput(key, on); });
 }
 
 void Device::enter(const QString& code) {

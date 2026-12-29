@@ -7,7 +7,6 @@
 #include <desk.hpp>
 #include <desktop/permission.hpp>
 #include <here.hpp>
-#include <input/stop_key.hpp>
 #include <journal/journal.hpp>
 #include <requests.hpp>
 #include <run.hpp>
@@ -40,12 +39,6 @@ constexpr std::string_view kUsage =
     "kaplet pair <host>         the same, and pair with a code first\n"
     "kaplet invite [address]    the same, and invite another computer first\n"
     "kaplet update              get the newest version\n";
-
-#ifdef __APPLE__
-constexpr std::string_view kStopKeys = "Control, Option, Command and Escape";
-#else
-constexpr std::string_view kStopKeys = "Control, Alt, Windows and Escape";
-#endif
 
 volatile std::sig_atomic_t isStopped = 0;
 
@@ -147,13 +140,21 @@ bool run(const Wish& wish) {
           .takesCalls = false});
   desk = std::make_unique<app::Desk>(*node);
 
-  std::cout << "This computer is " << loaded.settings.name << ". Control and C ends kaplet.\n";
+  std::cout << "This computer is " << loaded.settings.name
+            << ". Type stop to stop everyone who uses it. "
+               "Control and C ends kaplet.\n";
   node->tell([wish, name = app::computerName(), write](app::Node& each) {
     if (!wish.pairWith.empty()) {
       each.pair(wish.pairWith);
     }
     if (wish.join) {
-      each.join(*wish.join);
+      const auto& relay = wish.join->relay;
+      if (relay.empty() || relay == app::relayForOthers(each.settings().relay)) {
+        each.join(*wish.join);
+      } else {
+        write("This invitation needs another relay. Start kaplet with KAPC_RELAY=" + relay +
+              " and the same invitation.");
+      }
     }
     if (wish.invites) {
       each.invite({wish.address.empty() ? name + ".local" : wish.address}, kInvitedFor,
@@ -171,21 +172,10 @@ bool run(const Wish& wish) {
     tasks->add([&conversation] { conversation.leave(); });
   }}.detach();
 
-  input::StopKey stopKey;
-  if (stopKey.works()) {
-    write(std::string{kStopKeys} + " together stop everyone who uses this computer.");
-  }
   kaplet::Updater updater{write};
-  bool isClosed = false;
   auto lookAt = net::Clock::now();
   while (isStopped == 0) {
     tasks->run();
-    if (stopKey.wasPressed()) {
-      isClosed = !isClosed;
-      node->tell([isClosed](app::Node& each) { each.close(isClosed); });
-      write(isClosed ? "Stopped. Nobody can use this computer until you press the same keys again."
-                     : "Others can use this computer again.");
-    }
     if (const auto now = net::Clock::now(); now >= lookAt) {
       lookAt = now + kLookAtPermissionsEvery;
       requests.look(needed);

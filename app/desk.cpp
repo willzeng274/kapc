@@ -1,6 +1,7 @@
 #include "desk.hpp"
 
 #include <desktop/permission.hpp>
+#include <journal/journal.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -12,6 +13,7 @@ using namespace std::chrono_literals;
 
 constexpr auto kLookAfterDesktop = 1000ms;
 constexpr auto kLookAfterClipboard = 200ms;
+constexpr auto kLookAfterWifi = 30s;
 
 } // namespace
 
@@ -63,7 +65,30 @@ std::chrono::milliseconds Desk::look() {
       node.setStatus(condition.status, condition.seesScreen, condition.usesInput);
     });
   }
+  if (isSharing) {
+    lookAtWifi(now);
+  }
   return next;
+}
+
+void Desk::lookAtWifi(const net::Time now) {
+  if (wifi_.valid() && wifi_.wait_for(0s) == std::future_status::ready) {
+    const auto wifi = wifi_.get();
+    constexpr int kSlow = 2;
+    node_.tell(
+        [isSlow = wifi && wifi->gigahertz == kSlow](Node& node) { node.setSlowWifi(isSlow); });
+    if (wifi && journal::isDetailed()) {
+      journal::write("wifi", {{"channel", wifi->channel},
+                              {"ghz", wifi->gigahertz},
+                              {"signal_dbm", wifi->signal},
+                              {"noise_dbm", wifi->noise},
+                              {"mbps", wifi->megabits}});
+    }
+  }
+  if (!wifi_.valid() && now >= lookAtWifiAt_) {
+    lookAtWifiAt_ = now + kLookAfterWifi;
+    wifi_ = std::async(std::launch::async, desktop::currentWifi); // The system can take its time.
+  }
 }
 
 } // namespace app

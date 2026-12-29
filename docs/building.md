@@ -26,6 +26,6 @@ macOS asks again what kapc may do after each update, unless it is signed. For th
 
 ## Releases
 
-`tools/release.py --publish` makes the version in `CMakeLists.txt` available to others, for macOS, Windows and Debian. With `--beta` it gets a number that is higher each time. Its first lines say what it needs.
+`tools/release.py --publish notes.md` publishes the version in `CMakeLists.txt` for macOS, Windows and Debian. The file has the list of changes in Markdown, and the script adds the installation steps. With `--beta` it gets a number that is higher each time. Its first lines say what it needs.
 
 kapc looks for a new version every hour, and only takes what is signed with our key. It starts the new one when someone presses **Restart to update**, or with its next start. `kaplet` has no window, so it starts again by itself while nobody uses that computer. On Debian `kapc-update.timer` puts new versions in place, and `sudo systemctl disable --now kapc-update.timer` ends that.

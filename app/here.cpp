@@ -1,10 +1,13 @@
 #include "here.hpp"
 
+#include <net/address.hpp>
 #include <net/outside_wire.hpp>
+#include <net/tailnet_wire.hpp>
 
 #include <array>
 #include <cstdlib>
 #include <sstream>
+#include <string_view>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -35,12 +38,35 @@ fs::path folder() {
 #endif
 }
 
+namespace {
+
+constexpr std::string_view kUsualRelay = "https://relay.awz.run/";
+
+std::string hostOf(std::string_view url) {
+  const auto scheme = url.find("://");
+  url.remove_prefix(scheme == std::string_view::npos ? 0 : scheme + 3);
+  return net::split(std::string{url.substr(0, url.find('/'))}).host;
+}
+
+} // namespace
+
+std::string relayForOthers(const std::string& ofSettings) {
+  const auto url = relay(ofSettings);
+  const auto host = hostOf(url);
+  const auto address =
+      net::toAddress(host.find(':') == std::string::npos ? host + ":1" : "[" + host + "]:1");
+  const bool isOnlyHere = host == "localhost" || host.ends_with(".local") ||
+                          net::isInTailnet(host) ||
+                          (address && (net::isPrivate(*address) || net::isLoopback(*address)));
+  return isOnlyHere || host == hostOf(kUsualRelay) ? std::string{} : url;
+}
+
 std::string relay(const std::string& ofSettings) {
   if (!ofSettings.empty()) {
     return ofSettings;
   }
   const char* const other = std::getenv("KAPC_RELAY");
-  return other == nullptr ? "https://relay.awz.run/" : other;
+  return other == nullptr ? std::string{kUsualRelay} : other;
 }
 
 std::vector<std::string> stunServers() {

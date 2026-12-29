@@ -127,7 +127,7 @@ session::Order Devices::run(const std::string& device, const session::CommandId&
     throw Problem{device + " is not online."};
   }
   if (there.about && there.about->isClosed) {
-    throw Problem{"Someone at " + device + " pressed the stop key. Ask them before you try again."};
+    throw Problem{"Someone at " + device + " stopped everyone. Ask them before you try again."};
   }
   const auto waiting = waiting_.insert(waiting_.end(), Waiting{.id = id});
   const auto& order = waiting->order;

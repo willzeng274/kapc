@@ -7,7 +7,8 @@ using session::Invitation;
 TEST_CASE("an invitation can be passed on as a text") {
   const Invitation invitation{.key = net::makeKeyPair().open,
                               .secret = net::makeKeyPair().secret,
-                              .addresses = {"mini.local", "fd7a:115c:a1e0::1", "10.0.0.7"}};
+                              .addresses = {"mini.local", "fd7a:115c:a1e0::1", "10.0.0.7"},
+                              .relay = "https://relay.example.org/"};
   const auto text = session::toText(invitation);
   CHECK(text.starts_with("kaplet:"));
   CHECK(session::toInvitation(text) == invitation);

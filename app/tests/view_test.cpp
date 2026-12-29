@@ -99,8 +99,9 @@ TEST_CASE("the windows show how two computers pair and use each other") {
   SUBCASE("the mouse and keyboard") {
     CHECK(two.eventually([&] { return user.controlsUs() && used.controls(); }));
     CHECK(two.desk.program.act(app::Action::control));
-    CHECK(two.eventually([&] { return !user.controlsUs() && !used.controls(); }));
-    CHECK(two.laptop.program.act(app::Action::control));
+    CHECK(two.eventually(
+        [&] { return user.keepsInput() && !user.controlsUs() && !used.mayControl(); }));
+    CHECK(two.desk.program.act(app::Action::control)); // Only from here.
     CHECK(two.eventually([&] { return user.controlsUs() && used.controls(); }));
   }
   SUBCASE("another screen") {

@@ -5,6 +5,7 @@ target_link_libraries(machine PUBLIC core world PRIVATE warnings)
 add_executable(
   app_tests
   main.cpp
+  here_test.cpp
   node_test.cpp
   node_thread_test.cpp
   person.cpp

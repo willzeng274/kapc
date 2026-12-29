@@ -61,9 +61,21 @@ Application::Application(Options options)
   connect(&program_, &view::Program::logAsked, this, &Application::saveLog);
   inviteTimer_.setSingleShot(true);
   connect(&inviteTimer_, &QTimer::timeout, &program_, [this] {
-    program_.say(tr("No invitation yet, because relay.awz.run cannot be reached. Check the "
-                    "internet connection."),
-                 view::Program::MessageKind::Problem);
+    using Problem = net::RelayWire::Problem;
+    const auto host =
+        QUrl{QString::fromStdString(app::relay(program_.preferences()->settings().relay))}.host();
+    const auto problem = node_->relayProblem();
+    program_.say(
+        problem == Problem::crowded
+            ? tr("No invitation yet: too many computers in your network use %1, or they "
+                 "connect too often. Try again in a minute.")
+                  .arg(host)
+        : problem == Problem::full
+            ? tr("No invitation yet: %1 is full. Try again later, or set another relay.").arg(host)
+            : tr("No invitation yet: %1 cannot be reached. Check your internet "
+                 "connection, or the relay in the settings.")
+                  .arg(host),
+        view::Program::MessageKind::Problem);
   });
   connect(&lookTimer_, &QTimer::timeout, this, &Application::look);
   look();
@@ -137,7 +149,8 @@ void Application::invite() {
     return;
   }
   inviteTimer_.start(kPatience);
-  node_->inviteAnyone(kGoodFor, [this](const session::Invitation& invitation) {
+  node_->inviteAnyone(kGoodFor, [this](session::Invitation invitation) {
+    invitation.relay = app::relayForOthers(program_.preferences()->settings().relay);
     QMetaObject::invokeMethod(this, [this, text = session::toText(invitation)] {
       inviteTimer_.stop();
       QGuiApplication::clipboard()->setText(QString::fromStdString(text));
@@ -175,9 +188,9 @@ void Application::showPictures() {
 
 void Application::look() {
   requests_.look(needed_);
-  // While this computer uses another one, the same keys give the keyboard back.
+  // While this computer uses another one, the window gets the same keys.
   if (stopKey_.wasPressed() && program_.used() == nullptr) {
-    program_.setStopped(!program_.isStopped());
+    program_.toggleInput();
   }
   constexpr std::chrono::milliseconds kLookAtKeysEvery{250};
   lookTimer_.start(std::min(desk_->look(), kLookAtKeysEvery));

@@ -28,6 +28,10 @@ public:
   void tell(std::function<void(Node&)> task);
   // Its address at the relay, while it is connected there. From any thread.
   [[nodiscard]] std::optional<std::string> relayAddress() const;
+  // Why it is not, once it was tried. From any thread.
+  [[nodiscard]] std::optional<net::RelayWire::Problem> relayProblem() const {
+    return relay_->problem();
+  }
   // An invitation that works from anywhere. Called there once the relay answered.
   void inviteAnyone(std::chrono::seconds time, Node::Invited done);
 

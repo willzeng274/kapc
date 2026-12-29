@@ -37,15 +37,17 @@ Some games hold the mouse and want to know how far it moves. While you use the o
 
 ## Stopping
 
-Control, Option, Command and Escape together stop everyone who uses the computer, also commands and ports, until someone presses them again. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+While someone uses your computer, the keyboard button in the bar takes the mouse and keyboard back. They can still watch, and cannot take control again until you press the button once more. Control, Option, Command and Escape together do the same for everyone who uses it. That is Control, Alt, Windows and Escape elsewhere. Wayland does not pass them on.
+
+**Stop everyone** in the window of kapc ends all sessions, commands and open ports. Nobody can use the computer until you press **Allow again**.
 
 While you use another computer, the same keys give the keyboard back to the one you sit at.
 
 ## The relay
 
-Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one.
 
-A relay of AWZ, such as `relay.awz.run`, does not pass packets on between two strangers. One of the two has to be in the private network of that AWZ, and has `http://<address of AWZ there>:7070/relay` as **Relay for invitations** in its settings. That is the one who invites. The other one needs nothing.
+Anyone can run one. [`kapc-relay`](../relay/README.md) is a small program for that, with limits for each IP address and for everyone together. `relay.awz.run` is one of them, and anyone may use it. Both computers need its address in their settings, and an invitation says which one that is.
 
 ## The direct way
 

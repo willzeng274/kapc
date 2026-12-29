@@ -9,6 +9,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <optional>
 #include <thread>
@@ -48,7 +49,8 @@ public:
   }
 
   std::string url;
-  std::atomic<bool> hangsUp{}; // On everyone, once.
+  std::atomic<bool> hangsUp{};        // On everyone, once.
+  std::atomic<const char*> refusal{}; // For everyone who comes, if any.
 
 private:
   struct Guest {
@@ -100,9 +102,11 @@ private:
     if (const auto end = guest.arrived.find("\r\n\r\n");
         !guest.isOpen && end != std::string::npos) {
       guest.arrived.erase(0, end + 4);
+      if (const char* const status = refusal) {
+        return send(guest, std::string{"HTTP/1.1 "} + status + "\r\ncontent-length: 0\r\n\r\n");
+      }
       guest.isOpen = true;
       send(guest, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n");
-      send(guest, std::string{"\x89\0", 2}); // Asks whether it is there.
     }
     while (guest.isOpen && guest.arrived.size() >= 2) {
       const auto at = [&](const std::size_t place) {
@@ -135,7 +139,8 @@ private:
   void on(Guest& guest, const std::string& message) {
     if (guest.address.empty()) {
       guest.address = "\xFDkap" + message.substr(0, kAddress - 4);
-      return sendMessage(guest, guest.address);
+      sendMessage(guest, guest.address);
+      return send(guest, std::string{"\x89\0", 2}); // Asks whether it is there.
     }
     for (const auto& other : guests_) {
       if (other.address == message.substr(0, kAddress)) {
@@ -150,11 +155,11 @@ private:
   std::thread thread_;
 };
 
-net::RelayWire wireTo(const Relay& relay) {
+net::RelayWire wireTo(const std::string& url) {
   auto socket = net::Socket::open(0);
   REQUIRE(socket);
   return {std::make_unique<net::Socket>(std::move(*socket)),
-          {.url = relay.url, .secret = net::makeKeyPair().secret}};
+          {.url = url, .secret = net::makeKeyPair().secret}};
 }
 
 // What arrives within a second.
@@ -181,9 +186,9 @@ net::Address addressOf(net::RelayWire& wire) {
 
 TEST_CASE("packets go through a relay, and back to where they came from") {
   Relay relay;
-  auto home = wireTo(relay);
+  auto home = wireTo(relay.url);
   home.beCalled(true);
-  auto away = wireTo(relay);
+  auto away = wireTo(relay.url);
   const auto address = addressOf(home);
   CHECK(net::isAtRelay(address));
   CHECK(!away.address()); // Nobody needs it yet.
@@ -203,7 +208,7 @@ TEST_CASE("packets go through a relay, and back to where they came from") {
 
 TEST_CASE("a computer comes back to the relay with the same address") {
   Relay relay;
-  auto home = wireTo(relay);
+  auto home = wireTo(relay.url);
   home.beCalled(true);
   const auto address = addressOf(home);
   relay.hangsUp = true;
@@ -218,22 +223,22 @@ TEST_CASE("a computer comes back to the relay with the same address") {
 TEST_CASE("a computer can go to another relay") {
   Relay first;
   Relay second;
-  auto home = wireTo(first);
+  auto home = wireTo(first.url);
   home.beCalled(true);
   const auto address = addressOf(home);
   home.meetAt(second.url);
   CHECK(!home.address());
   CHECK((addressOf(home) == address)); // It comes from the secret.
-  auto away = wireTo(second);
+  auto away = wireTo(second.url);
   away.send(address, net::Bytes(8, std::byte{1}));
   CHECK(receive(home));
 }
 
 TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
   Relay relay;
-  auto one = wireTo(relay);
+  auto one = wireTo(relay.url);
   one.beCalled(true);
-  auto other = wireTo(relay);
+  auto other = wireTo(relay.url);
   static_cast<void>(addressOf(one));
   const net::Bytes packet(8, std::byte{1});
   one.send(net::lookUp("127.0.0.1", other.port()).front(), packet);
@@ -242,4 +247,52 @@ TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
   CHECK(!net::isAtRelay(arrived->from));
   one.wake();
   CHECK(one.wait(net::Clock::now() + 10s));
+}
+
+TEST_CASE("whoever is refused by a relay knows why, and gets in later") {
+  using Problem = net::RelayWire::Problem;
+  Relay relay;
+  const auto waitUntil = [](net::RelayWire& wire, const auto& happened) {
+    for (const auto end = net::Clock::now() + 10s; !happened() && net::Clock::now() < end;) {
+      wire.wait(net::Clock::now() + 50ms);
+    }
+    return happened();
+  };
+  for (const auto& [status, problem] : {std::pair{"429 Too Many Requests", Problem::crowded},
+                                        std::pair{"503 Service Unavailable", Problem::full},
+                                        std::pair{"404 Not Found", Problem::unreachable}}) {
+    CAPTURE(status);
+    relay.refusal = status;
+    auto wire = wireTo(relay.url);
+    CHECK(!wire.problem());
+    wire.beCalled(true);
+    CHECK(waitUntil(wire, [&] { return wire.problem() == problem; }));
+    CHECK(!wire.address());
+    relay.refusal = nullptr;
+    CHECK(waitUntil(wire, [&] { return wire.address() && !wire.problem(); }));
+  }
+}
+
+// KAPC_TEST_RELAY names a kapc-relay that lets two computers in, as with --per-address 2.
+TEST_CASE("a real relay passes packets on, and refuses one too many" *
+          doctest::skip(std::getenv("KAPC_TEST_RELAY") == nullptr)) {
+  const std::string url = std::getenv("KAPC_TEST_RELAY");
+  auto home = wireTo(url);
+  home.beCalled(true);
+  const auto address = addressOf(home);
+  auto away = wireTo(url);
+  const net::Bytes packet(net::kLargestPacket, std::byte{42});
+  away.send(address, packet);
+  const auto arrived = receive(home);
+  REQUIRE(arrived);
+  CHECK(arrived->packet == packet);
+  home.send(arrived->from, packet);
+  CHECK(receive(away).has_value());
+
+  auto third = wireTo(url);
+  third.beCalled(true);
+  for (const auto end = net::Clock::now() + 5s; !third.problem() && net::Clock::now() < end;) {
+    third.wait(net::Clock::now() + 50ms);
+  }
+  CHECK(third.problem() == net::RelayWire::Problem::crowded);
 }

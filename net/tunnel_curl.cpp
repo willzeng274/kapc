@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstring>
 #include <deque>
@@ -121,7 +122,7 @@ public:
   CurlTunnel(std::string url, Events events)
       : url_{std::move(url)}, events_{std::move(events)}, thread_{[this] {
           run();
-          events_.onClosed();
+          events_.onClosed(end_);
         }} {}
   ~CurlTunnel() override {
     stopping_ = true;
@@ -286,6 +287,11 @@ private:
     }
     isOpen_ = text.starts_with(kAgreed);
     isBroken_ = !isOpen_;
+    constexpr std::size_t kBeforeStatus = std::string_view{"HTTP/1.1 "}.size();
+    int status = 0;
+    const auto number = text.substr(std::min(kBeforeStatus, text.size()));
+    std::from_chars(number.data(), number.data() + number.size(), status);
+    end_ = isOpen_ ? TunnelEnd::lost : toEnd(status);
     arrived_.erase(arrived_.begin(),
                    arrived_.begin() + static_cast<std::ptrdiff_t>(end + kEnd.size()));
   }
@@ -326,6 +332,7 @@ private:
 
   // Only for the thread.
   CURL* curl_{};
+  TunnelEnd end_{TunnelEnd::unreachable};
   bool isOpen_{};
   bool isBroken_{};
   Bytes arrived_;

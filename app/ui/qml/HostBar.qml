@@ -21,6 +21,7 @@ SessionBar {
     dotName: device.yields ? qsTr("Waiting") : device.watchesUs && !isPaused ? qsTr("Sharing") : qsTr("Connected")
     text: device.yields ? qsTr("%1 waits for you").arg(device.name)
         : device.workingApp ? qsTr("%1 in %2").arg(device.name).arg(device.workingApp)
+        : device.keepsInput ? qsTr("%1 can only watch").arg(device.name)
         : device.pausedItself ? qsTr("%1 paused").arg(device.name) : device.name
 
     BarDivider {}
@@ -45,12 +46,12 @@ SessionBar {
         onTriggered: bar.device.heldBack = !bar.device.heldBack
     }
     IconButton {
-        visible: bar.device.controlsUs
+        visible: bar.device.mayUseMouse || bar.device.mayUseKeys
         iconName: "keyboard"
-        hint: qsTr("Take back keyboard and pointer")
-        shortcut: bar.shortcuts[Preferences.Control]
-        selected: true
-        onTriggered: bar.device.takeBack()
+        hint: bar.device.keepsInput ? qsTr("Let %1 use the mouse and keyboard").arg(bar.device.name)
+                                    : qsTr("Take back the mouse and keyboard")
+        selected: !bar.device.keepsInput
+        onTriggered: bar.device.keepsInput = !bar.device.keepsInput
     }
     IconButton {
         visible: bar.device.watchesUs

@@ -2,11 +2,20 @@
 
 #include <net/crypto.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 
 namespace net {
+
+// Why there is no connection to a relay.
+enum class TunnelEnd : std::uint8_t {
+  lost,        // It was open before.
+  unreachable, // Or it is no relay.
+  crowded,     // Too many computers behind the same address, or too many tries.
+  full,
+};
 
 // A WebSocket (RFC 6455) that carries binary messages, through every router that lets people
 // use the web. It connects, sends and receives on a thread of its own.
@@ -16,7 +25,7 @@ public:
     // Called on that thread.
     std::function<void(Bytes)> onMessage;
     // Once, also if it never connected. Nothing comes after it.
-    std::function<void()> onClosed;
+    std::function<void(TunnelEnd)> onClosed;
   };
   virtual ~Tunnel() = default;
   // From any thread, also before it is connected. Dropped if too much waits already, because
@@ -27,6 +36,14 @@ public:
 using OpenTunnel = std::function<std::unique_ptr<Tunnel>(const std::string& url, Tunnel::Events)>;
 // The address starts with https:// or http://.
 [[nodiscard]] std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events);
+// Of an answer over HTTP that is not a WebSocket.
+[[nodiscard]] constexpr TunnelEnd toEnd(const int status) {
+  constexpr int kTooMany = 429;
+  constexpr int kNoRoom = 503;
+  return status == kTooMany  ? TunnelEnd::crowded
+         : status == kNoRoom ? TunnelEnd::full
+                             : TunnelEnd::unreachable;
+}
 
 inline constexpr std::size_t kMostInTunnel = 128 * 1024;
 

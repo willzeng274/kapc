@@ -84,7 +84,7 @@ void Session::applyPause(net::Link& link) {
 
 void Session::allowElements() {
   const bool isOn = !pausedForThem_.isOn();
-  elementsHere_.allow(isOn && may_.screen, isOn && may_.allInput());
+  elementsHere_.allow(isOn && may_.screen, isOn && may_.allInput() && !keepsInput_);
 }
 
 void Session::stopShowing(net::Link& link) {
@@ -92,10 +92,10 @@ void Session::stopShowing(net::Link& link) {
   send(StopShowing{}, net::Stream::control, link);
 }
 
-void Session::takeBack(net::Link& link) {
-  control_.stop();
-  showControl();
-  send(TakeBack{}, net::Stream::control, link);
+void Session::keepInput(const bool on, net::Link& link) {
+  if (std::exchange(keepsInput_, on) != on) {
+    setMay(may_, link);
+  }
 }
 
 void Session::stopUsing(net::Link& link) {
@@ -140,7 +140,8 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .share = static_cast<Reported>(about.share),
               .shell = static_cast<Reported>(about.shell),
               .working = about.working.substr(0, 2 * kLongest),
-              .waits = about.waits},
+              .waits = about.waits,
+              .slow_wifi = about.isOnSlowWifi},
        net::Stream::control, link);
 }
 
@@ -183,7 +184,7 @@ void Session::setMay(const May& may, net::Link& link) {
   may_ = may;
   host_.allow(may.screen);
   sound_.allowSystem(may.screen);
-  control_.allow({.mouse = may.mouse, .keys = may.keys}, link);
+  control_.allow({.mouse = may.mouse && !keepsInput_, .keys = may.keys && !keepsInput_}, link);
   showControl();
   allowElements();
 }
@@ -240,7 +241,8 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .shell = static_cast<Allows>(about->shell.value_or(Reported::no)),
               .isClosed = about->closed,
               .working = std::string{about->working.value_or("")},
-              .waits = about->waits.value_or(false)};
+              .waits = about->waits.value_or(false),
+              .isOnSlowWifi = about->slow_wifi.value_or(false)};
     return true;
   }
   if (const auto told = kapb::decode<Reach>(message)) {
@@ -285,7 +287,7 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     return true;
   }
   if (const auto over = kapb::decode<TakeOver>(message)) {
-    if (theirs_ == Access::allowed && may_.anyInput()) {
+    if (theirs_ == Access::allowed && may_.anyInput() && !keepsInput_) {
       wantsTurn_ = over->on;
     }
     return true;

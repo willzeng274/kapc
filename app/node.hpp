@@ -16,10 +16,10 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -81,6 +81,7 @@ struct Computer {
   session::Pause pausedForThem{};
   bool watchesUs{};
   bool controlsUs{};
+  bool keepsInput{}; // We do, so it can only look.
   // If it is a program, what it does here now.
   std::optional<session::ElementsHost::Working> working{};
   bool yields{}; // It stopped, because a person has that.
@@ -246,7 +247,9 @@ public:
   void answer(const net::Key& key, bool allowed);
   void pauseForThem(const net::Key& key, bool on);
   void stopShowing(const net::Key& key);
-  void takeBack(const net::Key& key);
+  // Keeps the mouse and the keyboard for whoever sits here, also when the other computer
+  // connects again. It ends when it is allowed anew.
+  void keepInput(const net::Key& key, bool on);
   // From a program that uses this computer, or gives it back.
   void yield(const net::Key& key, bool on);
   // The same for all programs on a computer that we use.
@@ -290,6 +293,8 @@ public:
   void setScreens(std::vector<video::Screen> screens);
   // Others hear of it. The last two are whether the system lets us do that.
   void setStatus(const desktop::Status& status, bool seesScreen, bool usesInput);
+  // Whether this computer is on Wi-Fi with 2.4 GHz.
+  void setSlowWifi(bool on);
   // To every computer that we use, or that uses us.
   void sendCopied(const clipboard::Content& content);
 
@@ -366,13 +371,13 @@ private:
   // call it again.
   net::Time noteUse(net::Time now);
   net::Time noteAt_{};
-  net::Time noteWifiAt_{};
-  std::future<void> notesWifi_; // Ends before the rest does.
 
   std::vector<video::Screen> screens_;
   desktop::Status status_;
   bool seesScreen_{};
   bool usesInput_{};
+  bool isOnSlowWifi_{};
+  std::set<net::Key> keepsInput_; // From these.
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
   std::map<net::Key, Use> uses_;

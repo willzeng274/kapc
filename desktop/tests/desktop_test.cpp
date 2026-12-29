@@ -2,6 +2,7 @@
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
 #include <desktop/virtual_screen.hpp>
+#include <desktop/wifi.hpp>
 
 #include <doctest/doctest.h>
 
@@ -44,4 +45,14 @@ TEST_CASE("starting at login can be switched on and off" *
   CHECK(desktop::startsAtLogin());
   CHECK(desktop::setStartsAtLogin(false));
   CHECK(!desktop::startsAtLogin());
+}
+
+TEST_CASE("Wi-Fi has a band that exists, or there is none") {
+  const auto wifi = desktop::currentWifi();
+  if (!wifi) {
+    MESSAGE("there is no Wi-Fi here");
+    return;
+  }
+  CHECK((wifi->gigahertz == 2 || wifi->gigahertz == 5 || wifi->gigahertz == 6));
+  CHECK(wifi->signal <= 0);
 }

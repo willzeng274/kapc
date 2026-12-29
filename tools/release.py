@@ -2,9 +2,11 @@
 """Make the version in CMakeLists.txt available to others. Run it on a Mac.
 
   tools/release.py                  build, sign and check it, and stop there
-  tools/release.py --publish        the same, and publish it on GitHub
   tools/release.py --beta           a beta, with the number of commits behind the version
-  tools/release.py --beta --publish the same. Everyone who has a beta gets it within an hour
+  tools/release.py --publish NOTES  either of them, and publish it on GitHub
+
+NOTES is a Markdown file with what changed, for the people who use kapc. The steps to install it
+are added. Everyone who has a beta gets the next one within an hour or so.
 
 It takes the packages for Linux from build/packages, where tools/linux.Dockerfile puts them. With
 --build-arg BETA=<number> they are for that beta.
@@ -15,6 +17,7 @@ For that, once:
 
   xcrun notarytool store-credentials kapc --apple-id <mail> --team-id <team>
 """
+import argparse
 import base64
 import hashlib
 import json
@@ -31,6 +34,16 @@ WINDOWS = ROOT / "build/publish-windows"
 OUT = ROOT / "build/out"
 SPARKLE = MAC / "_deps/sparkle-src/bin"
 PAGE = "https://github.com/willzeng274/kapc/releases"
+
+INSTALL = {
+    "windows-x64": "**Windows (x64):** Download `{file}`, extract it, and run `bin\\kapc.exe`.",
+    "macos": "**macOS (Apple silicon):** Download `{file}`, open it, and drag kapc to Applications.",
+    "linux-x64": "**Debian/Ubuntu (x64):** Download `{file}` and run `sudo apt install ./{file}`.",
+    "linux-arm64": "**Debian/Ubuntu (arm64):** Download `{file}` and run `sudo apt install ./{file}`.",
+}
+NOT_CHECKED = """
+This build is not notarized by Apple. If macOS blocks it, go to System Settings > Privacy & Security \
+and click **Open Anyway**."""
 
 
 def run(*command, **options):
@@ -63,21 +76,21 @@ def qt():
 def check_by_apple(*files):
     if not works("xcrun", "notarytool", "history", "--keychain-profile", "kapc"):
         print("Apple does not check this version, so macOS will warn whoever opens it.")
-        return
+        return False
     for file in files:
         run("xcrun", "notarytool", "submit", file, "--keychain-profile", "kapc", "--wait")
         if file.suffix == ".dmg":
             run("xcrun", "stapler", "staple", file)
+    return True
 
 
 def build_mac(version, beta):
-    """The image with kapc, and kaplet alone."""
+    """The image with kapc, and kaplet alone. Also whether Apple checked them."""
     run("cmake", "--preset", "publish", f"-DKAPC_BETA={beta}", f"-DKAPC_SIGN_AS={identity()}", f"-DCMAKE_PREFIX_PATH={qt() / 'macos'}")
     run("cmake", "--build", "--preset", "publish", "--target", "package", "package-kaplet")
     image = (MAC / f"kapc-{version}-Darwin.dmg").rename(OUT / f"kapc-{version}.dmg")
     kaplet = (MAC / f"kaplet-{version}.zip").rename(OUT / f"kaplet-{version}-macos-arm64.zip")
-    check_by_apple(image, kaplet)
-    return image, kaplet
+    return image, kaplet, check_by_apple(image, kaplet)
 
 
 def build_windows(version, beta=""):
@@ -114,6 +127,14 @@ def write_list(version, files):
     (OUT / "versions.txt.sig").write_bytes(base64.b64decode(signature))
 
 
+def write_notes(changes, files, is_checked):
+    steps = [f"- {text.format(file=files[kind].name)}" for kind, text in INSTALL.items() if kind in files]
+    return "\n".join([
+        changes.strip(), "", "## Installation", "", *steps, *([] if is_checked else [NOT_CHECKED]), "",
+        "Already on a beta? kapc downloads updates automatically. Click **Restart to update** when it appears.",
+    ])
+
+
 def remove_old_betas():
     """The last few are enough, in case the newest has a mistake."""
     kept = 5
@@ -124,15 +145,16 @@ def remove_old_betas():
 
 
 def main():
-    wishes = set(sys.argv[1:])
-    if wishes - {"--publish", "--beta"}:
-        sys.exit(__doc__)
-    publishes = "--publish" in wishes
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--beta", action="store_true")
+    parser.add_argument("--publish", metavar="NOTES", type=Path)
+    wishes = parser.parse_args()
+    changes = wishes.publish.read_text() if wishes.publish else ""
     version = re.search(r"project\(kapc VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text())[1]
-    beta = output("git", "rev-list", "--count", "HEAD") if "--beta" in wishes else ""
+    beta = output("git", "rev-list", "--count", "HEAD") if wishes.beta else ""
     tag = f"v{version}-beta.{beta}" if beta else f"v{version}"
     version = f"{version}.{beta}" if beta else version
-    if publishes and output("git", "status", "--porcelain"):
+    if wishes.publish and output("git", "status", "--porcelain"):
         sys.exit("Commit everything first, so that the version is what is in the repository.")
     if tag in output("git", "tag").split():
         sys.exit(f"{tag} exists already.")
@@ -140,18 +162,18 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.iterdir():
         old.unlink()
-    image, kaplet = build_mac(version, beta)
+    image, kaplet, is_checked = build_mac(version, beta)
     write_appcast(image, tag)
     files = {"macos-arm64": kaplet, "windows-x64": build_windows(version, beta), **dict(linux_packages(version))}
     write_list(version, files)
     print(f"{version} is ready in {OUT}, for {', '.join(files)}.")
 
-    if publishes:
+    if wishes.publish:
         run("git", "tag", "--sign", tag, "--message", tag)
         run("git", "push", "origin", "HEAD", tag)
-        notes = ["--notes", "A beta. Whoever has one gets the next by itself."] if beta else ["--generate-notes"]
-        # The programs look at the latest one, also for a beta.
-        run("gh", "release", "create", tag, *sorted(OUT.iterdir()), "--title", tag.removeprefix("v"), "--latest", *notes)
+        notes = write_notes(changes, {"macos": image, **files}, is_checked)
+        # Not marked as a pre-release, because the programs look at the latest one, also for a beta.
+        run("gh", "release", "create", tag, *sorted(OUT.iterdir()), "--title", tag, "--latest", "--notes", notes)
         remove_old_betas()
 
 

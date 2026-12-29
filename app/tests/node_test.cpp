@@ -780,15 +780,23 @@ TEST_CASE("both computers can pause, stop and start again") {
     CHECK(isStill());
     change([](app::Use& use) { use.show = true; });
   }
-  SUBCASE("the one that is used takes its mouse back") {
-    two.desk.node().takeBack(two.laptop.key());
-    CHECK(two.eventually([&] {
-      const auto use = two.laptop.sees(two.desk).use;
-      return use && !use->control;
-    }));
-    CHECK(!two.desk.controlled);
-    CHECK(two.desk.watching == 1);
+  SUBCASE("the one that is used keeps its mouse for a while") {
+    const auto isOnlyWatched = [&] {
+      return !two.desk.controlled && two.desk.watching == 1 &&
+             two.laptop.sees(two.desk).mayControl == false;
+    };
+    two.desk.node().keepInput(two.laptop.key(), true);
+    CHECK(two.eventually(isOnlyWatched));
+    // The other one cannot change that, whether it asks again or connects again.
+    change([](app::Use& use) { use.control = false; });
     change([](app::Use& use) { use.control = true; });
+    CHECK(!two.world.runUntil([&] { return two.desk.controlled; }, 5s));
+    two.laptop.crash();
+    two.laptop.start();
+    two.laptop.node().use(two.desk.key());
+    CHECK(two.eventually(isOnlyWatched));
+    CHECK(!two.world.runUntil([&] { return two.desk.controlled; }, 5s));
+    two.desk.node().keepInput(two.laptop.key(), false);
   }
   CHECK(two.eventually([&] { return two.isUsed(); }));
 }
@@ -803,15 +811,15 @@ TEST_CASE("whoever sits at a computer can end what another one only just started
     two.desk.node().answer(two.laptop.key(), true);
     two.world.run(std::chrono::milliseconds{round});
     const bool takesBack = round % 2 == 0;
-    takesBack ? two.desk.node().takeBack(two.laptop.key())
+    takesBack ? two.desk.node().keepInput(two.laptop.key(), true)
               : two.desk.node().stopShowing(two.laptop.key());
     two.world.run(5s);
     const auto use = two.laptop.sees(two.desk).use;
     REQUIRE(use);
     // Both agree, also when it was too early to count.
-    CHECK(two.desk.controlled == (use->control && use->show));
+    CHECK(!two.desk.controlled);
     CHECK((two.desk.watching == 1) == use->show);
-    CHECK((takesBack ? !use->control : !use->show));
+    CHECK(use->show == takesBack);
   }
 }
 
@@ -1098,6 +1106,9 @@ TEST_CASE("a computer tells the others how it is, and what each may do") {
   CHECK(two.eventually([&] { return about()->screen == Allows::no; }));
   two.desk.node().setStatus({.system = "Test 1", .isLocked = true}, true, true);
   CHECK(two.eventually([&] { return about()->status.isLocked && !about()->status.battery; }));
+  two.desk.node().setSlowWifi(true);
+  CHECK(two.eventually([&] { return about()->isOnSlowWifi; }));
+  CHECK(about()->status.isLocked);
   two.desk.node().close(true);
   CHECK(two.eventually([&] { return about()->isClosed; }));
 

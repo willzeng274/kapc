@@ -40,14 +40,23 @@ Item {
         id: stopped
         anchors.horizontalCenter: parent.horizontalCenter
         y: 12
-        visible: page.program.stopped
+        visible: page.program.stopped || page.program.isActive
         spacing: Theme.size.gutter
         Words {
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Stopped. Nobody can use this computer.")
-            color: Theme.color.busy
+            text: page.program.stopped ? qsTr("Stopped. Nobody can use this computer.")
+                                       : qsTr("Someone is using this computer.")
+            color: page.program.stopped ? Theme.color.busy : Theme.color.secondary
         }
         ActionButton {
+            visible: !page.program.stopped
+            kind: ActionButton.Danger
+            text: qsTr("Stop everyone")
+            hint: qsTr("End every session, command and open port, and let nobody back in")
+            onTriggered: page.program.stopped = true
+        }
+        ActionButton {
+            visible: page.program.stopped
             text: qsTr("Allow again")
             hint: qsTr("Let your devices use this computer again")
             onTriggered: page.program.stopped = false

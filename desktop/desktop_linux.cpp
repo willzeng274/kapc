@@ -14,10 +14,18 @@
 #include <X11/extensions/scrnsaver.h>
 #undef Status // X11 means int, and we do not.
 
+#include <linux/wireless.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -273,7 +281,32 @@ void addBattery(Status& status) {
 } // namespace
 
 std::optional<Wifi> currentWifi() {
-  return {};
+  std::ifstream routes{"/proc/net/route"};
+  std::string name;
+  for (std::string line; name.empty() && std::getline(routes, line);) {
+    std::istringstream words{line};
+    std::string each;
+    std::string to;
+    words >> each >> to;
+    if (to == "00000000") { // To the internet.
+      name = each;
+    }
+  }
+  iwreq request{};
+  const int question = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (name.empty() || name.size() >= sizeof(request.ifr_name) || question < 0) {
+    close(question);
+    return {};
+  }
+  std::ranges::copy(name, request.ifr_name);
+  const bool isWifi = ioctl(question, SIOCGIWFREQ, &request) == 0;
+  close(question);
+  if (!isWifi) {
+    return {};
+  }
+  const double gigahertz = request.u.freq.m * std::pow(10.0, request.u.freq.e) / 1e9;
+  constexpr double kFromSix = 5.925;
+  return Wifi{.gigahertz = gigahertz >= kFromSix ? 6 : static_cast<int>(gigahertz)};
 }
 
 Status currentStatus() {

@@ -60,7 +60,8 @@ std::string toText(const Invitation& invitation) {
   net::Bytes bytes;
   if (!kapb::encode(meeting::Invitation{.key = copy<WireKey>(invitation.key),
                                         .secret = copy<WireKey>(invitation.secret),
-                                        .addresses = addresses},
+                                        .addresses = addresses,
+                                        .relay = invitation.relay},
                     bytes)) {
     return {};
   }
@@ -94,7 +95,9 @@ std::optional<Invitation> toInvitation(std::string_view text) {
   if (!read) {
     return std::nullopt;
   }
-  Invitation invitation{.key = copy<net::Key>(read->key), .secret = copy<net::Key>(read->secret)};
+  Invitation invitation{.key = copy<net::Key>(read->key),
+                        .secret = copy<net::Key>(read->secret),
+                        .relay = std::string{read->relay.value_or("")}};
   for (std::string_view rest = read->addresses; !rest.empty();) {
     const auto end = std::min(rest.find('\n'), rest.size());
     invitation.addresses.emplace_back(rest.substr(0, end));

@@ -16,6 +16,7 @@ struct Invitation {
   net::Key key{}; // Of the computer that invites.
   net::Key secret{};
   std::vector<std::string> addresses{};
+  std::string relay{}; // Its URL, or empty for the usual one.
   bool operator==(const Invitation&) const = default;
 };
 

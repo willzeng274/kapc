@@ -69,6 +69,8 @@ class Device final : public QObject {
   Q_PROPERTY(bool usesUs READ usesUs NOTIFY changed)
   Q_PROPERTY(bool watchesUs READ watchesUs NOTIFY changed)
   Q_PROPERTY(bool controlsUs READ controlsUs NOTIFY changed)
+  // The mouse and the keyboard here, for whoever sits here.
+  Q_PROPERTY(bool keepsInput READ keepsInput WRITE setKeepsInput NOTIFY changed)
   // If it is a program: the app and the window that it is in now, and where on the desktop. The app
   // is empty while it uses the mouse here. Nothing of it means anything unless isWorking.
   Q_PROPERTY(bool isWorking READ isWorking NOTIFY changed)
@@ -176,6 +178,12 @@ public:
   [[nodiscard]] bool usesUs() const { return computer_.theirs == session::Access::allowed; }
   [[nodiscard]] bool watchesUs() const { return computer_.watchesUs; }
   [[nodiscard]] bool controlsUs() const { return computer_.controlsUs; }
+  [[nodiscard]] bool keepsInput() const { return computer_.keepsInput; }
+  void setKeepsInput(bool on);
+  // It uses something here, with or without the screen.
+  [[nodiscard]] bool isActive() const {
+    return usesUs() || !computer_.commands.empty() || !computer_.openPorts.empty();
+  }
   [[nodiscard]] bool isWorking() const { return computer_.working.has_value(); }
   [[nodiscard]] QString workingApp() const;
   [[nodiscard]] int workingWindow() const;
@@ -255,7 +263,6 @@ public slots:
   void end(); // Whichever of the two uses the other.
   void nextScreen();
   void stopShowing();
-  void takeBack();
   void yield(bool on);
   void takeOver(bool on);
 

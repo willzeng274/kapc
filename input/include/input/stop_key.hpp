@@ -4,7 +4,7 @@
 
 namespace input {
 
-// Control, Option, Command and Escape together, wherever someone presses them. Elsewhere
+// Control, Option, Command and Escape together, whichever program someone is in. Elsewhere
 // the keys are called Control, Alt, Windows and Escape. Make it on the main thread.
 class StopKey {
 public:

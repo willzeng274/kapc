@@ -8,9 +8,13 @@
 #include <desktop/virtual_screen.hpp>
 #include <desktop/wifi.hpp>
 
+#include <winsock2.h>
+
 #include <windows.h>
 
+#include <iphlpapi.h>
 #include <shellapi.h>
+#include <wlanapi.h>
 #include <wtsapi32.h>
 
 #include <algorithm>
@@ -249,7 +253,68 @@ bool isLocked() {
 } // namespace
 
 std::optional<Wifi> currentWifi() {
-  return {};
+  // Windows for servers may not have it, and kapc has to start there too.
+  static const HMODULE library =
+      LoadLibraryExW(L"wlanapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (library == nullptr) {
+    return {};
+  }
+  const auto find = [&]<typename Function>(Function*, const char* const name) {
+    return reinterpret_cast<Function*>(reinterpret_cast<void*>(GetProcAddress(library, name)));
+  };
+  static const auto open = find(&WlanOpenHandle, "WlanOpenHandle");
+  static const auto close = find(&WlanCloseHandle, "WlanCloseHandle");
+  static const auto list = find(&WlanEnumInterfaces, "WlanEnumInterfaces");
+  static const auto query = find(&WlanQueryInterface, "WlanQueryInterface");
+  static const auto release = find(&WlanFreeMemory, "WlanFreeMemory");
+  if (open == nullptr || close == nullptr || list == nullptr || query == nullptr ||
+      release == nullptr) {
+    return {};
+  }
+
+  constexpr IPAddr kSomewhere = 0x08080808; // Nothing is sent there.
+  DWORD used = 0;
+  constexpr DWORD kVersion = 2;
+  DWORD version = 0;
+  HANDLE handle = nullptr;
+  if (GetBestInterface(kSomewhere, &used) != NO_ERROR ||
+      open(kVersion, nullptr, &version, &handle) != ERROR_SUCCESS) {
+    return {};
+  }
+  std::optional<Wifi> result;
+  WLAN_INTERFACE_INFO_LIST* all = nullptr;
+  if (list(handle, nullptr, &all) == ERROR_SUCCESS) {
+    for (DWORD at = 0; at < all->dwNumberOfItems; ++at) {
+      const auto& id = all->InterfaceInfo[at].InterfaceGuid;
+      NET_LUID luid{};
+      NET_IFINDEX index = 0;
+      const auto ask = [&](const WLAN_INTF_OPCODE what) -> std::optional<int> {
+        DWORD size = 0;
+        void* data = nullptr;
+        if (query(handle, &id, what, nullptr, &size, &data, nullptr) != ERROR_SUCCESS) {
+          return {};
+        }
+        const auto number =
+            size >= sizeof(LONG) ? std::optional{*static_cast<const LONG*>(data)} : std::nullopt;
+        release(data);
+        return number;
+      };
+      if (ConvertInterfaceGuidToLuid(&id, &luid) != NO_ERROR ||
+          ConvertInterfaceLuidToIndex(&luid, &index) != NO_ERROR || index != used) {
+        continue;
+      }
+      if (const auto channel = ask(wlan_intf_opcode_channel_number)) {
+        // Windows gives no band. The few channels of 6 GHz with such a number are rare.
+        constexpr int kLastOfSlow = 14;
+        result = Wifi{.channel = *channel,
+                      .gigahertz = *channel <= kLastOfSlow ? 2 : 5,
+                      .signal = ask(wlan_intf_opcode_rssi).value_or(0)};
+      }
+    }
+    release(all);
+  }
+  close(handle, nullptr);
+  return result;
 }
 
 Status currentStatus() {

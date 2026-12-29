@@ -85,6 +85,13 @@ void Conversation::on(const Notice& notice) {
 }
 
 void Conversation::answer(const std::string& line) {
+  if (line == "stop" || line == "start") {
+    const bool stops = line == "stop";
+    tell_([stops](app::Node& node) { node.close(stops); });
+    write_(stops ? "Stopped. Nobody can use this computer until you type start."
+                 : "Others can use this computer again.");
+    return;
+  }
   if (!asked_) {
     return;
   }

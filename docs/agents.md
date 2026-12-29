@@ -36,7 +36,7 @@ For passwords there is a step `secret`, in which a model only gives a name. `kap
 
 ## Commands
 
-With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or with the keys that stop everyone. What a command leaves running in the background ends with it.
+With `run`, an agent runs a command in the shell of whoever is signed in there, for example the tests of a project. Someone there reads the first command and allows it, and can take that back in the settings. Commands go on while the connection is lost, and none starts twice. They never run as root or as administrator, and end with kapc or when someone presses **Stop everyone**. What a command leaves running in the background ends with it.
 
 ## Ports
 

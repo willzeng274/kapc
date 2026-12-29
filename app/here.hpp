@@ -14,6 +14,9 @@ namespace app {
 // What brings computers together that cannot reach each other. The settings or KAPC_RELAY name
 // another one.
 [[nodiscard]] std::string relay(const std::string& ofSettings);
+// The same for an invitation. Empty if it is the usual one, or if only this network has it. Then
+// it is another way to the usual one.
+[[nodiscard]] std::string relayForOthers(const std::string& ofSettings);
 // What tells this computer how others on the internet see it. KAPC_STUN names others, with
 // spaces between them.
 [[nodiscard]] std::vector<std::string> stunServers();

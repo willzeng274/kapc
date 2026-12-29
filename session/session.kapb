@@ -166,7 +166,8 @@ message Controlled = 12 {
   added keys: bool
 }
 
-# The one that is controlled does not want that any more. TakeControl starts it again.
+# From an older version: the one that is controlled does not want that any more. A newer one
+# says with Controlled that nothing is allowed now.
 message TakeBack = 19 {
 }
 
@@ -411,6 +412,7 @@ message Report = 68 {
   added shell: Reported
   added working: string<200>  # The program that uses it now, and in which app. Empty if none does.
   added waits: bool        # It stopped, because a person has what it was using.
+  added slow_wifi: bool    # It is on 2.4 GHz.
 }
 
 # ---- commands ----

@@ -108,7 +108,7 @@ private:
         [&] { node.close(pick(4) == 0); },
         [&] { node.pauseForThem(key, toss()); },
         [&] { node.stopShowing(key); },
-        [&] { node.takeBack(key); },
+        [&] { node.keepInput(key, toss()); },
         [&] { node.takeOver(key, toss()); },
         [&] { node.keepAwake(key, toss()); },
         [&] { use(node, key); },

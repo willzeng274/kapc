@@ -14,6 +14,7 @@
 #include <CoreWLAN/CoreWLAN.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <ServiceManagement/ServiceManagement.h>
+#include <SystemConfiguration/SystemConfiguration.h>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -543,7 +544,10 @@ std::optional<Wifi> currentWifi() {
   @autoreleasepool {
     CWInterface* const wifi = CWWiFiClient.sharedWiFiClient.interface;
     CWChannel* const channel = wifi.wlanChannel;
-    if (channel == nil) {
+    // It stays connected next to a cable, but is not used then.
+    NSDictionary* const network =
+        CFBridgingRelease(SCDynamicStoreCopyValue(nullptr, CFSTR("State:/Network/Global/IPv4")));
+    if (channel == nil || ![network[@"PrimaryInterface"] isEqual:wifi.interfaceName]) {
       return {};
     }
     const int gigahertz = channel.channelBand == kCWChannelBand2GHz   ? 2

@@ -3,11 +3,11 @@ if(APPLE)
   target_compile_options(desktop PRIVATE -fobjc-arc)
   target_link_libraries(
     desktop PUBLIC "-framework AVFoundation" "-framework AppKit" "-framework CoreWLAN" "-framework IOKit"
-                   "-framework ServiceManagement"
+                   "-framework ServiceManagement" "-framework SystemConfiguration"
   )
 elseif(WIN32)
   add_library(desktop STATIC desktop_windows.cpp)
-  target_link_libraries(desktop PUBLIC shell32 wtsapi32)
+  target_link_libraries(desktop PUBLIC iphlpapi shell32 wtsapi32)
 else()
   find_package(X11 REQUIRED COMPONENTS Xext Xfixes Xss)
   find_package(PkgConfig REQUIRED)

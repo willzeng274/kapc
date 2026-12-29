@@ -35,6 +35,8 @@ class Program final : public QObject {
   // Someone uses this computer, or it uses another one. Two at once would show each other.
   Q_PROPERTY(bool inSession READ isInSession NOTIFY changed)
   // Nobody can use this computer, until someone here says otherwise.
+  // Whether anyone uses something here, also only a command or a port.
+  Q_PROPERTY(bool isActive READ isActive NOTIFY changed)
   Q_PROPERTY(bool stopped READ isStopped WRITE setStopped NOTIFY changed)
   // Something to read for a moment, and the device to open for it, if any.
   Q_PROPERTY(QString message READ message NOTIFY messageChanged)
@@ -52,6 +54,10 @@ public:
   void show(const net::Key& key, const video::Picture& picture);
   void tell(const app::Notice& notice);
   [[nodiscard]] bool isStopped() const { return isStopped_; }
+  [[nodiscard]] bool isActive() const { return isActive_; }
+  // Takes the mouse and the keyboard from everyone who uses this computer, or gives them back.
+  // They still see the screen. False if there is nobody.
+  bool toggleInput();
   void setStopped(bool on);
   void setTailnet(const std::vector<TailnetComputer>& computers);
 
@@ -123,6 +129,7 @@ private:
   Device* used_{};
   bool isUsed_{};
   bool isStopped_{};
+  bool isActive_{};
   app::Questions questions_;
   std::optional<app::Question> question_;
   Device* asking_{};

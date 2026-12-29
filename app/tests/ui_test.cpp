@@ -514,6 +514,17 @@ TEST_CASE("an invitation pairs, and each thing is asked for when it is wanted") 
     CHECK(
         waitFor([&] { return atLaptop.sees("This invitation is not complete. Copy all of it."); }));
   }
+  SUBCASE("one for another relay says which") {
+    auto other = *session::toInvitation(invitation);
+    other.relay = "https://relay.example.org/";
+    atLaptop.type("Address or invitation", QString::fromStdString(session::toText(other)));
+    atLaptop.press("Pair");
+    CHECK(waitFor([&] {
+      return atLaptop.sees("This invitation needs the relay https://relay.example.org/. Enter it "
+                           "in the settings under Relay for invitations, and paste the invitation "
+                           "again.");
+    }));
+  }
   SUBCASE("all of it works") {
     atLaptop.type("Address or invitation", QString::fromStdString(invitation));
     atLaptop.press("Pair");
@@ -548,7 +559,19 @@ TEST_CASE("someone stops everyone who uses their computer, and lets them back in
   atDesk.press("Allow");
   REQUIRE(waitFor(isUsing));
 
-  two.desk.program->program().setStopped(true); // As the keys do.
+  // The keys only take the mouse and the keyboard, and the same button gives them back.
+  auto atBar = two.desk.atBar();
+  REQUIRE(two.desk.program->program().toggleInput());
+  CHECK(waitFor([&] { return !two.desk.hands.isThere && atBar.sees("Laptop can only watch"); }));
+  CHECK(isUsing());
+  atBar.takePicture("only watches");
+  atBar.press("Let Laptop use the mouse and keyboard");
+  CHECK(waitFor([&] { return two.desk.hands.isThere; }));
+  atBar.press("Take back the mouse and keyboard");
+  CHECK(waitFor([&] { return !two.desk.hands.isThere; }));
+
+  atDesk.takePicture("someone uses it");
+  atDesk.press("Stop everyone");
   CHECK(waitFor([&] { return atDesk.sees("Stopped. Nobody can use this computer."); }));
   CHECK(waitFor([&] { return !isUsing(); }));
   atDesk.takePicture("stopped");

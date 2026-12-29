@@ -1,6 +1,5 @@
 #include "node.hpp"
 
-#include <desktop/wifi.hpp>
 #include <journal/journal.hpp>
 #include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
@@ -494,6 +493,7 @@ void Node::forget(const net::Key key) {
   uses_.erase(key);
   callAgainAt_.erase(key);
   allowed_.erase(key);
+  keepsInput_.erase(key);
   chats_.erase(key);
   files_[key].forget();
   saveFiles(key);
@@ -578,7 +578,7 @@ void Node::stopUsing(const net::Key& key) {
 }
 
 void Node::close(const bool on) {
-  journal::write("stop_key", {{"on", on}});
+  journal::write("stopped_everyone", {{"on", on}});
   isClosed_ = on;
   allowCommands();
   allowPorts();
@@ -599,6 +599,8 @@ void Node::close(const bool on) {
 void Node::answer(const net::Key& key, const bool allowed) {
   if (!allowed) {
     allowed_.erase(key);
+  } else if (keepsInput_.contains(key)) {
+    keepInput(key, false); // Someone allowed it anew.
   }
   if (auto* const link = linkTo(key)) {
     find(key)->session->answer(allowed, *link);
@@ -662,11 +664,15 @@ void Node::tellWhoWorks(const Time now) {
   }
 }
 
-void Node::takeBack(const net::Key& key) {
+void Node::keepInput(const net::Key& key, const bool on) {
+  on ? static_cast<void>(keepsInput_.insert(key)) : static_cast<void>(keepsInput_.erase(key));
+  journal::write("input_kept", {{"id", idOf(key)}, {"on", on}});
   if (auto* const link = linkTo(key)) {
-    find(key)->session->takeBack(*link);
-    changed_ = true;
+    auto& peer = *find(key);
+    peer.session->keepInput(on, *link);
+    tellAbout(peer, *link);
   }
+  changed_ = true;
 }
 
 void Node::ringUp(const net::Key& key) {
@@ -810,6 +816,11 @@ void Node::setStatus(const desktop::Status& status, const bool seesScreen, const
   }
 }
 
+void Node::setSlowWifi(const bool on) {
+  isOnSlowWifi_ = on;
+  setStatus(status_, seesScreen_, usesInput_);
+}
+
 void Node::tellAbout(Peer& peer, net::Link& link) const {
   const auto* const known = settings_.find(peer.key);
   if (known == nullptr || status_.system.empty()) { // Nobody said yet how it is.
@@ -819,16 +830,18 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
   const auto combine = [](const bool person, const bool system) {
     return !person ? Allows::no : system ? Allows::yes : Allows::notTheSystem;
   };
-  peer.session->tellAbout({.status = status_,
-                           .screen = combine(known->may.screen, seesScreen_),
-                           .input = combine(known->may.allInput(), usesInput_),
-                           .clipboard = combine(known->may.clipboard, true),
-                           .share = combine(known->may.share, true),
-                           .shell = combine(known->may.shell, true),
-                           .isClosed = isClosed_,
-                           .working = known->may.screen ? working_ : std::string{},
-                           .waits = waits_},
-                          link);
+  peer.session->tellAbout(
+      {.status = status_,
+       .screen = combine(known->may.screen, seesScreen_),
+       .input = combine(known->may.allInput() && !keepsInput_.contains(peer.key), usesInput_),
+       .clipboard = combine(known->may.clipboard, true),
+       .share = combine(known->may.share, true),
+       .shell = combine(known->may.shell, true),
+       .isClosed = isClosed_,
+       .working = known->may.screen ? working_ : std::string{},
+       .waits = waits_,
+       .isOnSlowWifi = isOnSlowWifi_},
+      link);
 }
 
 void Node::setScreens(std::vector<video::Screen> screens) {
@@ -1454,6 +1467,7 @@ void Node::startSession(Peer& peer) {
       doors->second->reconnect(*link);
     }
     peer.session->setMay(known->may, *link);
+    peer.session->keepInput(keepsInput_.contains(peer.key), *link);
     if (parts_.isProgram) {
       peer.session->sayProgram(*link);
     }
@@ -1617,6 +1631,7 @@ std::vector<Computer> Node::describe() {
     computer.pausedForThem = session.pausedForThem();
     computer.watchesUs = session.isWatched();
     computer.controlsUs = session.isControlled();
+    computer.keepsInput = session.keepsInput();
     computer.working = session.working(now);
     computer.yields = session.isYielding();
     computer.isOurTurn = session.isOurTurn();
@@ -1662,12 +1677,16 @@ std::vector<Computer> Node::describe() {
              .kilobits = computer.video.room,
              .late = std::max(statistics.roundTrip, computer.video.delay)},
             now);
+        computer.trouble.slowWifiHere = isOnSlowWifi_;
+        computer.trouble.slowWifiThere = computer.about && computer.about->isOnSlowWifi;
         if (std::exchange(peer->noted, computer.trouble) != computer.trouble) {
           constexpr std::array<std::string_view, 4> kNames{"none", "silent", "narrow", "late"};
           journal::write("trouble",
                          {{"id", idOf(peer->key)},
                           {"what", kNames.at(static_cast<std::size_t>(computer.trouble.what))},
-                          {"amount", computer.trouble.amount}});
+                          {"amount", computer.trouble.amount},
+                          {"slow_wifi_here", computer.trouble.slowWifiHere},
+                          {"slow_wifi_there", computer.trouble.slowWifiThere}});
         }
       }
     }
@@ -1685,7 +1704,6 @@ std::vector<Computer> Node::describe() {
 
 Time Node::noteUse(const Time now) {
   constexpr auto kNoteEvery = 1s;
-  constexpr auto kNoteWifiEvery = 30s;
   if (now < noteAt_) {
     return noteAt_;
   }
@@ -1741,19 +1759,6 @@ Time Node::noteUse(const Time now) {
     note.roundTrip = statistics.roundTrip;
     note.sent = statistics.packetsSent;
     note.lost = statistics.packetsLost;
-  }
-  const bool isNoted = !notesWifi_.valid() || notesWifi_.wait_for(0s) == std::future_status::ready;
-  if (isAnyUsed && isNoted && journal::isDetailed() && now >= noteWifiAt_) {
-    noteWifiAt_ = now + kNoteWifiEvery;
-    notesWifi_ = std::async(std::launch::async, [] { // The system can take its time.
-      if (const auto wifi = desktop::currentWifi()) {
-        journal::write("wifi", {{"channel", wifi->channel},
-                                {"ghz", wifi->gigahertz},
-                                {"signal_dbm", wifi->signal},
-                                {"noise_dbm", wifi->noise},
-                                {"mbps", wifi->megabits}});
-      }
-    });
   }
   noteAt_ = now + kNoteEvery;
   return isAnyUsed ? noteAt_ : Time::max();

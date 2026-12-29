@@ -2,6 +2,7 @@
 
 #include <net/wire.hpp>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -10,6 +11,7 @@
 namespace net {
 
 class Tunnel;
+enum class TunnelEnd : std::uint8_t;
 
 // Reaches computers behind any router. Both keep a connection to a relay, which passes packets
 // on and cannot read them, because they are encrypted already. A computer has an address there
@@ -27,6 +29,9 @@ public:
 
   // Where others reach this computer. Nothing while there is no connection. From any thread.
   [[nodiscard]] std::optional<Address> address() const;
+  // Why there is none, once it was tried. From any thread.
+  enum class Problem : std::uint8_t { unreachable, crowded, full };
+  [[nodiscard]] std::optional<Problem> problem() const;
   // Others call this computer there. Otherwise it only connects once it calls someone. On the
   // thread that waits.
   void beCalled(bool on) { isCalled_ = on; }
@@ -49,6 +54,7 @@ public:
 private:
   struct Arrivals;
   void connect();
+  void onClosed(TunnelEnd end);
   void look();
 
   std::unique_ptr<Wire> wire_;

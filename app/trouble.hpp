@@ -18,6 +18,9 @@ struct Trouble {
   };
   What what{};
   int amount{};
+  // Known reasons for it. Neither changes whether there is any.
+  bool slowWifiHere{};
+  bool slowWifiThere{};
   bool operator==(const Trouble&) const = default;
 };
 
