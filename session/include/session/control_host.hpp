@@ -1,6 +1,5 @@
 #pragma once
 
-#include <desktop/pointer.hpp>
 #include <input/injector.hpp>
 #include <net/link.hpp>
 #include <video/screen.hpp>
@@ -17,19 +16,34 @@ namespace session {
 class ControlHost {
 public:
   using Make = std::function<std::optional<input::Injector>()>;
-  using Look = std::function<std::optional<desktop::Pointer>()>;
 
-  explicit ControlHost(Make make = input::Injector::make, Look look = desktop::currentPointer)
-      : make_{std::move(make)}, look_{std::move(look)} {}
+  explicit ControlHost(Make make = input::Injector::make) : make_{std::move(make)} {}
 
   void setScreens(std::vector<video::Screen> screens) { screens_ = std::move(screens); }
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
   [[nodiscard]] bool isWanted() const { return isWanted_; }
-  void allow(bool on, net::Link& link);
+  struct Allowed {
+    bool mouse{true};
+    bool keys{true};
+    bool operator==(const Allowed&) const = default;
+  };
+  void allow(Allowed allowed, net::Link& link);
   // Whether the message is a use of the mouse or the keyboard.
   [[nodiscard]] static bool isUse(net::ByteView message);
-  // When that last happened here.
+  // Where the other computer moved the mouse last, and when. Nothing if it did not yet.
+  [[nodiscard]] const std::optional<std::pair<double, double>>& place() const { return place_; }
+  [[nodiscard]] net::Time movedAt() const { return movedAt_; }
+  [[nodiscard]] std::uint32_t moves() const { return moves_; } // Since it took control.
+  // When it last did anything here.
   [[nodiscard]] net::Time usedAt() const { return usedAt_; }
+  // What came since the last call, and the longest time that it took from here to the other
+  // computer and back, behind everything that waited to be sent.
+  struct Lately {
+    int used{};
+    std::uint32_t clicksLeftOut{};
+    std::chrono::microseconds longest{};
+  };
+  [[nodiscard]] Lately lately() { return std::exchange(lately_, {}); }
   // Until the next use.
   void letGoOfKeys();
   // Lets go of everything.
@@ -55,34 +69,43 @@ private:
   [[nodiscard]] Used use(net::ByteView message, net::Time now);
   [[nodiscard]] Used useNow(net::ByteView message, net::Time now);
   void useLater(net::Time now);
+  [[nodiscard]] bool isAllowed(net::ByteView message) const;
+  void tell(net::Link& link) const;
   // Nothing if this computer or its system does not allow it.
   [[nodiscard]] std::optional<input::Injector> make() const {
-    return isAllowed_ ? make_() : std::nullopt;
+    return allowed_.mouse || allowed_.keys ? make_() : std::nullopt;
   }
   // Someone can allow it or take that back at any time.
   void checkPermission(net::Link& link);
 
-  // Only an answer to the current check can renew control. A late answer
-  // must never let events queued during a disconnection through.
+  // Lets go of everything when the other computer does not answer in time. Only an answer to the
+  // newest check says that nothing is late any more.
   void checkInput(net::Link& link, net::Time now);
+  // What came late. Keys count, in their order. Clicks were meant for a screen that looked
+  // different, so they do not. False if the message is about something else.
+  bool useLate(net::ByteView message, net::Time now);
+  void pressAgain();
   std::uint64_t sequence_{};
   net::Time checkedAt_{};
   net::Time expires_{net::Time::max()};
   bool waiting_{};
-  bool blocked_{};
+  bool isLate_{};
+  net::Time lateSince_{};
+  std::vector<input::Key> letGo_; // Modifiers that may still be down over there.
+  std::uint32_t clicksLeftOut_{};
+  Lately lately_;
 
   std::optional<std::pair<double, double>> place_; // Of the mouse, on the desktop.
-  net::Time settledAt_{};                          // Before that, no button changes.
+  net::Time movedAt_{net::Time::min()};
+  std::uint32_t moves_{};
+  net::Time settledAt_{}; // Before that, no button changes.
   net::Time usedAt_{net::Time::min()};
   std::deque<net::Bytes> later_; // What came since a button had to wait.
 
   Make make_;
-  Look look_;
-  std::optional<desktop::Pointer> pointer_;
-  net::Time lookAt_{};
   net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
-  bool isAllowed_{true};
+  Allowed allowed_;
   bool isWanted_{};
   bool isPaused_{};
   std::optional<input::Injector> injector_;

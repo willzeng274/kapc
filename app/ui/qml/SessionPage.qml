@@ -13,6 +13,8 @@ Item {
     readonly property Device device: program.used
     readonly property int state_: device ? device.state : Device.Unused
     readonly property size pictureSize: screen.pictureSize
+    // Nothing of ours lies on it.
+    readonly property bool isShown: state_ === Device.Shown && screen.hasPicture
     readonly property real covered: talk.covers
 
     RemoteScreen {
@@ -26,6 +28,30 @@ Item {
         width: Math.round(pictureSize.width * factor)
         height: Math.round(pictureSize.height * factor)
         program: page.program
+
+        PointerImage {
+            id: pointer
+            visible: screen.showsPointer
+            device: page.device
+            x: screen.pointerAt.x * screen.width - tip.x
+            y: screen.pointerAt.y * screen.height - tip.y
+        }
+        Rectangle {
+            visible: pointer.visible && name.text !== ""
+            x: pointer.x + pointer.width
+            y: pointer.y + pointer.height / 2
+            width: name.implicitWidth + 12
+            height: 20
+            radius: Theme.radius.small
+            color: Theme.color.floating
+            border.color: Theme.color.borderQuiet
+            Words {
+                id: name
+                anchors.centerIn: parent
+                text: screen.pointerOf
+                font.pixelSize: Theme.font.tiny
+            }
+        }
     }
 
     // Until there is something to see.
@@ -40,7 +66,7 @@ Item {
             case Device.Shown:
                 if (page.device.whyDark)
                     return page.device.whyDark;
-                return screen.hasPicture ? "" : qsTr("Starting screen…");
+                return screen.hasPicture ? "" : page.device.trouble || qsTr("Starting screen…");
             }
             return "";
         }

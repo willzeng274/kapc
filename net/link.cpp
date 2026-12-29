@@ -561,6 +561,7 @@ Link::Statistics Link::statistics() const {
   result.roundTrip = state_->roundTrip.value_or(0us);
   result.bytesPerSecond = state_->rate.bytesPerSecond();
   result.waiting = state_->rate.waiting();
+  result.heardAt = state_->lastReceived;
   return result;
 }
 

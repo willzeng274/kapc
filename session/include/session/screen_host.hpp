@@ -55,6 +55,7 @@ private:
   struct Watched;
   // Returns when to call it again.
   net::Time tellSettled(net::Link& link, net::Time now);
+  void tellRoom(double bytesPerSecond, net::Link& link, net::Time now);
   std::function<void()> wake_;
   Take take_;
   bool withPointer_{true};

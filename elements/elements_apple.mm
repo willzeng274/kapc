@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -108,27 +109,48 @@ bool waitUntil(const std::function<bool()>& happened) {
   return true;
 }
 
-// An app that opens a menu also puts its window above all others. This puts the one that the person
-// uses back where it was.
+// An app that opens a menu also puts its window above all others. As long as this lives, it puts
+// the one that the person uses back at once. The menu stays.
 class Order {
 public:
-  Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier}, top_{top()} {}
-  ~Order() {
-    const bool isStillThere =
-        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_;
+  Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier} {
     // Windows of our own can only be moved on the main thread.
-    if (top_ != app_ || app_ == getpid() || !isStillThere || top() == app_) {
+    if (top() != app_ || app_ == getpid()) {
       return;
     }
     const Node app{CFBridgingRelease(AXUIElementCreateApplication(app_))};
     if (const id window = valueOf(app, @"AXFocusedWindow"); isElement(window)) {
-      AXUIElementPerformAction(Node{window}.get(), CFSTR("AXRaise"));
+      window_.emplace(window);
+      watch_ = std::thread{[this] {
+        while (!isOver_) {
+          @autoreleasepool {
+            restore();
+          }
+          std::this_thread::sleep_for(kLookEvery);
+        }
+      }};
+    }
+  }
+  ~Order() {
+    isOver_ = true;
+    if (watch_.joinable()) {
+      watch_.join();
+      restore();
     }
   }
   Order(const Order&) = delete;
   Order& operator=(const Order&) = delete;
 
 private:
+  // Shorter than a screen shows one picture.
+  static constexpr std::chrono::milliseconds kLookEvery{1};
+
+  void restore() const {
+    if (top() != app_ &&
+        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_) {
+      AXUIElementPerformAction(window_->get(), CFSTR("AXRaise"));
+    }
+  }
   // The program with the first ordinary window.
   static pid_t top() {
     NSArray* const all = CFBridgingRelease(CGWindowListCopyWindowInfo(
@@ -141,8 +163,10 @@ private:
     return 0;
   }
 
-  pid_t app_;
-  pid_t top_;
+  const pid_t app_;
+  std::optional<Node> window_;
+  std::atomic<bool> isOver_{};
+  std::thread watch_;
 };
 
 // Of a choice, once it is open.
@@ -322,6 +346,11 @@ public:
       return AXUIElementSetAttributeValue(node->get(), (__bridge CFStringRef)name,
                                           (__bridge CFTypeRef)value);
     };
+    const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
+    std::optional<Order> order;
+    if (act == Act::press || act == Act::menu || isChoice) {
+      order.emplace();
+    }
     // An open menu has the keyboard, wherever the person writes. So none stays open.
     const auto choose = [&](const std::optional<std::string>& wanted) {
       perform(@"AXPress");
@@ -353,11 +382,6 @@ public:
       AXUIElementPerformAction(menu->get(), CFSTR("AXCancel"));
       throw Problem{"this is a choice, so fill it with one of these: " + all};
     };
-    const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
-    std::optional<Order> order;
-    if (act == Act::press || act == Act::menu || isChoice) {
-      order.emplace();
-    }
     switch (act) {
     case Act::press: {
       if (isChoice) {

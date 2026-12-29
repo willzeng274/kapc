@@ -13,6 +13,8 @@ class MainWindow : public QQuickWindow {
   QML_ELEMENT
   // Room for the buttons of the system, which are in the same row as our title.
   Q_PROPERTY(int titleInset READ titleInset CONSTANT)
+  // Those to close it, and so on.
+  Q_PROPERTY(bool hasButtons READ hasButtons WRITE setHasButtons NOTIFY hasButtonsChanged)
   // macOS gives the keyboard to nobody but a password field, wherever that is.
   Q_PROPERTY(bool isKeyboardKept READ isKeyboardKept NOTIFY keyboardKeptChanged)
 
@@ -20,6 +22,8 @@ public:
   explicit MainWindow(QWindow* parent = nullptr);
   [[nodiscard]] static int titleInset();
   [[nodiscard]] bool isKeyboardKept() const { return isKeyboardKept_; }
+  [[nodiscard]] bool hasButtons() const { return hasButtons_; }
+  void setHasButtons(bool on);
 
   // As it is written in menus.
   Q_INVOKABLE static QString nameOf(const QString& shortcut) {
@@ -32,9 +36,13 @@ public slots:
 
 signals:
   void keyboardKeptChanged();
+  void hasButtonsChanged();
 
 private:
+  void showButtons();
+
   QTimer timer_;
+  bool hasButtons_{true};
   bool isKeyboardKept_{};
 };
 

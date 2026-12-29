@@ -69,7 +69,7 @@ struct NodeThread::Inbox {
 
 NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks talks,
                        Node::Parts parts, const bool isCalled)
-    : inbox_{std::make_shared<Inbox>()} {
+    : inbox_{std::make_shared<Inbox>()}, isCalled_{isCalled} {
   parts.lookUp = [inbox = inbox_](const std::string& host, const std::uint16_t to,
                                   Node::Parts::Done done) {
     std::thread{[inbox, host, to, done = std::move(done)] {
@@ -77,9 +77,8 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
     }}.detach();
   };
   auto wire = std::make_unique<net::RelayWire>(
-      open(port), net::RelayWire::Relay{.url = relay(),
-                                        .secret = relaySecret(settings.secret),
-                                        .isCalled = isCalled});
+      open(port),
+      net::RelayWire::Relay{.url = relay(settings.relay), .secret = relaySecret(settings.secret)});
   relay_ = wire.get();
   node_ = std::make_unique<Node>(std::move(wire), std::move(settings), std::move(talks),
                                  std::move(parts));
@@ -89,6 +88,9 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
       for (const auto& task : inbox_->take()) {
         task(*node_);
       }
+      relay_->meetAt(relay(node_->settings().relay));
+      inviteWaiting();
+      relay_->beCalled(isCalled_ || !waiting_.empty() || node_->hasGuests());
       node_->run();
     }
     node_->sayGoodbye();
@@ -108,6 +110,22 @@ NodeThread::~NodeThread() {
 std::optional<std::string> NodeThread::relayAddress() const {
   const auto address = relay_->address();
   return address ? std::optional{net::toString(*address)} : std::nullopt;
+}
+
+void NodeThread::inviteAnyone(const std::chrono::seconds time, Node::Invited done) {
+  tell([this, time, done = std::move(done)](Node&) {
+    waiting_.push_back({.time = time, .done = done});
+  });
+}
+
+void NodeThread::inviteWaiting() {
+  const auto address = waiting_.empty() ? std::nullopt : relayAddress();
+  if (!address) {
+    return;
+  }
+  for (const auto& [time, done] : std::exchange(waiting_, {})) {
+    node_->invite({*address}, time, done);
+  }
 }
 
 void NodeThread::tell(std::function<void(Node&)> task) {

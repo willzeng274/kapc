@@ -28,11 +28,22 @@ public:
   void tell(std::function<void(Node&)> task);
   // Its address at the relay, while it is connected there. From any thread.
   [[nodiscard]] std::optional<std::string> relayAddress() const;
+  // An invitation that works from anywhere. Called there once the relay answered.
+  void inviteAnyone(std::chrono::seconds time, Node::Invited done);
 
 private:
   struct Inbox;
   std::shared_ptr<Inbox> inbox_;
-  const net::RelayWire* relay_{}; // Belongs to the node.
+  void inviteWaiting();
+
+  net::RelayWire* relay_{}; // Belongs to the node.
+  bool isCalled_;
+  // Only used on the thread.
+  struct Waiting {
+    std::chrono::seconds time{};
+    Node::Invited done;
+  };
+  std::vector<Waiting> waiting_;
   std::unique_ptr<Node> node_;
   std::atomic<bool> stopping_{};
   std::thread thread_;

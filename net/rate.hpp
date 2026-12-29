@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 
 namespace net {
 
@@ -16,6 +17,11 @@ namespace net {
 // Waiting shows up as packets that take longer than the fastest recent one. That
 // is the idea behind LEDBAT (RFC 6817) and Google Congestion Control. As in the
 // latter, too much waiting sets the rate to a bit less than what arrived.
+//
+// Someone who copies a file on the same network keeps its queue full, however little is
+// sent here. Whoever only looks at the waiting then gives up everything. So a queue that
+// does not get shorter for half of the rate counts as the one of someone else, and until it
+// is gone only lost packets say what is too much. Copa (NSDI 2018) does the same.
 class Rate {
 public:
   // On the clock of the computer that received it. Only differences matter.
@@ -58,8 +64,13 @@ private:
   [[nodiscard]] std::chrono::microseconds usualTrip() const;
   [[nodiscard]] double arrivingPerSecond() const;
   [[nodiscard]] double sendingPerSecond() const;
+  // More arrives than was sent, so a queue is on its way out.
+  [[nodiscard]] bool isDraining() const;
   [[nodiscard]] bool isUsed(Time now) const;
   void slowTo(double rate, Time now);
+  // Whether the queue is someone else's.
+  void lookAtQueue(std::chrono::microseconds standing, Time now);
+  void tryLess(std::chrono::microseconds roundTrip, Time now);
 
   double rate_;
   double burst_;
@@ -72,8 +83,17 @@ private:
   Time resumedAt_{}; // After a pause.
   std::chrono::microseconds waiting_{};
 
+  std::optional<double> rateAtQueue_{}; // When the queue that is there now began.
+  std::optional<Time> notDrainingSince_{};
+  std::optional<Time> emptySince_{};
+  bool isShared_{};
+  // From time to time less is sent, to see whether the queue is only ours by now.
+  Time tryAt_{};
+  std::optional<double> rateBefore_{}; // While that is tried.
+
   std::deque<Arrival> arrivals_;
   std::deque<Sent> sent_;
+  std::deque<Sent> received_; // The same, by when it was seen to arrive.
   std::size_t arrivedCount_{};
   std::size_t lostCount_{};
   Time lossesSince_{};

@@ -179,11 +179,27 @@ QString Device::whyDark() const {
   case session::Dark::no:
     return {};
   case session::Dark::notAllowed:
-    return tr("Allow Screen Recording for kapc in the System Settings of %1, then open kapc there "
-              "again.")
+    return tr("%1 does not show its screen yet. Someone there has to answer the question of kapc. "
+              "On a "
+              "Mac, kapc also needs Screen Recording in System Settings.")
         .arg(name());
   case session::Dark::failed:
     return tr("The screen of %1 cannot be seen now. It may be asleep. Trying again…").arg(name());
+  }
+  return {};
+}
+
+QString Device::trouble() const {
+  const auto& [what, amount] = computer_.trouble;
+  switch (what) {
+  case app::Trouble::What::none:
+    return {};
+  case app::Trouble::What::silent:
+    return tr("Waiting for %1…").arg(name());
+  case app::Trouble::What::narrow:
+    return tr("Slow connection, %1 Mbit/s").arg(amount / 1000.0, 0, 'f', 1);
+  case app::Trouble::What::late:
+    return tr("Slow, %1 ms").arg(amount);
   }
   return {};
 }
@@ -257,8 +273,11 @@ void Device::setWithoutAsking(const bool on) {
 void Device::setMaySeeScreen(const bool on) {
   changeKnown([on](app::Known& known) { known.may.screen = on; });
 }
-void Device::setMayUseInput(const bool on) {
-  changeKnown([on](app::Known& known) { known.may.input = on; });
+void Device::setMayUseMouse(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.mouse = on; });
+}
+void Device::setMayUseKeys(const bool on) {
+  changeKnown([on](app::Known& known) { known.may.keys = on; });
 }
 void Device::setMayUseClipboard(const bool on) {
   changeKnown([on](app::Known& known) { known.may.clipboard = on; });

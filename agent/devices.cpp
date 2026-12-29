@@ -247,7 +247,7 @@ void Devices::use(const net::Key& key, const bool controls) {
   const auto isRefused = [&] { return refused_.contains(key); };
   const auto isReady = [&] {
     const auto& computer = find(id);
-    return controls ? computer.mayControl == true
+    return controls ? computer.mayControl == true && computer.mayUseMouse && computer.mayUseKeys
                     : seen_.contains(key) && computer.dark == session::Dark::no;
   };
   if (waitFor(lock, [&] { return isRefused() || isReady(); }) && !isRefused()) {

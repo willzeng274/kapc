@@ -208,6 +208,7 @@ struct Device {
             },
         .makeInjector = [this] { return input::Injector{std::make_unique<Paper>(log)}; },
         .look = [] { return std::nullopt; },
+        .whereIsPointer = [] { return std::nullopt; },
         .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence},
         .makeReader = [this] { return std::make_unique<Notes>(log); },
         .makeHands = [this] { return std::make_unique<NotesBehind>(log); },
@@ -311,7 +312,7 @@ TEST_CASE("an agent uses a device as far as the person there allows it") {
   CHECK(refused["isError"] == true);
   CHECK(Pair::textOf(refused).starts_with("The screen of Laptop cannot be used yet."));
 
-  pair.laptop.allow({.input = false});
+  pair.laptop.allow({.mouse = false, .keys = false});
   const auto seen = pair.call("look", laptop);
   REQUIRE(!seen.contains("isError"));
   CHECK(seen["content"][0]["mimeType"] == "image/jpeg");
@@ -490,15 +491,16 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
   CHECK(opened[2]["text"].get<std::string>().starts_with("1 window All\n"));
   CHECK(use(json::array({write}))["content"].size() == 1); // It knows that one now.
 
-  const auto failed = use({write, {{"click", {{"element", 2}}}}});
+  const json other{{"fill", {{"element", 2}, {"text", "Eggs"}}}};
+  const auto failed = use({other, {{"click", {{"element", 2}}}}});
   CHECK(failed["isError"] == true);
   CHECK(Pair::textOf(failed) == "Step 2 did not work. The app cannot do "
-                                "this with it. Those before it were done.");
+                                "this with it. Those before it were done.\n~ 2 field = Eggs\n");
   CHECK(use(json::array({write}), false)["isError"] == true);
   const auto closed = use({{{"click", {{"element", 10}}}}});
   CHECK(!closed.contains("isError"));
   CHECK(Pair::textOf(closed) == "Done. This window is closed now.");
-  pair.laptop.allow({.input = false});
+  pair.laptop.allow({.mouse = false, .keys = false});
   CHECK(use(json::array({write}))["isError"] == true);
 }
 

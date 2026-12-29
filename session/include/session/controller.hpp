@@ -1,12 +1,12 @@
 #pragma once
 
-#include <desktop/pointer.hpp>
 #include <input/injector.hpp>
 #include <net/link.hpp>
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace session {
 
@@ -24,9 +24,18 @@ public:
   void stop(net::Link& link);
   // Nothing until the other computer answered.
   [[nodiscard]] std::optional<bool> allowed() const { return allowed_; }
+  // Someone there can allow only one of them.
+  [[nodiscard]] bool mayUseMouse() const { return mayUseMouse_; }
+  [[nodiscard]] bool mayUseKeys() const { return mayUseKeys_; }
 
-  // What the pointer looks like there.
-  [[nodiscard]] const std::optional<desktop::Pointer>& pointer() const { return pointer_; }
+  // How many times we moved the mouse since we have it.
+  [[nodiscard]] std::uint32_t moves() const { return moves_ + (place_ ? 1 : 0); }
+
+  // Clicks that came too late there, since the last call.
+  [[nodiscard]] std::uint32_t clicksLeftOut() { return std::exchange(clicksLeftOut_, 0); }
+
+  // Everything that was sent, since the last call.
+  [[nodiscard]] int sentLately() { return std::exchange(sent_, 0); }
 
   // Only the newest place is sent when the network is busy.
   void move(const Place& place, net::Link& link);
@@ -45,8 +54,12 @@ public:
 
 private:
   std::optional<bool> allowed_;
-  std::optional<desktop::Pointer> pointer_;
+  bool mayUseMouse_{true};
+  bool mayUseKeys_{true};
+  std::uint32_t moves_{};
   std::optional<Place> place_; // Not sent yet.
+  std::uint32_t clicksLeftOut_{};
+  int sent_{};
 };
 
 } // namespace session

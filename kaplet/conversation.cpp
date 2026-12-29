@@ -49,6 +49,8 @@ std::string textOf(const Notice::What what) {
     return "runs";
   case Notice::What::opened:
     return "can be reached at a port here";
+  case Notice::What::hung:
+    return "did not get clicks in time";
   }
   return {};
 }

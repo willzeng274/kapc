@@ -90,6 +90,7 @@ public:
     std::chrono::microseconds waiting{};
     std::uint64_t packetsSent{};
     std::uint64_t packetsLost{};
+    Time heardAt{}; // When anything arrived last.
   };
   [[nodiscard]] Statistics statistics() const;
 

@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <deque>
 #include <limits>
 #include <string>
+#include <tuple>
 
 namespace session {
 namespace {
@@ -49,6 +51,10 @@ constexpr auto kMostSilence = 500ms;
 } // namespace
 
 struct ScreenHost::Watched {
+  struct {
+    net::Time at{};
+    double bytesPerSecond{};
+  } room; // What the viewer was told about it.
   Watched(const Watch& watch, const std::function<void()>& wake)
       : number{watch.number}, screen{watch.screen},
         most{watch.most == 0 ? std::numeric_limits<double>::infinity() : watch.most},
@@ -257,7 +263,10 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   }
   const auto settledAt = tellSettled(link, now); // After the last frame.
   const auto unsent = link.unsent(net::Stream::video);
-  const auto [roundTrip, bytesPerSecond, waiting, sent, lost] = link.statistics();
+  const auto statistics = link.statistics();
+  const auto [roundTrip, bytesPerSecond, waiting] =
+      std::tuple{statistics.roundTrip, statistics.bytesPerSecond, statistics.waiting};
+  tellRoom(bytesPerSecond, link, now);
   const auto most = (roundTrip + waiting + kMostSilence) * watched.quality.perSecond / 1s;
   const bool keepsUp =
       watched.waiting < kMostWaiting && watched.notDone.size() < static_cast<std::size_t>(most);
@@ -268,6 +277,19 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
   auto again = unsent > 0 ? now + kLookAgainAfter : now < mayGoOn ? mayGoOn : net::Time::max();
   again = std::min(again, settledAt);
   return watched.ended ? std::min(again, watched.startAt) : again;
+}
+
+void ScreenHost::tellRoom(const double bytesPerSecond, net::Link& link, const net::Time now) {
+  constexpr auto kTellEvery = std::chrono::seconds{1};
+  constexpr double kMuch = 0.2;
+  auto& told = watched_->room;
+  if (now < told.at + kTellEvery ||
+      std::abs(bytesPerSecond - told.bytesPerSecond) < kMuch * told.bytesPerSecond) {
+    return;
+  }
+  told = {.at = now, .bytesPerSecond = bytesPerSecond};
+  send(Room{.kilobits = static_cast<std::uint32_t>(std::lround(bytesPerSecond * 8 / 1000))},
+       net::Stream::control, link);
 }
 
 net::Time ScreenHost::tellSettled(net::Link& link, const net::Time now) {

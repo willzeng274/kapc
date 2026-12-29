@@ -1,8 +1,19 @@
 #include "windows.hpp"
 
+#include <utility>
+
 namespace ui {
 
 MainWindow::MainWindow(QWindow* const parent) : QQuickWindow{parent} {}
+
+void MainWindow::setHasButtons(const bool on) {
+  if (std::exchange(hasButtons_, on) != on) {
+    emit hasButtonsChanged();
+  }
+}
+
+// Only on macOS do they lie on the page.
+void MainWindow::showButtons() {}
 
 int MainWindow::titleInset() {
   return 14; // The title of the system is above ours.

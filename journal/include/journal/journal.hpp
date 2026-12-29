@@ -26,12 +26,18 @@ struct Field {
   std::string value;
 };
 
-// Until then, and if the file cannot be written, nothing is kept. Two files of this size are.
-void open(const std::filesystem::path& file, std::size_t largest = 2'000'000);
+// Until then, and if the file cannot be written, nothing is kept. Two files of this size are,
+// which is enough for some days.
+void open(const std::filesystem::path& file, std::size_t largest = 20'000'000);
+// Once everything is in the file.
 void close();
 
-// From any thread.
+// From any thread. Another one writes it, so that nobody waits for the disk.
 void write(std::string_view what, std::initializer_list<Field> fields = {});
+
+// Also what only helps to find out why something was slow, about once a second.
+void setDetailed(bool on);
+[[nodiscard]] bool isDetailed();
 
 // In UTC, as in ISO 8601.
 [[nodiscard]] std::string toText(std::chrono::system_clock::time_point time);

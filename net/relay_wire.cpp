@@ -95,7 +95,7 @@ void RelayWire::look() {
     tryAgainAt_ = time + tryAgainAfter_;
     tryAgainAfter_ = std::min<Clock::duration>(tryAgainAfter_ * 2, kTryAgainAtLeastEvery);
   }
-  const bool isNeeded = relay_.isCalled || (usedAt_ != Time{} && time - usedAt_ < kUnusedFor);
+  const bool isNeeded = isCalled_ || (usedAt_ != Time{} && time - usedAt_ < kUnusedFor);
   if (!isNeeded) {
     tunnel_.reset();
     const std::scoped_lock lock{arrivals_->mutex};
@@ -103,6 +103,20 @@ void RelayWire::look() {
   } else if (!tunnel_ && time >= tryAgainAt_) {
     connect();
   }
+}
+
+void RelayWire::meetAt(const std::string& url) {
+  if (url == relay_.url) {
+    return;
+  }
+  relay_.url = url;
+  tunnel_.reset();
+  {
+    const std::scoped_lock lock{arrivals_->mutex};
+    arrivals_->own.reset();
+  }
+  tryAgainAt_ = {};
+  tryAgainAfter_ = kTryAgainAtFirst;
 }
 
 void RelayWire::send(const Address& to, const ByteView packet) {
@@ -142,7 +156,7 @@ bool RelayWire::wait(const Time until) {
       return false;
     }
   }
-  const bool isComingBack = relay_.isCalled && !tunnel_;
+  const bool isComingBack = isCalled_ && !tunnel_;
   wire_->wait(isComingBack ? std::min(until, tryAgainAt_) : until);
   return arrivals_->isAsked.exchange(false);
 }

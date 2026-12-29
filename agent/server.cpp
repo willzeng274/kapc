@@ -27,6 +27,7 @@ constexpr std::string_view kProtocol = "2026-07-28";
 // Before that, both sides agreed on one of these at the start.
 constexpr std::array<std::string_view, 4> kOlder{"2025-11-25", "2025-06-18", "2025-03-26",
                                                  "2024-11-05"};
+constexpr const char* kNothingChanged = "Nothing changed in this window.";
 constexpr const char* kVersionField = "io.modelcontextprotocol/protocolVersion";
 constexpr const char* kServerField = "io.modelcontextprotocol/serverInfo";
 
@@ -284,7 +285,8 @@ json Server::use(const std::string& device, const json& given) {
       }
     } catch (const std::exception& error) {
       throw Problem{"Step " + std::to_string(done + 1) + " did not work. " + error.what() +
-                    (done > 0 ? " Those before it were done." : "")};
+                    (done > 0 ? " Those before it were done." : "") +
+                    (window ? changesIn(device, *window) : "")};
     }
     ++done;
   }
@@ -324,6 +326,16 @@ json Server::use(const std::string& device, const json& given) {
     result.insert(result.begin(), text(late));
   }
   return result;
+}
+
+// What someone has to know who tries again.
+std::string Server::changesIn(const std::string& device, const std::uint32_t window) {
+  try {
+    const auto lines = outlineOf(device, window, false).at(0).at("text").get<std::string>();
+    return lines == kNothingChanged ? "" : "\n" + lines;
+  } catch (const std::exception&) {
+    return {}; // It is closed, or cannot be read.
+  }
 }
 
 json Server::read(const std::string& device, const json& given) {
@@ -386,8 +398,8 @@ json Server::outlineOf(const std::string& device, const std::uint32_t window, co
   }
   auto lines = all || before.empty() ? toText(now) : changes(before, now);
   if (lines.empty()) {
-    lines = now.empty() ? "This app does not say what is in its window. Use look."
-                        : "Nothing changed in this window.";
+    lines =
+        now.empty() ? "This app does not say what is in its window. Use look." : kNothingChanged;
   }
   if (!tree.isWhole) {
     lines += "There is more, which is left out.\n";
@@ -664,7 +676,8 @@ json Server::share(const std::string& device, const json& given) {
   }
   const bool isAllowed = devices_.share(device, {*invitation,
                                                  {.screen = isIn(given, "screen", true),
-                                                  .input = isIn(given, "input", true),
+                                                  .mouse = isIn(given, "input", true),
+                                                  .keys = isIn(given, "input", true),
                                                   .clipboard = false,
                                                   .shell = isIn(given, "commands", false)},
                                                  time});

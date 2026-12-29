@@ -31,7 +31,8 @@ void Questions::allow(Node& node, const Question& question, const bool always) {
     if (auto* const known = settings.find(question.key)) {
       known->withoutAsking |= always;
       known->may.screen |= question.what == Question::What::screen;
-      known->may.input |= question.what == Question::What::input;
+      known->may.mouse |= question.what == Question::What::input;
+      known->may.keys |= question.what == Question::What::input;
       known->may.share |= question.what == Question::What::share;
       known->may.shell |= question.what == Question::What::shell;
       if (question.what == Question::What::port) {

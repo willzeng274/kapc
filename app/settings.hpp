@@ -37,6 +37,7 @@ struct Known {
   net::Key key{};
   std::string name{};
   bool withoutAsking{};
+  bool isGuest{}; // Came with an invitation from here, so it may only find this one at the relay.
   bool wantsUsAwake{};                  // So that it can reach this one.
   std::vector<std::string> addresses{}; // The newest first.
   // As in the settings if empty.
@@ -59,6 +60,8 @@ struct Settings {
   bool sound{true};
   bool virtualScreen{};
   bool background{true}; // Others can reach this computer while the window is closed.
+  bool detailedJournal{true};
+  std::string relay{}; // Its address, or empty for the usual one.
   Stream stream{};
   session::Prefer prefer{session::Prefer::either};
   Shortcuts shortcuts{defaultShortcuts()};

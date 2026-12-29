@@ -49,6 +49,8 @@ protected:
 private:
   [[nodiscard]] app::Node::Parts parts();
   void showPictures();
+  void invite();
+  void saveLog();
   void look();
 
   const Options options_;
@@ -66,6 +68,7 @@ private:
   bool isBusy_{}; // With something that would be lost.
   Updates updates_;
   QTimer lookTimer_;
+  QTimer inviteTimer_;
   input::StopKey stopKey_;
   QQmlApplicationEngine engine_;
   QQuickWindow* window_{};

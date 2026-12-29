@@ -6,10 +6,12 @@
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
 #include <desktop/virtual_screen.hpp>
+#include <desktop/wifi.hpp>
 
 #include <AVFoundation/AVFoundation.h>
 #include <AppKit/AppKit.h>
 #include <ApplicationServices/ApplicationServices.h>
+#include <CoreWLAN/CoreWLAN.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <ServiceManagement/ServiceManagement.h>
 #include <arpa/inet.h>
@@ -140,6 +142,19 @@ bool VirtualScreen::works() const {
 }
 
 // ---- pointer ----
+
+std::optional<PointerPlace> pointerPlace() {
+  const auto event = CGEventCreate(nullptr);
+  if (event == nullptr) {
+    return std::nullopt;
+  }
+  const auto place = CGEventGetLocation(event);
+  CFRelease(event);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // The cursor of AppKit does not know.
+  return PointerPlace{.x = place.x, .y = place.y, .isHidden = CGCursorIsVisible() == 0};
+#pragma clang diagnostic pop
+}
 
 std::optional<Pointer> currentPointer() {
   @autoreleasepool {
@@ -491,6 +506,24 @@ void addBattery(Status& status) {
 }
 
 } // namespace
+
+std::optional<Wifi> currentWifi() {
+  @autoreleasepool {
+    CWInterface* const wifi = CWWiFiClient.sharedWiFiClient.interface;
+    CWChannel* const channel = wifi.wlanChannel;
+    if (channel == nil) {
+      return {};
+    }
+    const int gigahertz = channel.channelBand == kCWChannelBand2GHz   ? 2
+                          : channel.channelBand == kCWChannelBand5GHz ? 5
+                                                                      : 6;
+    return Wifi{.channel = static_cast<int>(channel.channelNumber),
+                .gigahertz = gigahertz,
+                .signal = static_cast<int>(wifi.rssiValue),
+                .noise = static_cast<int>(wifi.noiseMeasurement),
+                .megabits = static_cast<int>(wifi.transmitRate)};
+  }
+}
 
 Status currentStatus() {
   @autoreleasepool {

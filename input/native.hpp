@@ -2,6 +2,9 @@
 
 #include <input/injector.hpp>
 
+#include <functional>
+#include <mutex>
+
 namespace input {
 
 // Only gets what makes a difference. Nothing goes up that is not down.
@@ -22,6 +25,17 @@ struct Injector::Native {
   [[nodiscard]] virtual bool isAllowed() const { return true; }
 
   static std::unique_ptr<Native> make();
+};
+
+// Whoever joins while someone is there shares the mouse and the keyboard with them.
+class Injector::Seat {
+public:
+  // Nothing if the system does not allow it.
+  std::optional<Injector> join(const std::function<std::unique_ptr<Native>()>& make);
+
+private:
+  std::mutex mutex_;
+  std::weak_ptr<Hands> hands_;
 };
 
 } // namespace input

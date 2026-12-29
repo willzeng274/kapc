@@ -25,6 +25,8 @@ MainWindow {
     minimumHeight: 400
     color: Theme.color.canvas
     title: "kapc"
+    // They would lie on the screen of the other computer. With the mouse on our bar, they are back.
+    hasButtons: page !== Main.Session || !session.isShown || viewerBar.isHovered
 
     readonly property Device talksWith: page === Main.Session && session.showsTalk ? program.used
                                       : page === Main.Devices && devices.panel === DevicesPage.Talk ? devices.device
@@ -178,6 +180,7 @@ MainWindow {
             anchors.fill: parent
             active: window.page === Main.Settings
             sourceComponent: SettingsPage {
+                program: window.program
                 preferences: window.program.preferences
                 updates: window.updates
             }
@@ -204,6 +207,7 @@ MainWindow {
     }
 
     ViewerBar {
+        id: viewerBar
         program: window.program
         isFullScreen: window.isFullScreen
         isKeyboardKept: window.isKeyboardKept

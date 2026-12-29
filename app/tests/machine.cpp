@@ -10,13 +10,21 @@ public:
   explicit Hands(Machine& machine) : machine_{machine} { machine_.controlled = true; }
   ~Hands() override { machine_.controlled = false; }
 
-  void move(double, double, const std::set<input::Button>&) override {}
+  void move(const double x, const double y, const std::set<input::Button>&) override {
+    if (machine_.pointer) {
+      machine_.pointer->x = x;
+      machine_.pointer->y = y;
+    }
+  }
   void button(const input::Button button, const bool down, int) override {
     down ? static_cast<void>(machine_.buttonsDown.insert(button))
          : static_cast<void>(machine_.buttonsDown.erase(button));
   }
   void scroll(int, int, bool) override {}
   void key(int, const input::Key key, const bool down, bool) override {
+    if (down) {
+      machine_.pressed.push_back(key);
+    }
     down ? static_cast<void>(machine_.keysDown.insert(key))
          : static_cast<void>(machine_.keysDown.erase(key));
   }
@@ -36,8 +44,8 @@ net::Key makeSecret(std::mt19937_64& random) {
 } // namespace
 
 Machine::Machine(World& world, const std::string& name)
-    : settings{.secret = makeSecret(world.random()), .name = name, .known = {}}, world_{world},
-      host_{world.add()} {
+    : settings{.secret = makeSecret(world.random()), .name = name, .known = {}},
+      seat_{std::make_unique<input::Injector::Seat>()}, world_{world}, host_{world.add()} {
   start();
 }
 Machine::~Machine() {
@@ -77,16 +85,19 @@ session::Session::Parts Machine::parts() {
       .wake = {},
       .onPicture = {},
       .take =
-          [this](const auto&, const auto&) {
+          [this](const auto& wanted, const auto&) {
             ++watching;
+            showsPointer = wanted.withPointer;
             return std::shared_ptr<session::ScreenHost::Pictures>{new session::ScreenHost::Pictures,
                                                                   [this](auto* gone) {
                                                                     --watching;
                                                                     delete gone;
                                                                   }};
           },
-      .makeInjector = [this] { return input::Injector{std::make_unique<Hands>(*this)}; },
-      .look = [] { return std::nullopt; },
+      .makeInjector =
+          [this] { return seat_->join([this] { return std::make_unique<Hands>(*this); }); },
+      .look = [this] { return pointerShape; },
+      .whereIsPointer = [this] { return pointer; },
       .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
 }
 

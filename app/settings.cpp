@@ -109,6 +109,8 @@ Loaded load(const fs::path& file) {
   settings.sound = general->sound;
   settings.virtualScreen = general->virtual_screen;
   settings.background = general->background;
+  settings.detailedJournal = !general->short_journal.value_or(false);
+  settings.relay = general->relay.value_or("");
   settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
                      .perSecond = general->per_second,
                      .leastPerSecond = general->least_per_second};
@@ -124,6 +126,7 @@ Loaded load(const fs::path& file) {
           {.key = copy<net::Key>(known->key),
            .name = std::string{known->name},
            .withoutAsking = known->without_asking,
+           .isGuest = known->is_guest.value_or(false),
            .wantsUsAwake = known->wants_us_awake,
            .addresses = split(known->addresses),
            .quality = toQuality(known->quality),
@@ -131,7 +134,8 @@ Loaded load(const fs::path& file) {
            .leastPerSecond = orNothing(known->least_per_second),
            .route = toRoute(known->route),
            .may = {.screen = !known->keeps_screen.value_or(false),
-                   .input = !known->keeps_input.value_or(false),
+                   .mouse = !known->keeps_mouse.value_or(known->keeps_input.value_or(false)),
+                   .keys = !known->keeps_keys.value_or(known->keeps_input.value_or(false)),
                    .clipboard = !known->keeps_clipboard.value_or(false),
                    .share = known->may_share.value_or(false),
                    .shell = known->may_shell.value_or(false)},
@@ -157,7 +161,9 @@ bool save(const Settings& settings, const fs::path& file) {
                              .per_second = static_cast<std::uint8_t>(settings.stream.perSecond),
                              .least_per_second =
                                  static_cast<std::uint8_t>(settings.stream.leastPerSecond),
-                             .prefer = static_cast<std::uint8_t>(settings.prefer)});
+                             .prefer = static_cast<std::uint8_t>(settings.prefer),
+                             .short_journal = !settings.detailedJournal,
+                             .relay = settings.relay});
   for (std::size_t action = 0; action < kActions; ++action) {
     if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
       addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),
@@ -187,14 +193,17 @@ bool save(const Settings& settings, const fs::path& file) {
                                 static_cast<std::uint8_t>(known.leastPerSecond.value_or(0)),
                             .route = static_cast<std::uint8_t>(known.route),
                             .keeps_screen = !known.may.screen,
-                            .keeps_input = !known.may.input,
+                            .keeps_input = !known.may.allInput(),
                             .keeps_clipboard = !known.may.clipboard,
                             .last_seen = toSeconds(known.lastSeen),
                             .may_share = known.may.share,
                             .shared_by = copy<WireKey>(known.sharedBy),
                             .until = toSeconds(known.until),
                             .may_shell = known.may.shell,
-                            .ports = ports});
+                            .ports = ports,
+                            .is_guest = known.isGuest,
+                            .keeps_mouse = !known.may.mouse,
+                            .keeps_keys = !known.may.keys});
   }
   return writeRecords(file, records);
 }

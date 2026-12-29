@@ -8,11 +8,18 @@
 
 A computer that is somewhere else can be added by its name or address, for example one from a VPN. kapc needs UDP port 48650.
 
-Someone who has an invitation can paste it in place of an address, or open it as a link on macOS. An invitation works once and for an hour. A computer that comes with one may do nothing at first.
+## Inviting someone from anywhere
+
+1. Press **Add a device**, then **Invite someone**. The invitation is copied, and you send it to one person.
+2. They open kapc, press **Add a device**, and paste it in place of an address. On macOS they can also open it as a link.
+
+It works once and for an hour, on any network, and without a code. The two computers find each other again by themselves, also after a restart.
+
+Nothing is allowed at first. Whoever wants to use the other computer presses **Control screen**, and the person there is asked for the screen, and then for the mouse and keyboard. Later they are asked once for each session.
 
 ## What each device may do
 
-Each device can be kept from the screen, the mouse and keyboard, or the clipboard in its settings. Running commands and sharing this computer are off until someone allows them.
+Each device can be kept from the screen, the mouse, the keyboard, or the clipboard in its settings. Several people can use one computer at the same time, for example one with the mouse while another types. Nobody has to wait for a turn. Running commands and sharing this computer are off until someone allows them.
 
 ## Stopping
 
@@ -22,7 +29,9 @@ While you use another computer, the same keys give the keyboard back to the one 
 
 ## The relay
 
-Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation from an agent has an address there, and kapc connects to `relay.awz.run` only for those. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. `KAPC_RELAY` names another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one, such as your own from [AWZ](https://github.com/willzeng274/awz).
+
+A relay of AWZ, such as `relay.awz.run`, does not pass packets on between two strangers. One of the two has to be in the private network of that AWZ, and has `http://<address of AWZ there>:7070/relay` as **Relay for invitations** in its settings. That is the one who invites. The other one needs nothing.
 
 ## The direct way
 

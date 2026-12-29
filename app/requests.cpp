@@ -20,7 +20,7 @@ std::vector<Permission> neededFor(const View& view, const bool early) {
   if (may(&session::May::screen)) {
     needed.push_back(Permission::seeScreen);
   }
-  if (may(&session::May::input)) {
+  if (may(&session::May::mouse) || may(&session::May::keys)) {
     needed.insert(needed.end(), {Permission::useInput, Permission::administrators});
   }
   return needed;

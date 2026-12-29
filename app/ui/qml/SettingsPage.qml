@@ -7,6 +7,7 @@ import kapc.view
 Flickable {
     id: page
 
+    required property Program program
     required property Preferences preferences
     required property Updates updates
 
@@ -99,10 +100,24 @@ Flickable {
                 on: page.updates.automatic
                 onAsked: on => page.updates.automatic = on
             }
+            ToggleRow {
+                text: qsTr("Detailed log")
+                hint: qsTr("Writes down how fast everything was, and never what you type, copy or see. It stays on this device")
+                on: page.preferences.detailedJournal
+                onAsked: on => page.preferences.detailedJournal = on
+            }
             FormRow {
-                visible: page.updates.works
+                text: qsTr("Problems")
+                ActionButton {
+                    text: qsTr("Save the log")
+                    hint: qsTr("One file in your downloads, for whoever helps you. Nothing is sent by itself")
+                    onTriggered: page.program.saveLog()
+                }
+            }
+            FormRow {
                 text: qsTr("Version %1").arg(Qt.application.version)
                 ActionButton {
+                    visible: page.updates.works
                     text: qsTr("Look for updates")
                     onTriggered: page.updates.look()
                 }
@@ -114,6 +129,16 @@ Flickable {
                     name: qsTr("Name of this device")
                     text: page.preferences.name
                     onEditingFinished: page.preferences.name = text
+                }
+            }
+            FormRow {
+                text: qsTr("Relay for invitations")
+                Field {
+                    implicitWidth: Theme.size.column
+                    name: qsTr("Relay for invitations")
+                    placeholderText: "relay.awz.run"
+                    text: page.preferences.relay
+                    onEditingFinished: page.preferences.relay = text
                 }
             }
         }

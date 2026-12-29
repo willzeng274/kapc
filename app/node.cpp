@@ -1,10 +1,13 @@
 #include "node.hpp"
 
+#include <desktop/wifi.hpp>
 #include <journal/journal.hpp>
 #include <net/relay_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <set>
 
 namespace app {
@@ -53,14 +56,15 @@ video::Size toSize(const Quality quality) {
 // 4 Mbps, which is less than two gigabytes in an hour.
 constexpr std::uint32_t kSaverBytes = 4'000'000 / 8;
 
-session::Wish toWish(const std::uint32_t screen, const Stream& stream,
-                     const session::Prefer prefer) {
+session::Wish toWish(const std::uint32_t screen, const Stream& stream, const session::Prefer prefer,
+                     const bool drawsPointer) {
   return {.screen = screen,
           .quality = {.largest = toSize(stream.quality),
                       .perSecond = stream.perSecond,
                       .leastPerSecond = stream.leastPerSecond},
           .prefer = prefer,
-          .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0};
+          .mostBytes = stream.quality == Quality::saver ? kSaverBytes : 0,
+          .drawsPointer = drawsPointer};
 }
 
 std::string hostOf(const net::Address& address) {
@@ -125,6 +129,7 @@ struct Node::Peer {
   bool weCalled;
   session::Meeting meeting;
   bool wasInvited{}; // By either of the two.
+  bool isNewHost{};  // It invited us, just now.
   std::optional<Introduced> introduced{};
   std::vector<std::string> hosts{}; // Of the invitation.
   std::optional<std::vector<net::Address>> toldReach{};
@@ -140,6 +145,16 @@ struct Node::Peer {
   };
   Applied applied;
   std::shared_ptr<const desktop::Pointer> pointer;
+  TroubleWatch trouble;
+  Trouble noted;
+  // As it was at the last note.
+  struct {
+    bool wasUsed{};
+    Time since{};
+    std::chrono::microseconds roundTrip{};
+    std::uint64_t sent{};
+    std::uint64_t lost{};
+  } note;
   Time since{};
   std::vector<std::pair<std::uint32_t, OnSettled>> settling;
   std::map<std::uint32_t, OnAnswer> asked;
@@ -172,6 +187,7 @@ Node::~Node() = default;
 void Node::changeSettings(const std::function<void(Settings&)>& change) {
   const auto before = settings_;
   change(settings_);
+  journal::setDetailed(settings_.detailedJournal);
   settings_.secret = before.secret;
   takeFromShared(before);
   endpoint_.beFoundAs(settings_.name);
@@ -201,7 +217,7 @@ void Node::takeFromShared(const Settings& before) {
       if (brought.sharedBy != known.key) {
         continue;
       }
-      for (const auto right : {&session::May::screen, &session::May::input,
+      for (const auto right : {&session::May::screen, &session::May::mouse, &session::May::keys,
                                &session::May::clipboard, &session::May::shell}) {
         if (old->may.*right && !(known.may.*right)) {
           brought.may.*right = false;
@@ -231,6 +247,12 @@ void Node::invite(std::vector<std::string> addresses, const std::chrono::seconds
   const auto secret = net::makeKeyPair().secret;
   invitations_[secret] = endpoint_.now() + time;
   done({.key = own_, .secret = secret, .addresses = std::move(addresses)});
+}
+
+bool Node::hasGuests() const {
+  return std::ranges::any_of(invitations_,
+                             [&](const auto& each) { return each.second > endpoint_.now(); }) ||
+         std::ranges::any_of(settings_.known, &Known::isGuest);
 }
 
 void Node::join(const session::Invitation& invitation) {
@@ -263,7 +285,8 @@ void Node::followIntroduction(Peer& peer) {
   join(introduction->invitation);
   calls_.back()->introduced = {.by = peer.key,
                                .may = {.screen = may.screen && own.screen,
-                                       .input = may.input && own.input,
+                                       .mouse = may.mouse && own.mouse,
+                                       .keys = may.keys && own.keys,
                                        .clipboard = may.clipboard && own.clipboard,
                                        .shell = may.shell && own.shell},
                                .until = introduction->until};
@@ -644,7 +667,11 @@ void Node::keepAwake(const net::Key& key, const bool on) {
 void Node::control(const net::Key& key, const Control& use) {
   auto* const link = linkTo(key);
   if (link != nullptr && find(key)->applied.control) {
-    use(find(key)->session->controller(), *link);
+    auto& session = *find(key)->session;
+    const auto seen = [&] { return session.pointer().seen(session.controller().moves()); };
+    const auto before = seen();
+    use(session.controller(), *link);
+    changed_ |= seen() != before; // The pointer is ours now.
   }
 }
 
@@ -723,7 +750,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
   };
   peer.session->tellAbout({.status = status_,
                            .screen = combine(known->may.screen, seesScreen_),
-                           .input = combine(known->may.input, usesInput_),
+                           .input = combine(known->may.allInput(), usesInput_),
                            .clipboard = combine(known->may.clipboard, true),
                            .share = combine(known->may.share, true),
                            .shell = combine(known->may.shell, true),
@@ -781,12 +808,13 @@ void Node::run() {
         }
         return isCalm.has_value();
       });
+      tellWhoMoved(*peer);
       until = std::min(
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
     }
   }
   tellWhoWorks(now);
-  until = std::min(until, publish(now));
+  until = std::min({until, publish(now), noteUse(now)});
   if (std::ranges::any_of(
           peers_, [](const auto& each) { return pathTo(each.second->address) == Path::relay; })) {
     until = std::min(until, now + kLookOutsideEvery);
@@ -924,6 +952,15 @@ bool Node::sharesClipboard(const Peer& peer) const {
          (use == uses_.end() ? settings_.clipboard : use->second.clipboard);
 }
 
+namespace {
+
+// Then it is asked for the screen and the rest, one at a time, and coming in gives it nothing.
+bool mayDoNothing(const Known& known) {
+  return !known.may.screen && !known.may.anyInput();
+}
+
+} // namespace
+
 void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const Time now) {
   using session::Access;
   auto& session = *peer.session;
@@ -937,6 +974,19 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     if (const auto asked = peer.asked.extract(answer.number)) {
       asked.mapped()(answer.content);
     }
+  }
+  // A program is there to use this computer, and asks for each thing once. A person asks for each
+  // session.
+  if (peer.isNewHost && session.isProgram()) {
+    peer.isNewHost = false;
+    changeSettings([&](Settings& settings) {
+      if (auto* const host = settings.find(peer.key)) {
+        host->withoutAsking = true;
+      }
+    });
+  }
+  if (session.controller().clicksLeftOut() > 0) {
+    parts_.onNotice({Notice::What::hung, peer.key, nameOf(peer)});
   }
   if (const auto on = session.wantsTurn()) {
     for (const auto& [id, other] : peers_) {
@@ -966,7 +1016,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     }
     if (isClosed_) {
       session.answer(false, link);
-    } else if (isAllowed || (known != nullptr && known->withoutAsking)) {
+    } else if (isAllowed || (known != nullptr && (known->withoutAsking || mayDoNothing(*known)))) {
       session.answer(true, link);
     }
     changed_ = true;
@@ -1265,13 +1315,15 @@ void Node::startSession(Peer& peer) {
     settings_.known.push_back({.key = peer.key, .name = peer.meeting.name(), .addresses = {}});
     known = &settings_.known.back();
     if (peer.wasInvited) {
-      known->may = {.screen = false, .input = false, .clipboard = false};
-      known->withoutAsking = peer.weCalled;
+      known->may = {.screen = false, .mouse = false, .keys = false, .clipboard = false};
+      known->isGuest = !peer.weCalled;
+      peer.isNewHost = peer.weCalled;
       known->addresses = peer.hosts; // Another one may be better, or work when this one does not.
     }
     if (peer.introduced) {
       known->may = peer.introduced->may;
       known->sharedBy = peer.introduced->by;
+      known->withoutAsking = peer.weCalled; // Someone allowed that already, by allowing to share.
       known->until = peer.introduced->until;
     }
   }
@@ -1342,7 +1394,8 @@ void Node::applyUse(Peer& peer) {
   const bool exists =
       use.screen && std::ranges::find(screens, *use.screen, &video::Screen::id) != screens.end();
   const Peer::Applied next{.wish = toWish(exists ? *use.screen : screens.front().id,
-                                          settings_.streamOf(peer.key), settings_.prefer),
+                                          settings_.streamOf(peer.key), settings_.prefer,
+                                          !parts_.isProgram),
                            .watch = use.show && use.visible,
                            .paused = use.paused,
                            .control = use.show && use.control,
@@ -1353,12 +1406,20 @@ void Node::applyUse(Peer& peer) {
     session.pause(next.paused, *link);
   }
   if (next.watch && (!before.watch || next.wish != before.wish)) {
+    if (!before.watch) {
+      session.pointer().startAgain();
+    }
     session.viewer().watch(next.wish, *link);
   } else if (!next.watch && before.watch) {
     session.viewer().stop(*link);
   }
   if (next.control != before.control) {
-    next.control ? session.controller().take(*link) : session.controller().stop(*link);
+    if (next.control) {
+      session.pointer().forgetShape(); // It comes again.
+      session.controller().take(*link);
+    } else {
+      session.controller().stop(*link);
+    }
   }
   if (next.listen != before.listen) {
     session.sound().listen(next.listen, *link);
@@ -1366,6 +1427,21 @@ void Node::applyUse(Peer& peer) {
   if (next.speak != before.speak) {
     session.sound().speak(next.speak);
   }
+}
+
+// So that everyone who sees the mouse knows who moves it.
+void Node::tellWhoMoved(Peer& peer) {
+  const Peer* last = nullptr;
+  for (const auto& [id, other] : peers_) {
+    if (other->session && other->session->control().place() &&
+        (last == nullptr ||
+         other->session->control().movedAt() > last->session->control().movedAt())) {
+      last = other.get();
+    }
+  }
+  const bool isOther = last != nullptr && last != &peer;
+  peer.session->tellOther(isOther ? nameOf(*last) : "",
+                          isOther ? last->session->control().place() : std::nullopt);
 }
 
 Time Node::callAgain(const Time now) {
@@ -1474,16 +1550,36 @@ std::vector<Computer> Node::describe() {
     computer.watched = peer->applied.wish.screen;
     computer.dark = session.viewer().dark();
     computer.mayControl = session.controller().allowed();
-    if (const auto& pointer = session.controller().pointer();
-        pointer && (!peer->pointer || *peer->pointer != *pointer)) {
-      peer->pointer = std::make_shared<const desktop::Pointer>(*pointer);
+    computer.mayUseMouse = session.controller().mayUseMouse();
+    computer.mayUseKeys = session.controller().mayUseKeys();
+    if (const auto& shape = session.pointer().shape();
+        shape && (!peer->pointer || *peer->pointer != *shape)) {
+      peer->pointer = std::make_shared<const desktop::Pointer>(*shape);
     }
     computer.pointer = peer->pointer;
+    computer.pointerAt = session.pointer().seen(session.controller().moves());
     computer.video = session.viewer().statistics(now);
     if (const auto* const link = endpoint_.link(id)) {
       const auto statistics = link->statistics();
       computer.roundTrip = statistics.roundTrip;
       computer.megabits = statistics.bytesPerSecond * 8 / 1e6;
+      if (peer->applied.watch && !computer.paused.byThem) {
+        computer.trouble = peer->trouble.look(
+            {.quiet = computer.mayControl == true
+                          ? std::chrono::duration_cast<std::chrono::microseconds>(
+                                now - statistics.heardAt)
+                          : 0us,
+             .kilobits = computer.video.room,
+             .late = std::max(statistics.roundTrip, computer.video.delay)},
+            now);
+        if (std::exchange(peer->noted, computer.trouble) != computer.trouble) {
+          constexpr std::array<std::string_view, 4> kNames{"none", "silent", "narrow", "late"};
+          journal::write("trouble",
+                         {{"id", idOf(peer->key)},
+                          {"what", kNames.at(static_cast<std::size_t>(computer.trouble.what))},
+                          {"amount", computer.trouble.amount}});
+        }
+      }
     }
   }
   for (auto& computer : result) {
@@ -1495,6 +1591,82 @@ std::vector<Computer> Node::describe() {
     }
   }
   return result;
+}
+
+Time Node::noteUse(const Time now) {
+  constexpr auto kNoteEvery = 1s;
+  constexpr auto kNoteWifiEvery = 30s;
+  if (now < noteAt_) {
+    return noteAt_;
+  }
+  bool isAnyUsed = false;
+  for (const auto& [id, peer] : peers_) {
+    const auto* const link = endpoint_.link(id);
+    if (link == nullptr || !peer->session) {
+      continue;
+    }
+    auto& session = *peer->session;
+    auto& note = peer->note;
+    const bool uses = peer->applied.watch || peer->applied.control;
+    const bool isUsed = uses || session.isWatched() || session.isControlled();
+    isAnyUsed |= isUsed;
+    if (isUsed != note.wasUsed) {
+      note.wasUsed = isUsed;
+      if (isUsed) {
+        note.since = now;
+        journal::write("session_started", {{"id", idOf(peer->key)},
+                                           {"we_use_it", uses},
+                                           {"route", app::nameOf(pathTo(peer->address))}});
+      } else {
+        journal::write("session_ended", {{"id", idOf(peer->key)}, {"after_ms", now - note.since}});
+      }
+    }
+    if (!isUsed || !journal::isDetailed()) {
+      continue;
+    }
+    const auto statistics = link->statistics();
+    const auto video = session.viewer().statistics(now);
+    const auto used = session.usedLately();
+    const auto change = statistics.roundTrip - note.roundTrip;
+    journal::write("second", {{"id", idOf(peer->key)},
+                              {"we_use_it", uses},
+                              {"round_trip_ms", statistics.roundTrip},
+                              {"changed_ms", change < 0us ? -change : change},
+                              {"queue_ms", statistics.waiting},
+                              {"heard_ms", now - statistics.heardAt},
+                              {"room_kbps", std::llround(statistics.bytesPerSecond * 8 / 1000)},
+                              {"sent", statistics.packetsSent - note.sent},
+                              {"lost", statistics.packetsLost - note.lost},
+                              {"unsent_input", link->unsent(net::Stream::input)},
+                              {"unsent_video", link->unsent(net::Stream::video)},
+                              {"unsent_other", link->unsent(net::Stream::control) +
+                                                   link->unsent(net::Stream::bulk)},
+                              {"input_sent", session.controller().sentLately()},
+                              {"input_used", used.used},
+                              {"input_ms", used.longest},
+                              {"clicks_left_out", used.clicksLeftOut},
+                              {"pictures", video.pictures},
+                              {"picture_kbps", video.bytes * 8 / 1000},
+                              {"picture_ms", video.delay}});
+    note.roundTrip = statistics.roundTrip;
+    note.sent = statistics.packetsSent;
+    note.lost = statistics.packetsLost;
+  }
+  const bool isNoted = !notesWifi_.valid() || notesWifi_.wait_for(0s) == std::future_status::ready;
+  if (isAnyUsed && isNoted && journal::isDetailed() && now >= noteWifiAt_) {
+    noteWifiAt_ = now + kNoteWifiEvery;
+    notesWifi_ = std::async(std::launch::async, [] { // The system can take its time.
+      if (const auto wifi = desktop::currentWifi()) {
+        journal::write("wifi", {{"channel", wifi->channel},
+                                {"ghz", wifi->gigahertz},
+                                {"signal_dbm", wifi->signal},
+                                {"noise_dbm", wifi->noise},
+                                {"mbps", wifi->megabits}});
+      }
+    });
+  }
+  noteAt_ = now + kNoteEvery;
+  return isAnyUsed ? noteAt_ : Time::max();
 }
 
 Time Node::publish(const Time now) {

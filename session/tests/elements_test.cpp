@@ -37,6 +37,7 @@ public:
     std::string elsewhere;      // What was typed there.
     bool canFill{};
     bool hasButton{true};
+    bool isWhole{};
     int reads{};
     int changes{}; // How many times it still looks different.
   };
@@ -76,7 +77,7 @@ public:
                                       .isEnabled = false,
                                       .isSelected = true,
                                       .canPress = true}},
-                        .isWhole = false};
+                        .isWhole = state_.isWhole};
     if (state_.hasButton) {
       tree.elements.push_back({.id = 4, .parent = 1, .role = Role::button, .name = "Use Passkey"});
       tree.elements.push_back({.id = 5, .parent = 1, .role = Role::button, .name = "Use"});
@@ -254,6 +255,18 @@ TEST_CASE("and can use it, as far as it may") {
   test.host->allow(false, true);
   CHECK(!test.whyNot(test.guest.askWindows(link)).empty());
   CHECK(!test.whyNot(test.guest.act(7, 3, Act::press, "", link)).empty());
+}
+
+TEST_CASE("nothing is done with what is gone, or is covered") {
+  Asking test;
+  auto& link = test.both.b.link();
+  test.form.isWhole = true;
+  CHECK(test.whyNot(test.guest.act(7, 4, Act::press, "", link)).empty());
+  CHECK(test.form.done == "7 4 1 ");
+  test.form.done.clear();
+  test.form.hasButton = false;
+  CHECK(!test.whyNot(test.guest.act(7, 4, Act::press, "", link)).empty());
+  CHECK(test.form.done.empty());
 }
 
 TEST_CASE("a window behind others can be seen and used, and only that") {

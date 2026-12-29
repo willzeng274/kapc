@@ -100,6 +100,17 @@ SidePanel {
     }
 
     SectionTitle {
+        text: qsTr("From anywhere")
+    }
+    ActionButton {
+        Layout.fillWidth: true
+        text: qsTr("Invite someone")
+        hint: qsTr("Copies a text to send. They open kapc, press Add a device, and paste it")
+        whyNot: add.whyNot
+        onTriggered: add.program.invite()
+    }
+
+    SectionTitle {
         text: qsTr("Add manually")
     }
     Segments {

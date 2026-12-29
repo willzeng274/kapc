@@ -107,6 +107,12 @@ public:
     }
     return known() == windows_.end() ? std::nullopt : std::optional{*known()};
   }
+  // Systems still press a button that something covers since it was read, or that a page replaced.
+  void check(const std::uint32_t window, const std::uint32_t element) {
+    if (read(window).isWhole && !placeOf(window, element)) {
+      throw elements::Problem{"it is gone, or something covers it now, so nothing was done"};
+    }
+  }
   std::optional<elements::Place> placeOf(const std::uint32_t window, const std::uint32_t element) {
     const auto& places = places_[window];
     const auto place = places.find(element);
@@ -572,6 +578,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
           [number = act->number, window = act->window, element = act->element, what = act->what,
            text = std::string{act->text}, makeInjector = makeInjector_](Tools& tools) {
             auto& reader = tools.memory.reader();
+            if (what != What::show) { // That is for what is not in sight.
+              tools.memory.check(window, element);
+            }
             tools.show(window, tools.memory.placeOf(window, element));
             if (what == What::type || what == What::secret) {
               auto injector = makeInjector();

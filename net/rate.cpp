@@ -1,6 +1,8 @@
 #include "rate.hpp"
 
 #include <algorithm>
+#include <numeric>
+#include <utility>
 #include <vector>
 
 namespace net {
@@ -40,6 +42,14 @@ constexpr auto kSudden = 40ms;
 // When nothing arrived for this long the network paused, as Wi-Fi does. What was
 // held back then says nothing about how fast it is.
 constexpr auto kPause = 40ms;
+
+// A queue that is still there with this much of the rate is someone else's.
+constexpr double kLess = 0.5;
+// Unless it only takes a moment to empty. Then clearly more arrives than is sent.
+constexpr double kDraining = 1.2;
+constexpr auto kDrainWindow = 400ms;
+constexpr auto kTryEvery = 3s;
+constexpr auto kTryFor = 300ms;
 
 // Google Congestion Control uses the same 0.85.
 constexpr double kAfterQueue = 0.85;
@@ -102,6 +112,7 @@ void Rate::arrived(const std::size_t size, const Time sent, const TheirTime arri
   }
   lastArrivalAt_ = now;
   arrivals_.push_back({now, sent, arrived, size});
+  received_.push_back({now, size});
   ++arrivedCount_;
   const auto trip = std::chrono::duration_cast<microseconds>(arrived - sent.time_since_epoch());
   shortest_ = std::min(shortest_, trip);
@@ -119,8 +130,10 @@ void Rate::forgetOld(const Time now) {
   while (!arrivals_.empty() && now - arrivals_.front().seen > kLongStandingFor) {
     arrivals_.pop_front();
   }
-  while (!sent_.empty() && now - sent_.front().at > kWindow) {
-    sent_.pop_front();
+  for (auto* const each : {&sent_, &received_}) {
+    while (!each->empty() && now - each->front().at > kDrainWindow) {
+      each->pop_front();
+    }
   }
   if (now - periodStart_ >= kPeriod) {
     periodStart_ = now;
@@ -166,10 +179,19 @@ double Rate::arrivingPerSecond() const {
 
 double Rate::sendingPerSecond() const {
   std::size_t size = 0;
-  for (const auto& sent : sent_) {
-    size += sent.size;
+  for (auto at = sent_.rbegin(); at != sent_.rend() && sent_.back().at - at->at <= kWindow; ++at) {
+    size += at->size;
   }
   return static_cast<double>(size) / std::chrono::duration<double>{kWindow}.count();
+}
+
+bool Rate::isDraining() const {
+  const auto sizeOf = [](const std::deque<Sent>& all) {
+    return std::accumulate(all.begin(), all.end(), 0.0, [](const double sum, const Sent& each) {
+      return sum + static_cast<double>(each.size);
+    });
+  };
+  return sizeOf(received_) > kDraining * sizeOf(sent_);
 }
 
 bool Rate::isUsed(const Time now) const {
@@ -184,6 +206,45 @@ void Rate::slowTo(const double rate, const Time now) {
   arrivals_.clear();
 }
 
+void Rate::lookAtQueue(const microseconds standing, const Time now) {
+  if (standing >= kStanding) {
+    emptySince_.reset();
+    rateAtQueue_ = rateAtQueue_.value_or(rate_);
+    if (rate_ > *rateAtQueue_ * kLess || isDraining()) {
+      notDrainingSince_.reset();
+    } else {
+      notDrainingSince_ = notDrainingSince_.value_or(now);
+    }
+    return;
+  }
+  // A file pauses a little after each lost packet, and goes on.
+  emptySince_ = emptySince_.value_or(now);
+  if (isShared_ && now - *emptySince_ < kDrainWindow) {
+    return;
+  }
+  rateAtQueue_.reset();
+  notDrainingSince_.reset();
+  if (std::exchange(isShared_, false) && rateBefore_) {
+    limit_ = *std::exchange(rateBefore_, std::nullopt); // That much filled it, all by itself.
+    slowTo(limit_ * kAfterQueue, now);
+  }
+}
+
+void Rate::tryLess(const microseconds roundTrip, const Time now) {
+  if (now < tryAt_) {
+    return;
+  }
+  if (rateBefore_) {
+    rate_ = *std::exchange(rateBefore_, std::nullopt);
+    tryAt_ = now + kTryEvery;
+  } else {
+    rateBefore_ = rate_;
+    rate_ = std::max(rate_ * kLess, kLeast);
+    tryAt_ = now + kTryFor + 2 * roundTrip;
+  }
+  changedAt_ = now;
+}
+
 void Rate::update(const microseconds roundTrip, const Time now) {
   forgetOld(now);
   shortestRoundTrip_ = std::min(shortestRoundTrip_, roundTrip);
@@ -194,6 +255,12 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   const auto standing = shortestTrip(now - kStandingFor) - base;
   const auto sudden = shortestTrip(now - kSuddenFor);
   waiting_ = sudden == microseconds::max() ? standing : sudden - base;
+  if (shortestTrip(now - kStandingFor) != microseconds::max()) {
+    lookAtQueue(standing, now);
+  }
+  if (isShared_) {
+    tryLess(roundTrip, now);
+  }
 
   const auto since = now - std::max(changedAt_, resumedAt_);
   const bool measured = since >= std::max<microseconds>(roundTrip, kStandingFor);
@@ -203,7 +270,13 @@ void Rate::update(const microseconds roundTrip, const Time now) {
       (shortestTrip(now - kLongStandingFor) - base >= kStanding ||
        usualTrip() - base >= kMostlyStanding);
   // When little is sent, the queue is someone else's, or the network froze.
-  if (isUsed(now) && ((measured && standing >= kStanding) || isSudden || isLongStanding)) {
+  if (!isShared_ && isUsed(now) &&
+      ((measured && standing >= kStanding) || isSudden || isLongStanding)) {
+    if (notDrainingSince_ && now - *notDrainingSince_ >= kDrainWindow) {
+      isShared_ = true;
+      tryAt_ = now + kTryEvery;
+      return;
+    }
     limit_ = std::max(arrivingPerSecond(), rate_ * kMostAtOnce);
     slowTo(std::min(rate_, limit_) * kAfterQueue, now);
     return;
@@ -230,7 +303,15 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     }
   }
 
-  if (now - changedAt_ < kStep || waiting_ >= kStanding || !isUsed(now)) {
+  if (now - changedAt_ < kStep || rateBefore_ || !isUsed(now)) {
+    return;
+  }
+  if (isShared_) {
+    rate_ = std::min(rate_ * kStepAbove, kMost);
+    changedAt_ = now;
+    return;
+  }
+  if (waiting_ >= kStanding) {
     return;
   }
   const double place = limit_ == 0 ? 0 : rate_ / limit_;

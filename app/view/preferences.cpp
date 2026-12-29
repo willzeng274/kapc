@@ -48,6 +48,13 @@ void Preferences::setPrefer(const Prefer prefer) {
 void Preferences::setClipboard(const bool on) {
   change([on](app::Settings& settings) { settings.clipboard = on; });
 }
+void Preferences::setDetailedJournal(const bool on) {
+  change([on](app::Settings& settings) { settings.detailedJournal = on; });
+}
+void Preferences::setRelay(const QString& relay) {
+  change(
+      [text = relay.trimmed().toStdString()](app::Settings& settings) { settings.relay = text; });
+}
 void Preferences::setSound(const bool on) {
   change([on](app::Settings& settings) { settings.sound = on; });
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "settings.hpp"
+#include "trouble.hpp"
 
 #include <net/endpoint.hpp>
 #include <session/chat.hpp>
@@ -14,6 +15,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -96,12 +98,16 @@ struct Computer {
   std::uint32_t watched{};
   session::Dark dark{};
   std::optional<bool> mayControl{};
+  bool mayUseMouse{true}; // If it may control, maybe only one of them.
+  bool mayUseKeys{true};
   // For a program. False while a person there has what it was using.
   bool isOurTurn{true};
-  std::shared_ptr<const desktop::Pointer> pointer{};
+  std::shared_ptr<const desktop::Pointer> pointer{}; // What it looks like.
+  std::optional<session::SeenPointer> pointerAt{};   // Nothing if it is in the pictures.
   std::chrono::microseconds roundTrip{};
   session::ViewerStatistics video{};
   double megabits{}; // That the network carries, per second.
+  Trouble trouble{};
   bool operator==(const Computer&) const = default;
 };
 
@@ -118,6 +124,7 @@ struct Notice {
     notSent,   // There is no such file, or no connection.
     runs,      // It started a command here.
     opened,    // A port here.
+    hung,      // The connection did, and clicks that came too late were left out.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.
@@ -166,6 +173,7 @@ public:
   ~Node();
   Node(const Node&) = delete;
   Node& operator=(const Node&) = delete;
+  [[nodiscard]] const Settings& settings() const { return settings_; }
 
   // Does what there is to do. If that is nothing, waits until there is something,
   // or until another thread calls wake.
@@ -186,6 +194,8 @@ public:
   void invite(std::vector<std::string> addresses, std::chrono::seconds time, const Invited& done);
   // The one that invited may do nothing here either, but does not have to ask before it asks
   // for something.
+  // Someone from somewhere else has an invitation, or came with one.
+  [[nodiscard]] bool hasGuests() const;
   void join(const session::Invitation& invitation);
   // Lets the computer that made the invitation use another one too, as much as this one may
   // there. Does nothing while that one is away.
@@ -312,6 +322,7 @@ private:
   // Returns when to call it again.
   // Drops neighbours that stopped answering. Gives when the next one is due.
   net::Time forgetNearby(net::Time now);
+  void tellWhoMoved(Peer& peer);
   net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);
@@ -328,6 +339,12 @@ private:
   void tellAbout(Peer& peer, net::Link& link) const;
   // To everyone who sees this computer.
   void tellWhoWorks(net::Time now);
+  // Once a second into the journal, how each connection does that someone uses. Returns when to
+  // call it again.
+  net::Time noteUse(net::Time now);
+  net::Time noteAt_{};
+  net::Time noteWifiAt_{};
+  std::future<void> notesWifi_; // Ends before the rest does.
 
   std::vector<video::Screen> screens_;
   desktop::Status status_;

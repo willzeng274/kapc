@@ -24,6 +24,7 @@ struct Wish {
   video::Quality quality{};
   Prefer prefer{Prefer::either};
   std::uint32_t mostBytes{}; // In a second. 0 is as fast as the network allows.
+  bool drawsPointer{};       // Here, and not in the pictures.
   bool operator==(const Wish&) const = default;
 };
 
@@ -38,6 +39,7 @@ struct ViewerStatistics {
   bool inHardware{};
   // How long a recent picture took from the other screen to here.
   std::chrono::microseconds delay{};
+  int room{}; // Kilobits per second that the other computer can send. 0 if it did not say.
   bool operator==(const ViewerStatistics&) const = default;
 };
 

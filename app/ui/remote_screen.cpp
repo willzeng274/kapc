@@ -2,6 +2,7 @@
 
 #include "keys.hpp"
 #include "picture_node.hpp"
+#include "pointer_image.hpp"
 
 #include <QGuiApplication>
 #include <QNativeGestureEvent>
@@ -34,11 +35,8 @@ std::optional<input::Button> toButton(const Qt::MouseButton button) {
 }
 
 QCursor toCursor(const desktop::Pointer& pointer) {
-  const QImage image{reinterpret_cast<const uchar*>(pointer.pixels.data()), pointer.width,
-                     pointer.height, QImage::Format_ARGB32};
-  auto pixels = QPixmap::fromImage(image.copy()); // The pointer can go before the cursor.
-  pixels.setDevicePixelRatio(pointer.scale);
-  return QCursor{pixels, pointer.left / pointer.scale, pointer.top / pointer.scale};
+  return QCursor{QPixmap::fromImage(toImage(pointer)), pointer.left / pointer.scale,
+                 pointer.top / pointer.scale};
 }
 
 } // namespace
@@ -180,7 +178,7 @@ void RemoteScreen::follow() {
   if (!canControl()) {
     releaseButtons();
   }
-  setHolding(canControl() && isOver_ && window()->isActive());
+  setHolding(canControl() && device_->hasKeys() && isOver_ && window()->isActive());
   showPointer();
 }
 
@@ -208,15 +206,45 @@ void RemoteScreen::setHolding(const bool on) {
   }
 }
 
+// There is always exactly one: that of this computer, which looks like the other one, or the other
+// one, wherever that is.
 void RemoteScreen::showPointer() {
-  if (!canControl()) {
-    pointer_.reset();
-    unsetCursor();
+  const bool isShown =
+      device_ && shown_ && device_->state() == view::Device::State::Shown && isVisible();
+  if (!isShown) {
+    otherPointer_.reset();
+    setPointer(Cursor::ofSystem);
+    emit pointerChanged();
     return;
   }
-  if (const auto& now = device_->computer().pointer; now != pointer_) {
-    pointer_ = now;
-    pointer_ ? setCursor(toCursor(*pointer_)) : unsetCursor();
+  const auto& computer = device_->computer();
+  const auto& there = computer.pointerAt;
+  const bool hasMouse = canControl() && device_->hasMouse();
+  constexpr std::chrono::milliseconds kUntilTold{100}; // How long it takes to come back to here.
+  const bool isOurs =
+      hasMouse && (!there || there->isOurs ||
+                   (sinceMove_.isValid() && sinceMove_.durationElapsed() < kUntilTold));
+  otherPointer_ = isOurs || !there || there->isHidden || there->screen != computer.watched
+                      ? std::nullopt
+                      : there;
+  // An older computer has it in the pictures while we do not have the mouse.
+  setPointer(!isOurs || (there && there->isHidden) ? Cursor::none : Cursor::ofOther);
+  emit pointerChanged();
+}
+
+void RemoteScreen::setPointer(const Cursor next) {
+  const auto shape = next == Cursor::ofOther ? device_->computer().pointer : nullptr;
+  if (next == cursor_ && shape == pointer_) {
+    return;
+  }
+  cursor_ = next;
+  pointer_ = shape;
+  if (next == Cursor::none) {
+    setCursor(Qt::BlankCursor);
+  } else if (shape) {
+    setCursor(toCursor(*shape));
+  } else {
+    unsetCursor();
   }
 }
 
@@ -228,6 +256,10 @@ void RemoteScreen::move(const QPointF& to) {
   }
   const session::Controller::Place place{
       .screen = device_->computer().watched, .x = to.x() / width(), .y = to.y() / height()};
+  sinceMove_.start();
+  if (otherPointer_) {
+    showPointer(); // It is ours from now on, and not only once the other computer says so.
+  }
   device_->control([place](auto& controller, auto& link) { controller.move(place, link); });
 }
 
@@ -237,7 +269,11 @@ void RemoteScreen::hoverEnterEvent(QHoverEvent* const event) {
   move(event->position());
 }
 void RemoteScreen::hoverMoveEvent(QHoverEvent* const event) {
-  move(event->position());
+  // Qt repeats it for new pictures. Someone else may have moved the mouse meanwhile.
+  if (event->globalPosition() != movedAt_) {
+    movedAt_ = event->globalPosition();
+    move(event->position());
+  }
 }
 void RemoteScreen::hoverLeaveEvent(QHoverEvent*) {
   isOver_ = false;

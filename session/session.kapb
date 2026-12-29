@@ -60,6 +60,9 @@ message Watch = 2 {
   per_second: u8
   least_per_second: u8     # Pictures get smaller before there are fewer than this.
   prefer: Rather
+  # The one that watches draws the pointer itself, so the video goes without. Only an answer with
+  # PointerAt says that the other one does so.
+  added draws_pointer: bool
 }
 
 message StopWatching = 3 {
@@ -85,6 +88,11 @@ enum WhyDark : u8 {
 # There is no picture to send. It is tried again until there is one.
 message StaysDark = 9 {
   why: WhyDark
+}
+
+# While someone watches, and whenever it changed much. How fast pictures can be sent.
+message Room = 106 {
+  kilobits: u32            # Per second.
 }
 
 message WantWhole = 4 {
@@ -139,6 +147,12 @@ message InputAlive = 66 {
   sequence: u64
 }
 
+# Right before the reply that follows them. The connection hung for so long that the screen looked
+# different by the time these clicks came, so nothing was done with them. Keys are never left out.
+message ClicksLeftOut = 105 {
+  count: u32
+}
+
 message TakeControl = 10 {
 }
 
@@ -148,6 +162,8 @@ message StopControl = 11 {
 # The answer to TakeControl.
 message Controlled = 12 {
   allowed: bool            # By the system. macOS asks the user first.
+  added mouse: bool        # These say which of the two, if only one is.
+  added keys: bool
 }
 
 # The one that is controlled does not want that any more. TakeControl starts it again.
@@ -209,6 +225,17 @@ message Pointer = 18 {
   top: u16
   scale: u8                # Pixels for each unit that the mouse uses.
   pixels: bytes<1000000>   # As in B, G, R and A, row by row.
+}
+
+# To one that draws the pointer, whenever it changes. Pointer says what it looks like.
+message PointerAt = 107 {
+  screen: u32
+  x: u16                   # As in Move. Only counts if it is neither hidden nor yours.
+  y: u16
+  hidden: bool             # By a program there, as in games or while someone types.
+  yours: bool              # It is where you moved it.
+  moves: u32               # How many Move came since TakeControl.
+  who: string<255>         # Someone else who moved it. Empty for whoever sits there.
 }
 
 # ---- clipboard ----

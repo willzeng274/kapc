@@ -199,6 +199,25 @@ TEST_CASE("few packets are lost when queues are too short to notice them") {
   }
 }
 
+TEST_CASE("video gets its part of a network on which someone copies a file") {
+  for (const double megabits : {10.0, 40.0}) {
+    CAPTURE(megabits);
+    Network network{{.delay = 5ms, .bytesPerSecond = perSecond(megabits), .longestQueue = 100ms}};
+    Video video{network};
+    measure(network, 5s);
+    network.options().isShared = true;
+    measure(network, 5s);
+    CHECK(measure(network, 30s).arrived > 0.2);
+    CHECK(network.a().link.statistics().bytesPerSecond > perSecond(megabits) / 8);
+    // And the queue is short again soon after that.
+    network.options().isShared = false;
+    measure(network, 15s);
+    const auto result = measure(network, 10s);
+    CHECK(result.arrived > 0.6);
+    CHECK(result.usualWait < 20ms);
+  }
+}
+
 TEST_CASE("a sudden drop is followed within a second") {
   Network network{{.delay = 10ms, .bytesPerSecond = perSecond(50), .longestQueue = 1s}};
   Video video{network};

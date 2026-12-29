@@ -42,8 +42,12 @@ class Device final : public QObject {
   Q_PROPERTY(bool paused READ isPaused WRITE setPaused NOTIFY changed)
   Q_PROPERTY(bool controls READ controls WRITE setControls NOTIFY changed)
   Q_PROPERTY(bool mayControl READ mayControl NOTIFY changed)
+  Q_PROPERTY(bool hasMouse READ hasMouse NOTIFY changed)
+  Q_PROPERTY(bool hasKeys READ hasKeys NOTIFY changed)
   // Why there is no picture. Empty if there is one, or soon.
   Q_PROPERTY(QString whyDark READ whyDark NOTIFY changed)
+  // Why it does not feel like a computer that is here. Empty if it does.
+  Q_PROPERTY(QString trouble READ trouble NOTIFY changed)
   Q_PROPERTY(bool clipboard READ clipboard WRITE setClipboard NOTIFY changed)
   Q_PROPERTY(bool listens READ listens WRITE setListens NOTIFY changed)
   Q_PROPERTY(bool speaks READ speaks WRITE setSpeaks NOTIFY changed)
@@ -74,7 +78,8 @@ class Device final : public QObject {
   // What is set for it.
   Q_PROPERTY(bool withoutAsking READ withoutAsking WRITE setWithoutAsking NOTIFY changed)
   Q_PROPERTY(bool maySeeScreen READ maySeeScreen WRITE setMaySeeScreen NOTIFY changed)
-  Q_PROPERTY(bool mayUseInput READ mayUseInput WRITE setMayUseInput NOTIFY changed)
+  Q_PROPERTY(bool mayUseMouse READ mayUseMouse WRITE setMayUseMouse NOTIFY changed)
+  Q_PROPERTY(bool mayUseKeys READ mayUseKeys WRITE setMayUseKeys NOTIFY changed)
   Q_PROPERTY(bool mayUseClipboard READ mayUseClipboard WRITE setMayUseClipboard NOTIFY changed)
   Q_PROPERTY(bool mayShare READ mayShare WRITE setMayShare NOTIFY changed)
   Q_PROPERTY(bool mayRunCommands READ mayRunCommands WRITE setMayRunCommands NOTIFY changed)
@@ -144,12 +149,15 @@ public:
   [[nodiscard]] bool isPaused() const { return computer_.use && computer_.use->paused; }
   [[nodiscard]] bool controls() const { return computer_.use && computer_.use->control; }
   [[nodiscard]] bool mayControl() const { return computer_.mayControl.value_or(true); }
+  [[nodiscard]] bool hasMouse() const { return computer_.mayUseMouse; }
+  [[nodiscard]] bool hasKeys() const { return computer_.mayUseKeys; }
   [[nodiscard]] bool clipboard() const { return computer_.use && computer_.use->clipboard; }
   [[nodiscard]] bool listens() const { return computer_.use && computer_.use->listen; }
   [[nodiscard]] bool speaks() const { return computer_.use && computer_.use->speak; }
   [[nodiscard]] QStringList screens() const;
   [[nodiscard]] int screen() const;
   [[nodiscard]] QString whyDark() const;
+  [[nodiscard]] QString trouble() const;
   [[nodiscard]] QVariantMap statistics() const;
 
   [[nodiscard]] Question question() const { return question_; }
@@ -169,7 +177,8 @@ public:
 
   [[nodiscard]] bool withoutAsking() const { return known_.withoutAsking; }
   [[nodiscard]] bool maySeeScreen() const { return known_.may.screen; }
-  [[nodiscard]] bool mayUseInput() const { return known_.may.input; }
+  [[nodiscard]] bool mayUseMouse() const { return known_.may.mouse; }
+  [[nodiscard]] bool mayUseKeys() const { return known_.may.keys; }
   [[nodiscard]] bool mayUseClipboard() const { return known_.may.clipboard; }
   [[nodiscard]] bool mayShare() const { return known_.may.share; }
   [[nodiscard]] bool mayRunCommands() const { return known_.may.shell; }
@@ -217,7 +226,8 @@ public:
   void setHeldBack(bool on);
   void setWithoutAsking(bool on);
   void setMaySeeScreen(bool on);
-  void setMayUseInput(bool on);
+  void setMayUseMouse(bool on);
+  void setMayUseKeys(bool on);
   void setMayUseClipboard(bool on);
   void setMayShare(bool on);
   void setMayRunCommands(bool on);

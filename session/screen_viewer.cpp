@@ -60,7 +60,8 @@ void ScreenViewer::watch(const Wish& wish, net::Link& link) {
              .highest = static_cast<std::uint16_t>(quality.largest.height),
              .per_second = static_cast<std::uint8_t>(quality.perSecond),
              .least_per_second = static_cast<std::uint8_t>(quality.leastPerSecond),
-             .prefer = static_cast<session::Rather>(wish.prefer)},
+             .prefer = static_cast<session::Rather>(wish.prefer),
+             .draws_pointer = wish.drawsPointer},
        net::Stream::control, link);
 }
 
@@ -119,6 +120,11 @@ bool ScreenViewer::on(const net::Stream stream, const net::ByteView message, con
            .whole = video->whole,
            .bytes = {video->data.begin(), video->data.end()}});
     }
+    return true;
+  }
+  if (const auto room = kapb::decode<Room>(message)) {
+    const std::scoped_lock lock{mutex_};
+    statistics_.room = static_cast<int>(room->kilobits);
     return true;
   }
   if (const auto stays = kapb::decode<StaysDark>(message)) {

@@ -11,6 +11,7 @@ FloatingWindow {
     required property string dotName
     required property string text
     property color textColor: Theme.color.secondary
+    readonly property alias isHovered: hover.hovered
     default property alias buttons: buttons.data
 
     width: row.implicitWidth + 20
