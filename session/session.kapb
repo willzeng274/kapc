@@ -275,6 +275,7 @@ message OfferFile = 40 {
   id: u32                  # Picked by the one that has the file.
   size: u64
   name: string<255>
+  added checks: bool       # FileHash comes after the last part.
 }
 
 message AcceptFile = 41 {
@@ -285,6 +286,13 @@ message FilePart = 42 {
   id: u32
   at: u64                  # Where in the file it belongs.
   data: bytes<262144>
+}
+
+# Of all of it, so that both know that it arrived as it was. The other computer may have started
+# again in the middle.
+message FileHash = 113 {
+  id: u32
+  hash: u8[64]             # BLAKE2b
 }
 
 # The last part is on the disk of the other computer.

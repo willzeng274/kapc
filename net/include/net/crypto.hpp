@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -34,6 +35,19 @@ void fillRandom(std::span<std::byte> bytes);
 [[nodiscard]] Key sharedSecret(const Key& secret, const Key& open);
 
 [[nodiscard]] Hash hash(ByteView first, ByteView second = {});
+// The same for what comes in parts.
+class Hasher {
+public:
+  Hasher();
+  ~Hasher();
+  void add(ByteView part);
+  // Only once.
+  [[nodiscard]] Hash finish();
+
+private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
 
 // Ed25519, which most programs that sign files use.
 [[nodiscard]] bool isSignedBy(const Key& signer, ByteView text, ByteView signature);

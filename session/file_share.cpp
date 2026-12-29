@@ -3,7 +3,11 @@
 #include "send.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <fstream>
+#include <future>
+#include <optional>
 #include <set>
 #include <span>
 #include <system_error>
@@ -49,15 +53,62 @@ FileState toState(const Why why) {
 
 } // namespace
 
+namespace {
+
+std::int64_t changedAt(const fs::path& path) {
+  std::error_code error;
+  const auto time = fs::last_write_time(path, error);
+  return error ? 0 : static_cast<std::int64_t>(time.time_since_epoch().count());
+}
+
+// Nothing if it cannot be read, or nobody needs it any more.
+std::optional<net::Hash> hashOf(const fs::path& path, const std::atomic<bool>& isOver) {
+  constexpr std::size_t kAtOnce = 4'000'000;
+  std::ifstream file{path, std::ios::binary};
+  net::Hasher hasher;
+  std::vector<char> data(kAtOnce);
+  while (file && !isOver) {
+    file.read(data.data(), static_cast<std::streamsize>(data.size()));
+    hasher.add(std::as_bytes(std::span{data}.first(static_cast<std::size_t>(file.gcount()))));
+  }
+  return file.eof() && !isOver ? std::optional{hasher.finish()} : std::nullopt;
+}
+
+// On a thread of its own, because a large file takes a while.
+class Hashing {
+public:
+  explicit Hashing(fs::path path)
+      : result_{std::async(std::launch::async,
+                           [this, path = std::move(path)] { return hashOf(path, isOver_); })} {}
+  ~Hashing() { isOver_ = true; }
+  Hashing(const Hashing&) = delete;
+  Hashing& operator=(const Hashing&) = delete;
+
+  [[nodiscard]] bool isReady() const { return result_.wait_for(0s) == std::future_status::ready; }
+  [[nodiscard]] std::optional<net::Hash> get() { return result_.get(); }
+
+private:
+  std::atomic<bool> isOver_{};
+  std::future<std::optional<net::Hash>> result_; // Last, because it uses the other.
+};
+
+} // namespace
+
 struct FileShare::Transfer {
   File file;
-  fs::file_time_type changedAt{}; // Of one that we send, when it was offered.
+  std::int64_t changedAt{}; // Of one that we send, when it was offered.
+  bool checks{};            // Whether the other computer knows about hashes.
   std::ifstream source;
   std::ofstream target;
+  std::optional<net::Hash> ours{};   // Of one that we send.
+  std::optional<net::Hash> theirs{}; // Of one that arrives.
+  std::unique_ptr<Hashing> hashing{};
+  bool isHashSent{};
 
   void end(const FileState state) {
     source.close();
     target.close();
+    hashing.reset();
     const bool hasPart = file.state == FileState::moving || file.state == FileState::waiting;
     if (!file.sending && hasPart && state != FileState::done) {
       std::error_code ignored;
@@ -67,13 +118,49 @@ struct FileShare::Transfer {
   }
 };
 
-FileShare::FileShare() {
+FileShare::FileShare(std::vector<UnfinishedFile> before) {
   net::fillRandom(std::as_writable_bytes(std::span{&lastId_, 1}));
+  for (auto& each : before) {
+    auto transfer = std::make_unique<Transfer>();
+    std::error_code error;
+    const auto arrived =
+        each.sending || !each.accepted ? 0 : fs::file_size(partOf(each.path), error);
+    transfer->file = {.id = each.id,
+                      .sending = each.sending,
+                      .name = std::move(each.name),
+                      .size = each.size,
+                      .moved = error ? 0 : std::min<std::uint64_t>(arrived, each.size),
+                      .state = each.accepted ? FileState::waiting : FileState::offered,
+                      .path = std::move(each.path)};
+    transfer->changedAt = each.changedAt;
+    transfer->checks = each.checks;
+    transfers_.push_back(std::move(transfer));
+  }
 }
-FileShare::~FileShare() {
+FileShare::~FileShare() = default;
+
+std::vector<UnfinishedFile> FileShare::unfinished() const {
+  std::vector<UnfinishedFile> result;
+  for (const auto& transfer : transfers_) {
+    const auto& file = transfer->file;
+    if (!isOver(file.state)) {
+      result.push_back({.id = file.id,
+                        .sending = file.sending,
+                        .accepted = file.state != FileState::offered,
+                        .checks = transfer->checks,
+                        .name = file.name,
+                        .size = file.size,
+                        .path = file.path,
+                        .changedAt = transfer->changedAt});
+    }
+  }
+  return result;
+}
+
+void FileShare::forget() {
   for (const auto& transfer : transfers_) {
     if (!isOver(transfer->file.state)) {
-      transfer->end(FileState::failed);
+      transfer->end(FileState::cancelled);
     }
   }
 }
@@ -109,9 +196,11 @@ bool FileShare::offer(const fs::path& path, net::Link& link) {
                     .name = safeName(toUtf8(path.filename())),
                     .size = size,
                     .path = path};
-  transfer->changedAt = fs::last_write_time(path, error);
+  transfer->changedAt = changedAt(path);
+  transfer->checks = true;
   const auto& file = transfer->file;
-  send(OfferFile{.id = file.id, .size = file.size, .name = file.name}, net::Stream::control, link);
+  send(OfferFile{.id = file.id, .size = file.size, .name = file.name, .checks = true},
+       net::Stream::control, link);
   transfers_.push_back(std::move(transfer));
   return true;
 }
@@ -154,6 +243,7 @@ void FileShare::wait() {
   for (const auto& transfer : transfers_) {
     if (transfer->file.state == FileState::moving) {
       transfer->file.state = FileState::waiting;
+      transfer->isHashSent = false; // It may have got lost.
     }
   }
 }
@@ -180,6 +270,14 @@ void FileShare::onStillSending(const std::set<std::uint32_t>& ids, net::Link& li
       }
     } else if (file.state == FileState::waiting) {
       file.state = FileState::moving;
+      if (!transfer->target.is_open() && file.moved < file.size) {
+        // This computer started again. What arrived before is still there.
+        transfer->target.open(partOf(file.path), std::ios::binary | std::ios::app);
+        if (!transfer->target) {
+          end(*transfer, FileState::failed, &link);
+          continue;
+        }
+      }
       send(ResumeFile{.id = file.id, .from = file.moved}, net::Stream::control, link);
     } else if (file.state == FileState::done) {
       send(FileArrived{.id = file.id}, net::Stream::control, link);
@@ -205,8 +303,8 @@ void FileShare::onResume(const std::uint32_t id, const std::uint64_t from, net::
   }
   auto& file = transfer->file;
   std::error_code error;
-  if (from > file.size || fs::file_size(file.path, error) != file.size ||
-      fs::last_write_time(file.path, error) != transfer->changedAt || error) {
+  if (from > file.size || fs::file_size(file.path, error) != file.size || error ||
+      changedAt(file.path) != transfer->changedAt) {
     return end(*transfer, FileState::failed, &link);
   }
   if (!transfer->source.is_open()) {
@@ -226,18 +324,31 @@ void FileShare::receive(Transfer& transfer, const net::ByteView data, net::Link&
   transfer.target.write(reinterpret_cast<const char*>(data.data()),
                         static_cast<std::streamsize>(data.size()));
   file.moved += data.size();
-  if (file.moved < file.size) {
-    if (!transfer.target) {
-      end(transfer, FileState::failed, &link); // The disk is full, or gone.
+  if (!transfer.target) {
+    return end(transfer, FileState::failed, &link); // The disk is full, or gone.
+  }
+  if (file.moved == file.size) {
+    transfer.target.close();
+    check(transfer, link);
+  }
+}
+
+void FileShare::check(Transfer& transfer, net::Link& link) {
+  auto& file = transfer.file;
+  if (transfer.checks) {
+    if (!transfer.hashing) {
+      transfer.hashing = std::make_unique<Hashing>(partOf(file.path));
     }
-    return;
+    if (!transfer.theirs || !transfer.hashing->isReady()) {
+      return; // update comes back to it.
+    }
+    if (transfer.hashing->get() != transfer.theirs) {
+      return end(transfer, FileState::failed, &link);
+    }
   }
-  transfer.target.close();
   std::error_code error;
-  if (transfer.target) {
-    fs::rename(partOf(file.path), file.path, error);
-  }
-  if (!transfer.target || error) {
+  fs::rename(partOf(file.path), file.path, error);
+  if (error || transfer.target.fail()) {
     return end(transfer, FileState::failed, &link);
   }
   transfer.end(FileState::done);
@@ -264,6 +375,7 @@ bool FileShare::on(const net::ByteView message, net::Link& link) {
     }
     auto transfer = std::make_unique<Transfer>();
     transfer->file = {.id = offer->id, .name = safeName(offer->name), .size = offer->size};
+    transfer->checks = offer->checks.value_or(false);
     transfers_.push_back(std::move(transfer));
     return true;
   }
@@ -284,6 +396,13 @@ bool FileShare::on(const net::ByteView message, net::Link& link) {
   }
   if (const auto resumed = kapb::decode<ResumeFile>(message)) {
     onResume(resumed->id, resumed->from, link);
+    return true;
+  }
+  if (const auto hash = kapb::decode<FileHash>(message)) {
+    if (auto* const transfer = find(hash->id, false, FileState::moving)) {
+      transfer->theirs.emplace();
+      std::ranges::copy(std::as_bytes(std::span{hash->hash}), transfer->theirs->begin());
+    }
     return true;
   }
   if (const auto arrived = kapb::decode<FileArrived>(message)) {
@@ -318,20 +437,56 @@ void FileShare::sendPart(Transfer& transfer, net::Link& link) {
   file.moved += data.size();
 }
 
+// After the last part. The file may have changed while it was sent.
+void FileShare::sendHash(Transfer& transfer, net::Link& link) {
+  auto& file = transfer.file;
+  if (!transfer.hashing) {
+    transfer.hashing = std::make_unique<Hashing>(file.path);
+  }
+  if (transfer.isHashSent || file.moved < file.size || !transfer.hashing->isReady()) {
+    return;
+  }
+  transfer.ours = transfer.ours ? transfer.ours : transfer.hashing->get();
+  if (!transfer.ours || changedAt(file.path) != transfer.changedAt) {
+    return end(transfer, FileState::failed, &link);
+  }
+  FileHash message{.id = file.id};
+  std::ranges::copy(*transfer.ours, std::as_writable_bytes(std::span{message.hash}).begin());
+  send(message, net::Stream::bulk, link); // Behind all parts.
+  transfer.isHashSent = true;
+}
+
 net::Time FileShare::update(net::Link& link, const net::Time now) {
+  constexpr auto kLookAtHashEvery = 20ms;
+  auto next = net::Time::max();
+  for (const auto& transfer : transfers_) {
+    const auto& file = transfer->file;
+    if (file.state != FileState::moving || !transfer->checks) {
+      continue;
+    }
+    if (file.sending) {
+      sendHash(*transfer, link);
+    } else if (file.moved == file.size) {
+      check(*transfer, link);
+    }
+    const bool isWaiting = file.sending ? !transfer->isHashSent : file.moved == file.size;
+    if (isWaiting && file.moved == file.size && !isOver(file.state)) {
+      next = now + kLookAtHashEvery;
+    }
+  }
   const auto isLeft = [](const auto& transfer) {
     const auto& file = transfer->file;
     return file.sending && file.state == FileState::moving && file.moved < file.size;
   };
   const auto most = link.statistics().bytesPerSecond * kReadAhead.count();
   while (static_cast<double>(link.unsent(net::Stream::bulk)) < most) {
-    const auto next = std::ranges::find_if(transfers_, isLeft);
-    if (next == transfers_.end()) {
-      return net::Time::max();
+    const auto first = std::ranges::find_if(transfers_, isLeft);
+    if (first == transfers_.end()) {
+      return next;
     }
-    sendPart(**next, link);
+    sendPart(**first, link);
   }
-  return std::ranges::any_of(transfers_, isLeft) ? now + kLookAgainAfter : net::Time::max();
+  return std::ranges::any_of(transfers_, isLeft) ? now + kLookAgainAfter : next;
 }
 
 std::string safeName(const std::string_view name) {

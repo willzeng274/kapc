@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <set>
+#include <string>
+#include <thread>
 
 using namespace std::chrono_literals;
 using app::Notice;
@@ -487,10 +490,9 @@ TEST_CASE("a file goes to another computer") {
   two.desk.node().acceptFile(two.laptop.key(), atDesk()[0].id, folder / "received");
   REQUIRE(two.eventually([&] { return atDesk()[0].moved > 0; }));
   SUBCASE("it arrives") {
-    CHECK(two.eventually([&] {
-      return atDesk()[0].state == session::FileState::done &&
-             atLaptop()[0].state == session::FileState::done;
-    }));
+    CHECK(isDone(atDesk));
+    CHECK(isDone(atLaptop));
+    CHECK(two.desk.files[two.laptop.key()].empty()); // Nothing is left to go on with.
     CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
   }
   SUBCASE("also when the connection is lost in between") {
@@ -504,7 +506,26 @@ TEST_CASE("a file goes to another computer") {
     two.laptop.node().offerFile(two.desk.key(), folder / "report");
     CHECK(two.laptop.wasTold(Notice::What::notSent));
     two.world.cut(two.laptop.host(), false);
-    CHECK(two.eventually([&] { return atDesk()[0].state == session::FileState::done; }));
+    CHECK(isDone(atDesk));
+    CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
+  }
+  SUBCASE("also when a computer starts again in between") {
+    SUBCASE("the one that wants it") {
+      two.desk.crash();
+      two.desk.start();
+    }
+    SUBCASE("the one that sends it") {
+      two.laptop.stop();
+      two.laptop.start();
+    }
+    SUBCASE("both") {
+      two.desk.crash();
+      two.laptop.crash();
+      two.desk.start();
+      two.laptop.start();
+    }
+    CHECK(isDone(atDesk));
+    CHECK(isDone(atLaptop));
     CHECK(std::filesystem::file_size(folder / "received") == 10'000'000);
   }
   two.desk.stop(); // Windows does not remove files that are open.
@@ -660,6 +681,18 @@ TEST_CASE("a held modifier and drag survive normal silence but not a dead contro
   two.pair();
   two.use();
   constexpr input::Key shift = 0x700E1; // USB HID left shift
+  // Whether all of it is the same is found out on another thread, which takes real time.
+  const auto isDone = [&](const auto& files) {
+    for (int tries = 0; tries < 1000; ++tries) {
+      const bool is = two.world.runUntil(
+          [&] { return !files().empty() && files()[0].state == session::FileState::done; }, 1s);
+      if (is) {
+        return true;
+      }
+      std::this_thread::sleep_for(5ms);
+    }
+    return false;
+  };
   const auto hold = [&] {
     two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
       controller.key(shift, true, link);

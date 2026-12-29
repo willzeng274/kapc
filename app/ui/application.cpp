@@ -1,6 +1,7 @@
 #include "application.hpp"
 
 #include "../here.hpp"
+#include "../moving.hpp"
 #include "../run.hpp"
 #include "../started.hpp"
 #include "../talks.hpp"
@@ -129,6 +130,10 @@ app::Node::Parts Application::parts() {
               [this](const app::Notice& notice) {
                 QMetaObject::invokeMethod(this, [this, notice] { program_.tell(notice); });
               },
+          .files = app::loadMoving(options_.folder / "files"),
+          .onFiles = [folder = options_.folder /
+                               "files"](const net::Key& key,
+                                        const auto& files) { app::saveMoving(key, files, folder); },
           .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
                              const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,

@@ -186,6 +186,10 @@ Node::~Node() = default;
 
 void Node::changeSettings(const std::function<void(Settings&)>& change) {
   const auto before = settings_;
+  for (const auto& [key, files] : parts_.files) {
+    files_.try_emplace(key, files);
+    savedFiles_[key] = files;
+  }
   change(settings_);
   journal::setDetailed(settings_.detailedJournal);
   settings_.secret = before.secret;
@@ -491,6 +495,8 @@ void Node::forget(const net::Key key) {
   orders_.erase(key);
   ports_.erase(key);
   doors_.erase(key);
+  files_[key].forget();
+  saveFiles(key);
   parts_.onTalk(key, {});
   std::erase_if(settings_.known, [&](const Known& known) { return known.key == key; });
   parts_.onSettings(settings_);
@@ -763,6 +769,7 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
 void Node::setScreens(std::vector<video::Screen> screens) {
   screens_ = std::move(screens);
   for (const auto& [id, peer] : peers_) {
+  saveFiles(key);
     if (auto* const link = endpoint_.link(id); link != nullptr && peer->session) {
       peer->session->setScreens(screens_, *link);
     }
@@ -770,15 +777,28 @@ void Node::setScreens(std::vector<video::Screen> screens) {
 }
 
 void Node::sendCopied(const clipboard::Content& content) {
+    saveFiles(key);
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
     if (link != nullptr && sharesClipboard(*peer)) {
       session::ClipboardShare::send(content, *link);
     }
   }
+  saveFiles(key);
 }
 
 void Node::run() {
+// What is needed to go on with them after a restart, whenever that changes.
+void Node::saveFiles(const net::Key& key) {
+  auto now = files_[key].unfinished();
+  if (auto& before = savedFiles_[key]; now != before) {
+    before = std::move(now);
+    if (parts_.onFiles) {
+      parts_.onFiles(key, before);
+    }
+  }
+}
+
   const auto now = endpoint_.now();
   forgetEnded();
   findDirectWays();
@@ -863,6 +883,7 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
     onFound(*found, now);
   } else if (const auto* const moved = std::get_if<net::Moved>(&event)) {
     if (const auto peer = peers_.find(moved->id); peer != peers_.end()) {
+      saveFiles(peer->key);
       peer->second->address = moved->address;
       journal::write("moved", {{"id", idOf(peer->second->key)},
                                {"route", app::nameOf(pathTo(moved->address))}});

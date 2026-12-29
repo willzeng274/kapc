@@ -162,6 +162,10 @@ public:
     using Done = std::function<void(const std::vector<net::Address>&)>;
     std::function<void(const std::string& host, std::uint16_t port, Done done)> lookUp{};
     // Replaced in tests.
+    // Those that were on their way when this computer stopped, and to store them when they change.
+    using Files = std::vector<session::UnfinishedFile>;
+    std::map<net::Key, Files> files{};
+    std::function<void(const net::Key&, const Files&)> onFiles{};
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
     shell::Start startCommand = shell::start;
@@ -339,6 +343,9 @@ private:
   void tellAbout(Peer& peer, net::Link& link) const;
   // To everyone who sees this computer.
   void tellWhoWorks(net::Time now);
+  net::Time updateCall(net::Time now);
+  void saveFiles(const net::Key& key);
+  void tellNews(session::VoiceCall::News news, const net::Key& key);
   // Once a second into the journal, how each connection does that someone uses. Returns when to
   // call it again.
   net::Time noteUse(net::Time now);
@@ -376,6 +383,7 @@ private:
   bool changed_{true};
   net::Time published_{};
 };
+  std::map<net::Key, std::vector<session::UnfinishedFile>> savedFiles_;
 
 [[nodiscard]] std::string_view nameOf(Path path);
 

@@ -92,6 +92,22 @@ Hash hash(const ByteView first, const ByteView second) {
   return result;
 }
 
+struct Hasher::State {
+  crypto_blake2b_ctx context;
+};
+Hasher::Hasher() : state_{std::make_unique<State>()} {
+  crypto_blake2b_init(&state_->context, kHashSize);
+}
+Hasher::~Hasher() = default;
+void Hasher::add(const ByteView part) {
+  crypto_blake2b_update(&state_->context, raw(part), part.size());
+}
+Hash Hasher::finish() {
+  Hash result;
+  crypto_blake2b_final(&state_->context, raw(result));
+  return result;
+}
+
 bool isSignedBy(const Key& signer, const ByteView text, const ByteView signature) {
   constexpr std::size_t kSignatureSize = 64;
   return signature.size() == kSignatureSize &&

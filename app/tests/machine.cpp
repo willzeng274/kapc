@@ -122,6 +122,8 @@ void Machine::start() {
               },
           .onOrder = [this](const net::Key&,
                             const session::Order& order) { orders[order.id] = order; },
+          .files = files,
+          .onFiles = [this](const net::Key& key, const auto& now) { files[key] = now; },
           .isFirstTime = [this](const session::CommandId& id) { return started.insert(id).second; },
           .lookUp = [this](const std::string& host, std::uint16_t,
                            const auto& done) { done(world_.lookUp(host)); },

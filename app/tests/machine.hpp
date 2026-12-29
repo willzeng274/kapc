@@ -1,5 +1,6 @@
 #pragma once
 
+#include "moving.hpp"
 #include "node.hpp"
 
 #include <world.hpp>
@@ -42,6 +43,7 @@ public:
 
   app::Settings settings;
   app::Node::Talks talks;
+  std::map<net::Key, app::Moving> files; // On their way, as they are stored.
   app::View view;
   std::vector<app::Notice> notices;
   std::function<void()> onView = [] {};
