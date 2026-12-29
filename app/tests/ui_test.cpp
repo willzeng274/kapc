@@ -45,6 +45,7 @@ public:
       }
     });
   }
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(const input::Button button, const bool down, int) override {
     set([&](Hands& each) {
       down ? static_cast<void>(each.buttons.insert(button))
@@ -86,6 +87,7 @@ struct Computer {
     return std::filesystem::path{folder.path().toStdU16String()} / "settings";
   }
   void start() {
+    const auto silence = [](const auto&) { return std::make_shared<int>(); };
     program = std::make_unique<ui::Application>(ui::Application::Options{
         .folder = file().parent_path(),
         .port = port,
@@ -102,6 +104,7 @@ struct Computer {
                    .place = {640, 360}}};
             },
         .needs = [] { return std::vector<desktop::Need>{}; },
+        .callDevices = {.speaker = silence, .microphone = silence},
         .usesTailscale = false});
     program->window()->show();
   }
@@ -176,6 +179,8 @@ struct Two {
     const auto code = desk.program->program().pairing()->code();
     CHECK(waitFor([&] { return atDesk.sees("Pairing code " + code); }));
     // Without a click, because the cursor has to be there already.
+    // Both windows are in this program, and only one of them can have the keyboard.
+    laptop.program->window()->requestActivate();
     REQUIRE(waitFor([&] { return atLaptop.canTypeInto("Pairing code"); }));
     for (const auto digit : code) {
       atLaptop.hold(static_cast<Qt::Key>(digit.unicode()));
@@ -271,6 +276,41 @@ TEST_CASE("the window stays open during a session, and says why") {
   QEvent quit{QEvent::Quit};
   static_cast<QObject*>(two.laptop.program.get())->eventFilter(qGuiApp, &quit);
   CHECK(two.laptop.program->window()->close());
+}
+
+TEST_CASE("someone calls, and is muted and heard") {
+  Two two;
+  two.pair();
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  atLaptop.press("Call");
+  CHECK(two.laptop.atBar().sees("Cancel"));
+  two.laptop.atBar().takePicture("calling");
+  REQUIRE(waitFor([&] { return atDesk.sees("Laptop is calling"); }));
+  atDesk.takePicture("ringing");
+  atDesk.press("Join");
+  auto& ours = *two.laptop.program->program().call();
+  auto& theirs = *two.desk.program->program().call();
+  REQUIRE(waitFor([&] { return ours.isIn() && theirs.others()->rowCount() == 1; }));
+  CHECK(ours.isMuted());
+  CHECK(!atDesk.sees("Laptop is calling"));
+
+  auto atBar = two.laptop.atBar();
+  atBar.press("Turn your microphone on");
+  CHECK(waitFor([&] { return !ours.isMuted(); }));
+  auto atOther = two.desk.atBar();
+  atOther.press("Mute Laptop for everyone");
+  CHECK(waitFor([&] { return ours.isMuted(); }));
+  CHECK(waitFor([&] { return atLaptop.sees("Someone in the call muted you"); }));
+  atBar.takePicture("call");
+  atLaptop.takePicture("devices in a call");
+  atOther.press("Leave");
+  CHECK(waitFor([&] { return !ours.isIn() && !theirs.isIn(); }));
+
+  atLaptop.press("Call");
+  REQUIRE(waitFor([&] { return atDesk.sees("Laptop is calling"); }));
+  atDesk.press("Decline");
+  CHECK(waitFor([&] { return atLaptop.sees("Desk declined the call"); }));
 }
 
 TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {

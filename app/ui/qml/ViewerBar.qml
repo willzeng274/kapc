@@ -70,6 +70,14 @@ SessionBar {
         onTriggered: bar.device.controls = !bar.device.controls
     }
     IconButton {
+        visible: bar.device?.canHoldMouse ?? false
+        iconName: "mouse"
+        hint: qsTr("Hold the mouse, for games")
+        shortcut: bar.device?.holdsMouse ? bar.shortcuts[Preferences.Control] : ""
+        selected: bar.device?.holdsMouse ?? false
+        onTriggered: bar.device.holdsMouse = !bar.device.holdsMouse
+    }
+    IconButton {
         iconName: "copy"
         hint: bar.device?.clipboard ? qsTr("Pause clipboard sync") : qsTr("Resume clipboard sync")
         shortcut: bar.shortcuts[Preferences.Clipboard]
@@ -89,6 +97,16 @@ SessionBar {
         onTriggered: bar.device.speaks = !bar.device.speaks
     }
     BarDivider {}
+    IconButton {
+        iconName: "phone"
+        hint: bar.device?.inCall ? qsTr("In a call with %1").arg(bar.device?.name ?? "") : qsTr("Call")
+        selected: bar.device?.inCall ?? false
+        whyNot: bar.device?.isRung ? qsTr("Calling…") : ""
+        onTriggered: {
+            if (!bar.device.inCall)
+                bar.program.call.ring(bar.device);
+        }
+    }
     IconButton {
         iconName: "chat"
         hint: qsTr("Messages and files")

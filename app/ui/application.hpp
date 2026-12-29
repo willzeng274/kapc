@@ -35,6 +35,7 @@ public:
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
     std::function<std::vector<video::Screen>()> screens = video::screens;
     app::Requests::Needs needs = desktop::needs;
+    sound::Call::Devices callDevices{};
     bool usesTailscale{true}; // The one on this computer, to find devices.
   };
   explicit Application(Options options);

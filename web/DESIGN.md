@@ -1,49 +1,39 @@
-# Design
+# kapc.awz.run
 
-For kapc.awz.run. Read it before changing the page. It belongs to the same family as [rekap](https://rekap.awz.run).
+The first screen pairs Thomas Eakins’s *The Biglin Brothers Racing* with a short description of kapc. The painting belongs to the National Gallery of Art, Washington (1872, CC0). Keep both rowers visible and the type on white below the painting. The demo is the primary link. GitHub sits beside it.
 
-## Idea
+## Order
 
-Use your other computers from this one. That is the main thing, and it comes first. Two computers stand side by side, and what someone does on the left one happens on the right one. That an agent can use a computer too comes after it, with a small desktop to try and what the agent really sends. Two men row one boat in the painting.
+1. The painting, the name, one line.
+2. Two computers to try. The laptop shows the other one.
+3. Three programs: kapc, kaplet and kapc-agent, each with one sentence and what it looks like.
+4. The agent at work, and what it gets to see.
+5. Who may do what, and the four keys.
+6. Where to get it, and what isn't tested.
 
-## Rules
+**One or two sentences for each thing.** Everything longer is in the docs, and gets a link. All of it starts at the same left edge.
 
-1. **Try it before reading it.** The desktop in the middle says what kapc does. Words only say what it cannot show.
-2. Real paintings in the public domain, with painter, title and year. No generated pictures.
-3. Nothing lies on the painting, and nothing fades it.
-4. One black button on each screen. Everything else is quiet.
-5. Blue is Kap: its pointer, and giving something back to it. Nothing else is blue.
-6. The small desktop has the same bar and the same words as the real one. It never does what kapc cannot do.
-7. A list of things it can do is a sign, two or three words and one short line for each. The signs are those of the app, from `app/ui/qml/Icon.qml`. Keys are drawn as keys.
-8. No cards, badges, labels above titles, gradients, glows or arrows on buttons. No rows of logos, and no numbers that nobody measured.
-9. Say what is not done yet, in the same size as the rest.
-10. Look at it at 390 × 844 and 1440 × 900, and with less motion, before calling it done.
+## Layout and type
 
-## Colours
+Use Schibsted Grotesk, with monospace for commands and tool calls. Body text is 18 px with 1.5 line spacing. Major headings range from 32 to 46 px. The two demonstrations have up to 1080 px of space. Setup, sharing and building use a 936 px column, with longer paragraphs limited to 64ch.
 
-| | | Means |
-| --- | --- | --- |
-| Page | `#ffffff` | |
-| Ink | `#1c1b1a` | Words, and the button |
-| Quiet | `#6f6c66` | What explains them |
-| Line | `#e6e3dd` | |
-| Cap | `#2563a8` | Kap |
-| Oar | `#c58a1f` | Kap waits for you |
+The pairing and permission figures quote the app. Check `app/ui/qml/PairingDialog.qml`, `CodeCells.qml`, `RequestDialog.qml` and `Theme.qml` when updating them. Keep these static examples out of the tab order. Use the actual controls in the demos for interaction. Avoid feature grids, badges, decorative icons, gradients and glows.
 
-The bar on the small desktop has the colours of the app, from `app/ui/qml/Theme.qml`. Behind it is the sky of the same painting.
+| Colour | Use |
+| --- | --- |
+| `#ffffff` | Page |
+| `#1c1b1a` | Text and primary action |
+| `#6f6c66` | Supporting text |
+| `#e6e3dd` | Rules and borders |
+| `#2563a8` | Agent pointer, current step and affirmative app actions |
+| `#c58a1f` | Inactive agent indicator |
 
-## Letters
+Use the dark surfaces of the desktop app for the dialogs and session bar. The wallpaper in both demos comes from the sky in the painting.
 
-Schibsted Grotesk for everything.
+## Maintenance
 
-## Voice
+Check 390 × 844 and 1440 × 900. At 760 px and below the computers stack, the form moves above the draft and the transcript follows the explanation. The page and code samples should fit without horizontal scrolling. Test Tab and Shift+Tab, file acceptance and refusal, pause, takeover, Give back and replay. With reduced motion, show the completed note immediately, wait for Start demo and skip animated transitions.
 
-Say what happens, in words that someone understands the first time. No slogan that needs explaining. What the agent sends and hears on the page is in the format of the real `kapc-agent`, so change both together.
+Write in Canadian English and sentence case. Use situations that explain why a control matters. Keep the exact words of app controls and protocol responses. Check behaviour against the code and the platform notes before changing a claim.
 
-## Pictures
-
-*The Biglin Brothers Racing*, Thomas Eakins, 1872. National Gallery of Art, Washington, CC0.
-
-## Putting it online
-
-It runs on AWZ as the app `kapc`. Cloudflare keeps the files for four hours, so raise the number after the `?` in every address when one of them changes.
+Cloudflare caches assets for four hours. Increase the numeric query string wherever a changed asset is loaded, including CSS URLs and responsive image sources.

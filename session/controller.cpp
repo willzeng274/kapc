@@ -11,6 +11,7 @@ namespace {
 
 constexpr double kWhole = 65536; // One more than the largest place in Move.
 constexpr double kMillion = 1e6;
+constexpr double kPart = 256;             // Of a unit, as in MoveBy.
 constexpr std::size_t kMostAtOnce = 1000; // Bytes of text in one message.
 
 std::uint16_t scaled(const double place) {
@@ -23,6 +24,8 @@ void Controller::take(net::Link& link) {
   allowed_.reset();
   moves_ = 0;
   place_.reset();
+  right_ = 0;
+  down_ = 0;
   send(TakeControl{}, net::Stream::input, link);
 }
 
@@ -30,6 +33,8 @@ void Controller::stop(net::Link& link) {
   allowed_.reset();
   moves_ = 0;
   place_.reset();
+  right_ = 0;
+  down_ = 0;
   send(StopControl{}, net::Stream::input, link);
 }
 
@@ -38,7 +43,28 @@ void Controller::move(const Place& place, net::Link& link) {
   update(link);
 }
 
+void Controller::moveBy(const double right, const double down, net::Link& link) {
+  sendPlace(link);
+  right_ += right;
+  down_ += down;
+  update(link);
+}
+
 void Controller::sendMove(net::Link& link) {
+  sendPlace(link);
+  const auto right = std::lround(right_ * kPart);
+  const auto down = std::lround(down_ * kPart);
+  if (right != 0 || down != 0) {
+    ++sent_;
+    ++moves_;
+    send(MoveBy{.right = static_cast<std::int32_t>(right), .down = static_cast<std::int32_t>(down)},
+         net::Stream::input, link);
+  }
+  right_ = 0;
+  down_ = 0;
+}
+
+void Controller::sendPlace(net::Link& link) {
   if (const auto place = std::exchange(place_, std::nullopt)) {
     ++sent_;
     ++moves_;

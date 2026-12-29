@@ -37,6 +37,10 @@ public:
               scaled(y, GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)));
   }
 
+  void moveBy(const int right, const int down, const std::set<Button>&) override {
+    sendMouse(MOUSEEVENTF_MOVE, 0, right, down);
+  }
+
   void button(const Button button, const bool down, int) override {
     switch (button) {
     case Button::left:

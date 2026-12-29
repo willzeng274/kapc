@@ -120,7 +120,7 @@ bool ControlHost::on(const net::ByteView message, net::Link& link, const net::Ti
     stop();
     return true;
   }
-  moves_ += kapb::decode<Move>(message) ? 1 : 0;
+  moves_ += isOneOf<Move, MoveBy>(message) ? 1 : 0;
   if (isLate_) {
     return useLate(message, now);
   }
@@ -150,7 +150,7 @@ bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
     lately_.clicksLeftOut += press->down ? 1 : 0;
     return true;
   }
-  if (isOneOf<Scroll, Pinch>(message)) {
+  if (isOneOf<Scroll, Pinch, MoveBy>(message)) {
     return true;
   }
   if (!isUse(message)) {
@@ -168,7 +168,7 @@ bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
 }
 
 bool ControlHost::isUse(const net::ByteView message) {
-  return isOneOf<Move, Press, Type, Write, Scroll, Pinch>(message);
+  return isOneOf<Move, MoveBy, Press, Type, Write, Scroll, Pinch>(message);
 }
 
 void ControlHost::letGoOfKeys() {
@@ -215,6 +215,15 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
       place_ = {x, y};
       movedAt_ = now;
       injector_->move(x, y);
+    }
+    return Used::yes;
+  }
+  if (const auto move = kapb::decode<MoveBy>(message)) {
+    if (injector_) {
+      constexpr double kPart = 256;
+      place_.reset(); // Only the program that holds it knows.
+      movedAt_ = now;
+      injector_->moveBy(move->right / kPart, move->down / kPart);
     }
     return Used::yes;
   }

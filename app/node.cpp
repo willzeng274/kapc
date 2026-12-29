@@ -176,10 +176,19 @@ struct Node::Call {
 Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Parts parts)
     : parts_{std::move(parts)}, settings_{std::move(settings)},
       own_{net::keyPairFrom(settings_.secret).open},
-      endpoint_{std::move(wire), net::keyPairFrom(settings_.secret)} {
+      endpoint_{std::move(wire), net::keyPairFrom(settings_.secret)},
+      call_{own_,
+            {.wake = [this] { endpoint_.wake(); },
+             .linkTo = [this](const net::Key& key) { return linkTo(key); },
+             .onNews = [this](const auto news, const net::Key& key) { tellNews(news, key); },
+             .devices = parts_.callDevices}} {
   endpoint_.beFoundAs(settings_.name);
   for (auto& [key, talk] : talks) {
     chats_.emplace(key, session::Chat{std::move(talk)});
+  }
+  for (const auto& [key, files] : parts_.files) {
+    files_.try_emplace(key, files);
+    savedFiles_[key] = files;
   }
 }
 Node::~Node() = default;
@@ -486,6 +495,8 @@ void Node::forget(const net::Key key) {
   callAgainAt_.erase(key);
   allowed_.erase(key);
   chats_.erase(key);
+  files_[key].forget();
+  saveFiles(key);
   files_.erase(key);
   commands_.erase(key); // Ends them.
   orders_.erase(key);
@@ -658,6 +669,52 @@ void Node::takeBack(const net::Key& key) {
   }
 }
 
+void Node::ringUp(const net::Key& key) {
+  call_.ring(key, endpoint_.now());
+}
+void Node::answerCall(const net::Key& key, const bool joins) {
+  call_.answer(key, joins, endpoint_.now());
+}
+void Node::leaveCall() {
+  call_.leave();
+}
+void Node::muteInCall(const bool on) {
+  call_.setMuted(on);
+}
+void Node::muteOther(const std::uint64_t id) {
+  call_.mute(id);
+}
+
+Time Node::updateCall(const Time now) {
+  call_.setName(settings_.name);
+  const auto next = call_.update(now);
+  auto view = call_.view();
+  if (!parts_.takesCalls && view.ringing) {
+    call_.answer(*view.ringing, false, now);
+    view = call_.view();
+  }
+  if (view != callView_) {
+    callView_ = std::move(view);
+    changed_ = true;
+    for (const auto& [id, peer] : peers_) {
+      if (peer->session) {
+        peer->session->sound().setInCall(call_.isWith(peer->key));
+      }
+    }
+  }
+  return next;
+}
+
+void Node::tellNews(const session::VoiceCall::News news, const net::Key& key) {
+  using News = session::VoiceCall::News;
+  const auto* const known = settings_.find(key);
+  parts_.onNotice({news == News::declined   ? Notice::What::declinedCall
+                   : news == News::noAnswer ? Notice::What::noAnswerToCall
+                   : news == News::missed   ? Notice::What::missedCall
+                                            : Notice::What::mutedInCall,
+                   key, known == nullptr ? std::string{} : known->name});
+}
+
 void Node::keepAwake(const net::Key& key, const bool on) {
   if (auto* const link = linkTo(key)) {
     find(key)->session->askToStayAwake(on, *link);
@@ -712,6 +769,7 @@ void Node::offerFile(const net::Key& key, const std::filesystem::path& path) {
     const auto* const known = settings_.find(key);
     parts_.onNotice({Notice::What::notSent, key, known == nullptr ? "" : known->name});
   }
+  saveFiles(key);
   changed_ = true;
 }
 
@@ -719,13 +777,26 @@ void Node::acceptFile(const net::Key& key, const std::uint32_t id,
                       const std::filesystem::path& path) {
   if (auto* const link = linkTo(key)) {
     files_[key].accept(id, path, *link);
+    saveFiles(key);
     changed_ = true;
   }
 }
 
 void Node::stopFile(const net::Key& key, const std::uint32_t id, const bool sending) {
   files_[key].stop(id, sending, linkTo(key));
+  saveFiles(key);
   changed_ = true;
+}
+
+// What is needed to go on with them after a restart, whenever that changes.
+void Node::saveFiles(const net::Key& key) {
+  auto now = files_[key].unfinished();
+  if (auto& before = savedFiles_[key]; now != before) {
+    before = std::move(now);
+    if (parts_.onFiles) {
+      parts_.onFiles(key, before);
+    }
+  }
 }
 
 void Node::setStatus(const desktop::Status& status, const bool seesScreen, const bool usesInput) {
@@ -798,6 +869,7 @@ void Node::run() {
     changed_ = true;
     return true;
   });
+  until = std::min(until, updateCall(now));
   for (const auto& [id, peer] : peers_) {
     auto* const link = endpoint_.link(id);
     if (link != nullptr && peer->session) {
@@ -811,6 +883,7 @@ void Node::run() {
       tellWhoMoved(*peer);
       until = std::min(
           {until, peer->session->update(*link, now), files_[peer->key].update(*link, now)});
+      saveFiles(peer->key);
     }
   }
   tellWhoWorks(now);
@@ -881,6 +954,9 @@ void Node::handle(net::EndpointEvent& event, const Time now) {
 
 void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, const Time now) {
   const auto* const message = std::get_if<net::MessageReceived>(&event);
+  if (const auto* const datagram = std::get_if<net::DatagramReceived>(&event)) {
+    call_.onDatagram(peer.key, datagram->data);
+  }
   if (!peer.session && peer.meeting.stage() == Meet::done) {
     startSession(peer); // The other computer uses this one of two.
   }
@@ -892,6 +968,9 @@ void Node::onReceived(Peer& peer, const net::Event& event, net::Link& link, cons
     return;
   }
   if (message != nullptr && message->stream == net::Stream::control) {
+    if (call_.on(peer.key, message->message, now)) {
+      return;
+    }
     auto& chat = chats_[peer.key];
     const auto last = chat.talk().lastTheirs;
     if (chat.on(message->message, link)) {
@@ -1105,6 +1184,9 @@ void Node::onClosed(const net::LinkId id, const Time now) {
                      {{"id", idOf(closed->key)}, {"after_ms", now - closed->since}});
     }
     remember(*closed);
+    if (closed->session && linkTo(closed->key) == nullptr) {
+      call_.onLost(closed->key, now);
+    }
     if (auto* const known = settings_.find(closed->key); known != nullptr && closed->session) {
       known->lastSeen = std::chrono::system_clock::now();
       parts_.onSettings(settings_);
@@ -1347,6 +1429,13 @@ void Node::startSession(Peer& peer) {
                                {"we_called", peer.weCalled}});
 
   auto parts = parts_.session();
+  parts.devices.speaker = [open = parts.devices.speaker,
+                           also = parts_.callDevices.alsoPlayed](const sound::Fill& fill) {
+    return open([fill, also](const std::span<float> samples) {
+      fill(samples);
+      also->give(samples);
+    });
+  };
   parts.wake = [this] { endpoint_.wake(); };
   parts.onPicture = [this, key = peer.key](video::Picture picture) {
     parts_.onPicture(key, std::move(picture));
@@ -1372,6 +1461,7 @@ void Node::startSession(Peer& peer) {
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
     applyUse(peer);
+    call_.onConnected(peer.key, endpoint_.now());
   }
 }
 
@@ -1684,7 +1774,8 @@ Time Node::publish(const Time now) {
   }
   changed_ = false;
   published_ = now;
-  parts_.onView({.computers = describe(), .settings = settings_, .isClosed = isClosed_});
+  parts_.onView(
+      {.computers = describe(), .settings = settings_, .isClosed = isClosed_, .call = callView_});
   return now + kPublishAtMostEvery;
 }
 

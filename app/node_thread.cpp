@@ -2,6 +2,7 @@
 
 #include "here.hpp"
 
+#include <journal/guard.hpp>
 #include <net/outside_wire.hpp>
 #include <net/tailnet_wire.hpp>
 
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <span>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@ namespace app {
 namespace {
 
 constexpr auto kWaitForPort = std::chrono::seconds{3};
+constexpr auto kAfterError = std::chrono::milliseconds{100};
 constexpr auto kTryPortEvery = std::chrono::milliseconds{100};
 
 std::unique_ptr<net::Wire> open(const std::uint16_t port) {
@@ -86,14 +89,19 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
   thread_ = std::thread{[this] {
     while (!stopping_) {
       for (const auto& task : inbox_->take()) {
-        task(*node_);
+        journal::guard("task", [&] { task(*node_); });
       }
-      relay_->meetAt(relay(node_->settings().relay));
-      inviteWaiting();
-      relay_->beCalled(isCalled_ || !waiting_.empty() || node_->hasGuests());
-      node_->run();
+      const bool isFine = journal::guard("node", [&] {
+        relay_->meetAt(relay(node_->settings().relay));
+        inviteWaiting();
+        relay_->beCalled(isCalled_ || !waiting_.empty() || node_->hasGuests());
+        node_->run();
+      });
+      if (!isFine) {
+        std::this_thread::sleep_for(kAfterError); // Or it could do nothing else.
+      }
     }
-    node_->sayGoodbye();
+    journal::guard("goodbye", [&] { node_->sayGoodbye(); });
   }};
 }
 

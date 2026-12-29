@@ -20,6 +20,7 @@ add_library(
   screen_viewer.cpp
   session.cpp
   sound_share.cpp
+  voice_call.cpp
 )
 target_include_directories(session PUBLIC include)
 target_link_libraries(session PUBLIC behind clipboard desktop elements image input net shell sound video PRIVATE journal meeting_schema session_schema warnings)

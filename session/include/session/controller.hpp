@@ -39,6 +39,8 @@ public:
 
   // Only the newest place is sent when the network is busy.
   void move(const Place& place, net::Link& link);
+  // How far, for games. All of it is sent, but together when the network is busy.
+  void moveBy(double right, double down, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
   void key(input::Key key, bool down, net::Link& link);
   // Sends a move that still waits.
@@ -57,7 +59,10 @@ private:
   bool mayUseMouse_{true};
   bool mayUseKeys_{true};
   std::uint32_t moves_{};
+  void sendPlace(net::Link& link);
   std::optional<Place> place_; // Not sent yet.
+  double right_{};             // The same.
+  double down_{};
   std::uint32_t clicksLeftOut_{};
   int sent_{};
 };

@@ -41,7 +41,7 @@ public:
     int reads{};
     int changes{}; // How many times it still looks different.
   };
-  explicit Form(State& state) : state_{state} {}
+  explicit Form(std::shared_ptr<State> state) : kept_{std::move(state)}, state_{*kept_} {}
 
   std::vector<elements::Window> windows() override {
     return {{.id = 7, .app = "Büro", .title = "Form", .place = {-5, 10, 300, 200}, .isFront = true},
@@ -120,14 +120,17 @@ public:
   }
 
 private:
+  // The thread that reads can take longer than a test.
+  std::shared_ptr<State> kept_;
   State& state_;
 };
 
 // Types into whatever has the keyboard.
 class Keys final : public input::Injector::Native {
 public:
-  explicit Keys(Form::State& state) : state_{state} {}
+  explicit Keys(std::shared_ptr<Form::State> state) : kept_{std::move(state)}, state_{*kept_} {}
   void move(double, double, const std::set<input::Button>&) override {}
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(input::Button, bool, int) override {}
   void scroll(int, int, bool) override {}
   void key(int, input::Key, bool, bool) override {}
@@ -147,13 +150,15 @@ public:
   }
 
 private:
+  std::shared_ptr<Form::State> kept_;
   Form::State& state_;
 };
 
 // Writes down what it is told to do.
 class PaperHands final : public behind::Hands {
 public:
-  explicit PaperHands(Form::State& state) : state_{state} {}
+  explicit PaperHands(std::shared_ptr<Form::State> state)
+      : kept_{std::move(state)}, state_{*kept_} {}
   video::Picture picture(const elements::Window& window) override {
     if (window.id != 7) {
       throw elements::Problem{"there is no picture of this window"};
@@ -188,22 +193,24 @@ private:
     const std::scoped_lock lock{state_.mutex};
     state_.done = what;
   }
+  std::shared_ptr<Form::State> kept_;
   Form::State& state_;
 };
 
 // Side a has the window, and side b wants to know what is in it.
 struct Asking {
   Connected both;
-  Form::State form;
+  std::shared_ptr<Form::State> kept{std::make_shared<Form::State>()};
+  Form::State& form{*kept};
   ElementsGuest guest;
   std::vector<ElementsGuest::Answer> answers;
   std::optional<session::ElementsHost> host;
 
   Asking() {
     host.emplace([this] { both.a.endpoint.wake(); },
-                 [this] { return std::make_unique<Form>(form); },
-                 [this] { return input::Injector{std::make_unique<Keys>(form)}; },
-                 [this] { return std::make_unique<PaperHands>(form); });
+                 [kept = kept] { return std::make_unique<Form>(kept); },
+                 [kept = kept] { return input::Injector{std::make_unique<Keys>(kept)}; },
+                 [kept = kept] { return std::make_unique<PaperHands>(kept); });
     host->allow(true, true);
     both.a.onMessage = [this](const auto& received) {
       CHECK(host->on(received.message, both.a.link()));
@@ -235,7 +242,7 @@ TEST_CASE("another computer learns what is in the windows, as it is") {
   auto& link = test.both.b.link();
   const auto windows =
       std::get<std::vector<elements::Window>>(test.wait(test.guest.askWindows(link)));
-  Form same{test.form};
+  Form same{test.kept};
   CHECK(windows == same.windows());
   const auto tree = std::get<elements::Tree>(test.wait(test.guest.askElements(7, 0ms, 0ms, link)));
   CHECK(tree.elements == same.read(7).elements);

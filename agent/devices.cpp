@@ -80,6 +80,7 @@ Devices::Devices(Options options)
                    changed_.notify_all();
                  },
              .portOfOthers = options_.portOfOthers,
+             .takesCalls = false,
              .isProgram = true},
             options_.usesRelay} {}
 

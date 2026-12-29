@@ -50,6 +50,10 @@ std::string textOf(const Notice::What what) {
   case Notice::What::opened:
     return "can be reached at a port here";
   case Notice::What::hung:
+  case Notice::What::declinedCall:
+  case Notice::What::noAnswerToCall:
+  case Notice::What::missedCall:
+  case Notice::What::mutedInCall:
     return "did not get clicks in time";
   }
   return {};

@@ -163,7 +163,42 @@ TEST_CASE("a file goes on where it was after the connection was lost") {
     CHECK(test.both_are(FileState::done));
     CHECK(Sharing::read(test.folder / "next copy") == content);
   }
-  SUBCASE("unless the one that wants it started again") {
+  SUBCASE("also when both started again") {
+    const auto restart = [](FileShare& share) {
+      const auto before = share.unfinished();
+      share.~FileShare();
+      new (&share) FileShare{before};
+    };
+    restart(test.from);
+    restart(test.to);
+    CHECK(test.to.files().back().moved == moved); // From the disk.
+    SUBCASE("it arrives as it was") {
+      test.connectAgain();
+      CHECK(test.both_are(FileState::done));
+      CHECK(Sharing::read(target) == content);
+    }
+    SUBCASE("unless it was changed") {
+      std::ofstream{test.folder / "large", std::ios::binary} << noise(50'000'001);
+      test.connectAgain();
+      CHECK(test.both_are(FileState::failed));
+    }
+    SUBCASE("unless what had arrived is not the same any more") {
+      std::fstream part{test.folder / "received.part",
+                        std::ios::binary | std::ios::in | std::ios::out};
+      part.put(static_cast<char>(content.front() + 1));
+      part.close();
+      test.connectAgain();
+      CHECK(test.both_are(FileState::failed));
+      CHECK(!fs::exists(target));
+    }
+    SUBCASE("unless it was forgotten") {
+      test.to.forget();
+      test.connectAgain();
+      CHECK(test.both_are(FileState::cancelled));
+    }
+  }
+  SUBCASE("unless the one that wants it lost everything") {
+    test.to.forget();
     test.to.~FileShare();
     new (&test.to) FileShare;
     test.connectAgain();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "moving.hpp"
 #include "node.hpp"
 
 #include <world.hpp>
@@ -42,6 +43,7 @@ public:
 
   app::Settings settings;
   app::Node::Talks talks;
+  std::map<net::Key, app::Moving> files; // On their way, as they are stored.
   app::View view;
   std::vector<app::Notice> notices;
   std::function<void()> onView = [] {};
@@ -66,6 +68,10 @@ public:
   std::set<input::Key> keysDown;
   std::vector<input::Key> pressed; // All that were, in their order.
   std::set<input::Button> buttonsDown;
+
+  // In a call. Real sound has tests of its own.
+  int hears{}; // How much plays, such as the call and the bell.
+  bool isMicrophoneOpen{};
 
   // The mouse pointer. Nothing as with Wayland.
   std::optional<desktop::PointerPlace> pointer;

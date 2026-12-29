@@ -2,11 +2,12 @@
 #include "server.hpp"
 
 #include <here.hpp>
-#include <journal/journal.hpp>
+#include <journal/guard.hpp>
 #include <run.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -76,7 +77,13 @@ std::optional<Wish> toWish(const std::vector<std::string>& given) {
 
 void run(const Wish& wish) {
   const auto file = wish.folder / "settings";
-  const app::Run thisRun{wish.folder, "kapc-agent", KAPC_VERSION};
+  // It waits for lines, so a signal ends it at once.
+  static std::optional<app::Run> thisRun;
+  thisRun.emplace(wish.folder, "kapc-agent", KAPC_VERSION);
+  std::signal(SIGTERM, [](int) {
+    thisRun->endNow();
+    std::_Exit(EXIT_SUCCESS);
+  });
   auto settings = app::load(file).settings;
   if (!wish.name.empty() || settings.name.empty()) {
     settings.name = wish.name.empty() ? "Agent on " + app::computerName() : wish.name;
@@ -109,7 +116,7 @@ void run(const Wish& wish) {
   std::thread idle{[&] {
     while (!isOver) {
       std::this_thread::sleep_for(std::chrono::seconds{1});
-      devices.stopIdle();
+      journal::guard("idle", [&] { devices.stopIdle(); });
     }
   }};
   std::mutex writing;
@@ -128,6 +135,8 @@ void run(const Wish& wish) {
   }
   isOver = true;
   idle.join();
+  std::signal(SIGTERM, SIG_DFL);
+  thisRun.reset();
 }
 
 } // namespace

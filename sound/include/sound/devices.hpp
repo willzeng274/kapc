@@ -19,6 +19,11 @@ using Device = std::shared_ptr<void>;
 
 // What this computer plays, without what this program plays itself on macOS.
 [[nodiscard]] Device recordSystem(OnSamples onSamples);
+#ifdef __APPLE__
+inline constexpr bool kSystemHasOurs = false;
+#else
+inline constexpr bool kSystemHasOurs = true;
+#endif
 [[nodiscard]] Device recordMicrophone(OnSamples onSamples);
 [[nodiscard]] Device play(Fill fill);
 // Other programs can record this like a microphone, if sound/driver is installed on

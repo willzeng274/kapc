@@ -8,11 +8,21 @@
 #include <QGuiApplication>
 #include <QMessageLogger>
 #include <QQuickStyle>
-#include <QScopeGuard>
+#include <QTimer>
 
+#include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
+#include <optional>
+
+namespace {
+
+volatile std::sig_atomic_t isAskedToEnd = 0;
+constexpr std::chrono::milliseconds kLookEvery{250};
+
+} // namespace
 
 int main(int count, char** arguments) {
 #ifdef Q_OS_MACOS
@@ -29,7 +39,6 @@ int main(int count, char** arguments) {
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1"); // Or nothing but a kill ends this.
   SDL_SetHint(SDL_HINT_AUDIO_INCLUDE_MONITORS, "1");
   const bool audio = SDL_InitSubSystem(SDL_INIT_AUDIO);
-  const auto shutdown = qScopeGuard([] { SDL_Quit(); });
   if (!audio) {
     qWarning("Audio unavailable: %s", SDL_GetError());
   }
@@ -41,7 +50,9 @@ int main(int count, char** arguments) {
     options.folder = given[1].toStdU16String();
     options.port = given[2].toUShort();
   }
-  const app::Run run{options.folder, "kapc", KAPC_VERSION};
+  std::optional<app::Run> run{std::in_place, options.folder, "kapc", KAPC_VERSION};
+  int result = EXIT_SUCCESS;
+  std::signal(SIGTERM, [](int) { isAskedToEnd = 1; }); // As installers and systems do.
   try {
     ui::Application program{std::move(options)};
 #ifndef Q_OS_MACOS
@@ -51,9 +62,21 @@ int main(int count, char** arguments) {
     if (const auto given = QGuiApplication::arguments(); given.size() == 2) {
       program.program().pair(given[1]); // An invitation, where links are given like this.
     }
-    return QGuiApplication::exec();
+    QTimer askedToEnd;
+    QObject::connect(&askedToEnd, &QTimer::timeout, [] {
+      if (isAskedToEnd != 0) {
+        QGuiApplication::exit();
+      }
+    });
+    askedToEnd.start(kLookEvery);
+    result = QGuiApplication::exec();
   } catch (const std::exception& error) {
     std::cerr << "kapc cannot start: " << error.what() << '\n';
-    return EXIT_FAILURE;
+    result = EXIT_FAILURE;
   }
+  run.reset();
+  SDL_Quit();
+  // Some threads still wait for another program that hangs. A usual exit would take away what they
+  // use, and they would crash.
+  std::_Exit(result);
 }

@@ -1,5 +1,6 @@
 #include "device.hpp"
 
+#include <input/mouse_hold.hpp>
 #include <net/tailnet_wire.hpp>
 
 #include <algorithm>
@@ -79,6 +80,7 @@ void Device::set(const app::Computer& computer, const app::Settings& settings) {
   stream_ = nextStream;
   talk_.set(computer_.said);
   files_.set(computer_.files);
+  holdsMouse_ = holdsMouse_ && canHoldMouse();
   emit changed();
 }
 
@@ -323,6 +325,24 @@ void Device::end() {
   tell_([key = key_, isUsed = computer_.use.has_value()](app::Node& node) {
     isUsed ? node.stopUsing(key) : node.answer(key, false);
   });
+}
+void Device::setCall(const bool isIn, const bool isRung) {
+  if (isIn != isInCall_ || isRung != isRung_) {
+    isInCall_ = isIn;
+    isRung_ = isRung;
+    emit changed();
+  }
+}
+bool Device::canHoldMouse() const {
+  // Older computers do not know how, and do not say where their pointer is either.
+  return input::MouseHold::isPossible() && computer_.pointerAt.has_value() && computer_.use &&
+         computer_.use->control && mayControl() && hasMouse() && state() == State::Shown;
+}
+void Device::setHoldsMouse(const bool on) {
+  if (const bool next = on && canHoldMouse(); next != holdsMouse_) {
+    holdsMouse_ = next;
+    emit changed();
+  }
 }
 void Device::setQuestion(const Question question) {
   if (std::exchange(question_, question) != question) {

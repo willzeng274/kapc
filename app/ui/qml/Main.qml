@@ -205,6 +205,29 @@ MainWindow {
     RequestDialog {
         program: window.program
     }
+    RingDialog {
+        call: window.program.call
+    }
+    CallBar {
+        program: window.program
+        row: viewerBar.floating ? 1 : 0
+        onAddAsked: {
+            window.page = Main.Devices;
+            window.bringUp();
+        }
+    }
+    Connections {
+        target: window.program.call
+
+        property bool rang: false
+
+        function onChanged() {
+            const rings = window.program.call.ringing !== null;
+            if (rings && !rang)
+                window.bringUp();
+            rang = rings;
+        }
+    }
 
     ViewerBar {
         id: viewerBar

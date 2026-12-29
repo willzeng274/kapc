@@ -412,6 +412,12 @@ void Portal::move(const double x, const double y) {
   }
 }
 
+void Portal::moveBy(const double right, const double down) {
+  connection_->tell("NotifyPointerMotion", [&](auto* const message) {
+    sd_bus_message_append(message, "dd", right, down);
+  });
+}
+
 void Portal::button(const int code, const bool down) {
   connection_->tell("NotifyPointerButton", [&](auto* const message) {
     sd_bus_message_append(message, "iu", code, static_cast<std::uint32_t>(down));

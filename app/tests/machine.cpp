@@ -16,6 +16,7 @@ public:
       machine_.pointer->y = y;
     }
   }
+  void moveBy(int, int, const std::set<input::Button>&) override {}
   void button(const input::Button button, const bool down, int) override {
     down ? static_cast<void>(machine_.buttonsDown.insert(button))
          : static_cast<void>(machine_.buttonsDown.erase(button));
@@ -122,6 +123,8 @@ void Machine::start() {
               },
           .onOrder = [this](const net::Key&,
                             const session::Order& order) { orders[order.id] = order; },
+          .files = files,
+          .onFiles = [this](const net::Key& key, const auto& now) { files[key] = now; },
           .isFirstTime = [this](const session::CommandId& id) { return started.insert(id).second; },
           .lookUp = [this](const std::string& host, std::uint16_t,
                            const auto& done) { done(world_.lookUp(host)); },
@@ -131,7 +134,19 @@ void Machine::start() {
               [this](const shell::Wish& wish, const auto&) {
                 commands.push_back(std::make_shared<Running>(Running{.text = wish.command}));
                 return std::make_unique<Script>(commands.back());
-              }});
+              },
+          .callDevices = {.speaker =
+                              [this](const auto&) {
+                                ++hears;
+                                return sound::Device{this, [this](void*) { --hears; }};
+                              },
+                          .microphone =
+                              [this](const auto&) {
+                                isMicrophoneOpen = true;
+                                return sound::Device{this,
+                                                     [this](void*) { isMicrophoneOpen = false; }};
+                              },
+                          .clock = [](const auto&) { return sound::Device{}; }}});
   node_->setScreens(
       {{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}},
        {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 320, .place = {320, 180}}});

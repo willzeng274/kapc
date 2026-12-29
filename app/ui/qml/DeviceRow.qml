@@ -8,6 +8,7 @@ Item {
 
     required property Device device
     required property bool last
+    required property Call call
     property string whyNotUse
 
     signal talkAsked
@@ -96,6 +97,14 @@ Item {
             text: qsTr("Message")
             hint: qsTr("Messages and files")
             onTriggered: row.talkAsked()
+        }
+        ActionButton {
+            visible: row.device.online || row.isUsed
+            small: true
+            text: qsTr("Call")
+            hint: row.call.isIn ? qsTr("Ask %1 into your call").arg(row.device.name) : qsTr("Talk with %1").arg(row.device.name)
+            whyNot: row.device.inCall ? qsTr("Already in the call") : row.device.isRung ? qsTr("Calling…") : ""
+            onTriggered: row.call.ring(row.device)
         }
         ActionButton {
             visible: row.device.online || row.isUsed

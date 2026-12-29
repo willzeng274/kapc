@@ -65,12 +65,20 @@ public:
 
   void move(const double x, const double y, const std::set<Button>& held) override {
     // Nothing can be dragged with an ordinary move.
-    const auto button = held.empty() ? Button::left : *held.begin();
-    const auto type = held.empty()              ? kCGEventMouseMoved
-                      : button == Button::left  ? kCGEventLeftMouseDragged
-                      : button == Button::right ? kCGEventRightMouseDragged
-                                                : kCGEventOtherMouseDragged;
-    postMouse(type, {x, y}, button, 1);
+    postMouse(moveWith(held), {x, y}, held.empty() ? Button::left : *held.begin(), 1);
+  }
+
+  void moveBy(const int right, const int down, const std::set<Button>& held) override {
+    const auto place = pointer();
+    const auto event =
+        CGEventCreateMouseEvent(nullptr, moveWith(held), {place.x + right, place.y + down},
+                                number(held.empty() ? Button::left : *held.begin()));
+    if (event != nullptr) {
+      CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, right);
+      CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, down);
+      CGEventSetFlags(event, flags());
+      post(event);
+    }
   }
 
   void button(const Button button, const bool down, const int clicks) override {
@@ -197,6 +205,13 @@ private:
     CGEventSetIntegerValueField(event, kSystemData1, code << 16 | state << 8);
     CGEventSetIntegerValueField(event, kSystemData2, -1);
     post(event);
+  }
+
+  static CGEventType moveWith(const std::set<Button>& held) {
+    return held.empty()                     ? kCGEventMouseMoved
+           : *held.begin() == Button::left  ? kCGEventLeftMouseDragged
+           : *held.begin() == Button::right ? kCGEventRightMouseDragged
+                                            : kCGEventOtherMouseDragged;
   }
 
   void postMouse(const CGEventType type, const CGPoint place, const Button button,

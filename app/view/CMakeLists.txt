@@ -5,6 +5,8 @@ qt_add_qml_module(
   URI kapc.view
   OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/kapc/view"
   SOURCES
+    call.cpp
+    call.hpp
     device.cpp
     device.hpp
     preferences.cpp

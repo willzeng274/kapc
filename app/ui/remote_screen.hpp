@@ -2,6 +2,8 @@
 
 #include "../view/program.hpp"
 
+#include <input/mouse_hold.hpp>
+
 #include <QCursor>
 #include <QElapsedTimer>
 #include <QPointer>
@@ -81,6 +83,7 @@ private:
   void setHolding(bool on);
   void updateSize();
   void showPointer();
+  void holdMouse();
   enum class Cursor { ofSystem, ofOther, none };
   void setPointer(Cursor next);
   void move(const QPointF& to);
@@ -108,6 +111,7 @@ private:
   std::optional<session::SeenPointer> otherPointer_;
   QElapsedTimer sinceMove_;
   QPointF movedAt_; // On the desktop.
+  std::unique_ptr<input::MouseHold> hold_;
   // Where the keys go. Only changes while there is no grab, which uses another thread.
   view::Device::Controller keysTo_;
   std::unique_ptr<app::Keyboard> keyboard_;

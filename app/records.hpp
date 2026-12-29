@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace app {
@@ -25,5 +26,9 @@ void addRecord(Records& records, const auto& message) {
     records.push_back(std::move(bytes));
   }
 }
+
+// For a file about one computer.
+[[nodiscard]] std::string toFileName(const net::Key& key);
+[[nodiscard]] std::optional<net::Key> keyOf(const std::string& fileName);
 
 } // namespace app

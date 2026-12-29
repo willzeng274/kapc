@@ -38,6 +38,8 @@ public:
 
   // To a place on the desktop.
   void move(double x, double y);
+  // From wherever it is. Games that hold the pointer only see this.
+  void moveBy(double right, double down);
   // clicks is 2 for the second press of a double click.
   void button(Button button, bool down, int clicks);
   // To the right and down. smooth is for trackpads.

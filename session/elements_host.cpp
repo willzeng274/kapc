@@ -2,6 +2,7 @@
 
 #include <image/image.hpp>
 #include <input/key_guard.hpp>
+#include <journal/guard.hpp>
 
 #include "send.hpp"
 
@@ -439,7 +440,10 @@ struct ElementsHost::Work {
   void run(const Make& make, const MakeHands& makeHands) {
     // One that waits does not hold up the others.
     constexpr auto kTryAgainAfter = std::chrono::milliseconds{50};
-    const auto reader = make();
+    std::unique_ptr<elements::Reader> reader;
+    if (!journal::guard("reader", [&] { reader = make(); })) {
+      return;
+    }
     Tools tools{.memory = Memory{*reader}, .makeHands = makeHands, .work = *this};
     std::unique_lock lock{mutex};
     while (!isOver) {
@@ -454,10 +458,14 @@ struct ElementsHost::Work {
       auto task = std::move(tasks.begin()->second);
       tasks.erase(tasks.begin());
       lock.unlock();
-      auto answer = task(tools);
+      std::optional<net::Bytes> answer;
+      const bool isFine = journal::guard("window", [&] { answer = task(tools); });
       lock.lock();
       if (isOver) {
         return;
+      }
+      if (!isFine) {
+        continue;
       }
       if (answer) {
         answers.push_back(std::move(*answer));
@@ -542,6 +550,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
         return what(tools);
       } catch (const elements::Problem& problem) {
         return sorry(number, problem.what());
+      } catch (const std::exception& error) {
+        journal::write("error", {{"where", "window"}, {"what", error.what()}});
+        return sorry(number, "it did not work");
       }
     });
   };

@@ -54,6 +54,18 @@ message Talk = 3 {
   last_theirs: u64
 }
 
+# A file on its way, in a file for each computer.
+message Moving = 6 {
+  id: u32
+  sending: bool
+  accepted: bool
+  checks: bool
+  name: string<255>
+  size: u64
+  path: string<32768>
+  changed_at: i64          # As the clock of the file system counts.
+}
+
 message Said = 4 {
   id: u64
   by_us: bool

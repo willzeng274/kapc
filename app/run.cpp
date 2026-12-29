@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -32,7 +33,7 @@ std::string read(const fs::path& file) {
 } // namespace
 
 Run::Run(fs::path folder, const std::string& program, const std::string& version)
-    : folder_{std::move(folder)} {
+    : folder_{std::move(folder)}, running_{(folder_ / kRunning).string()} {
   journal::open(folder_ / "journal");
   std::error_code error;
   const bool endedBadly = fs::exists(folder_ / kRunning, error);
@@ -55,6 +56,10 @@ Run::~Run() {
   journal::close();
   std::error_code ignored;
   fs::remove(folder_ / kRunning, ignored);
+}
+
+void Run::endNow() const noexcept {
+  std::remove(running_.c_str());
 }
 
 std::string report(const fs::path& folder, const std::string& version) {

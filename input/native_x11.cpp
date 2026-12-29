@@ -32,6 +32,11 @@ public:
     XFlush(display_);
   }
 
+  void moveBy(const int right, const int down, const std::set<Button>&) override {
+    XTestFakeRelativeMotionEvent(display_, right, down, CurrentTime);
+    XFlush(display_);
+  }
+
   void button(const Button button, const bool down, int) override {
     // 4 to 7 are the wheel.
     constexpr unsigned kNumbers[]{0, 1, 3, 2, 8, 9};

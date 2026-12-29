@@ -46,6 +46,7 @@ public:
 
   // On the desktop, as in Stream.
   void move(double x, double y);
+  void moveBy(double right, double down);
   // With the numbers of input-event-codes.h.
   void button(int code, bool down);
   void key(int code, bool down);
