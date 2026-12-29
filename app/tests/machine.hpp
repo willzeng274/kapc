@@ -69,6 +69,10 @@ public:
   std::vector<input::Key> pressed; // All that were, in their order.
   std::set<input::Button> buttonsDown;
 
+  // In a call. Real sound has tests of its own.
+  int hears{}; // How much plays, such as the call and the bell.
+  bool isMicrophoneOpen{};
+
   // The mouse pointer. Nothing as with Wayland.
   std::optional<desktop::PointerPlace> pointer;
   std::optional<desktop::Pointer> pointerShape;

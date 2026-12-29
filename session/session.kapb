@@ -339,6 +339,7 @@ message WantSound = 50 {
 enum Source : u8 {
   system = 1
   microphone = 2
+  call = 3                 # Only between two that are in a call together.
 }
 
 # Not in a stream. One that is late is of no use.
@@ -348,6 +349,39 @@ message Sound = 51 {
   sound: bytes<550>        # 10 ms in Opus.
   before: bytes<550>       # The packet before it once more.
 }
+
+# ---- calls ----
+#
+# Everyone in a call is connected to at least one other, and passes on what the others say. So a
+# computer tells each neighbour who can be heard through it.
+
+# Someone there wants this one in their call, or not any more.
+message Ring = 108 {
+  on: bool
+}
+
+message AnswerRing = 109 {
+  joins: bool
+}
+
+struct InCall {
+  id: u64                  # The first bytes of the key of the computer.
+  flags: u8                # 1 if muted, 2 while speaking.
+  name: u8                 # Bytes of its name.
+}
+
+# Whenever it changes. Without whoever gets it, and those who are only reached through that one.
+message HeardInCall = 110 {
+  people: list<InCall, 64>
+  names: string<16384>     # Of each, without anything in between.
+}
+
+# Closes a microphone. Only whoever sits there opens it again. Is passed on to that computer.
+message MuteThem = 111 {
+  id: u64
+}
+
+message LeaveCall = 112 {}
 
 # ---- how the other computer is ----
 

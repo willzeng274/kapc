@@ -20,6 +20,10 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 target_include_directories(app_tests PRIVATE .. ../../input)
 target_link_libraries(app_tests PRIVATE ui uiplugin viewplugin machine warnings Qt6::Gui Qt6::Test)
 add_test(NAME app COMMAND app_tests)
+# Runs for as long as someone wants, best with a preset that sanitizes.
+add_executable(chaos chaos.cpp doctest.cpp)
+target_link_libraries(chaos PRIVATE machine warnings)
+add_test(NAME chaos COMMAND chaos)
 add_test(
   NAME app_reads_older_files
   COMMAND kapbc compare "${CMAKE_CURRENT_SOURCE_DIR}/stored_first.kapb"

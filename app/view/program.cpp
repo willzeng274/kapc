@@ -58,6 +58,14 @@ QString toText(const app::Notice& notice) {
     return Program::tr("Port %1 leads to %2 now").arg(notice.port).arg(name);
   case app::Notice::What::hung:
     return Program::tr("The connection hung. What you typed arrived, but your clicks did not.");
+  case app::Notice::What::declinedCall:
+    return Program::tr("%1 declined the call").arg(name);
+  case app::Notice::What::noAnswerToCall:
+    return Program::tr("%1 did not answer the call").arg(name);
+  case app::Notice::What::missedCall:
+    return Program::tr("You missed a call from %1").arg(name);
+  case app::Notice::What::mutedInCall:
+    return Program::tr("Someone in the call muted you");
   }
   return {};
 }
@@ -65,8 +73,8 @@ QString toText(const app::Notice& notice) {
 } // namespace
 
 Program::Program(Tell tell, QObject* const parent)
-    : QObject{parent}, tell_{std::move(tell)}, preferences_{tell_}, devices_{kDevice, isSameDevice},
-      users_{kDevice, isSameDevice},
+    : QObject{parent}, tell_{std::move(tell)}, preferences_{tell_}, call_{tell_},
+      devices_{kDevice, isSameDevice}, users_{kDevice, isSameDevice},
       nearby_{{{"name", [](const auto& near) { return near.name; }},
                {"inTailnet", [](const auto& near) { return !near.address.isEmpty(); }}},
               [](const auto& one, const auto& other) {
@@ -104,6 +112,13 @@ void Program::set(const app::View& view) {
     device->setQuestion(asks ? toQuestion(question_->what) : Device::Question::Nothing);
     asking = asks ? device : asking;
     pairing = device->pairing() != Device::Pairing::None && pairing == nullptr ? device : pairing;
+  }
+  call_.set(view.call, [&](const net::Key& key) {
+    const auto found = all_.find(key);
+    return found == all_.end() ? nullptr : found->second;
+  });
+  for (const auto& [key, device] : all_) {
+    device->setCall(call_.isWith(key), call_.isCalling(key));
   }
   devices_.set(devices);
   users_.set(users);

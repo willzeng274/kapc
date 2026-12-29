@@ -140,7 +140,8 @@ bool run(const Wish& wish) {
                 tasks->add([&, notice] { conversation.on(notice); });
               },
           .isFirstTime = [started = std::make_shared<app::Started>(folder / "commands")](
-                             const auto& id) { return started->isFirstTime(id); }});
+                             const auto& id) { return started->isFirstTime(id); },
+          .takesCalls = false});
   desk = std::make_unique<app::Desk>(*node);
 
   std::cout << "This computer is " << loaded.settings.name << ". Control and C ends kaplet.\n";

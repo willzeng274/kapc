@@ -96,8 +96,15 @@ void SoundShare::allowSystem(const bool on) {
   applySystem();
 }
 
+void SoundShare::setInCall(const bool on) {
+  isInCall_ = on;
+  applySystem();
+}
+
 void SoundShare::applySystem() {
-  if (const bool on = isWanted_ && allowsSystem_ && !isPaused_; on != (system_ != nullptr)) {
+  const bool wouldEcho = isInCall_ && sound::kSystemHasOurs;
+  if (const bool on = isWanted_ && allowsSystem_ && !isPaused_ && !wouldEcho;
+      on != (system_ != nullptr)) {
     system_ = on ? std::make_unique<Outgoing>(devices_.system, wake_) : nullptr;
   }
 }
@@ -118,7 +125,8 @@ bool SoundShare::on(const net::ByteView message) {
 
 void SoundShare::onDatagram(const net::ByteView data, const bool mayUseUs) {
   const auto message = kapb::decode<Sound>(data);
-  if (!message || !(message->source == Source::system ? listens_ : mayUseUs && !isPaused_)) {
+  if (!message || message->source == Source::call ||
+      !(message->source == Source::system ? listens_ : mayUseUs && !isPaused_)) {
     return;
   }
   auto& incoming = message->source == Source::system ? fromSystem_ : fromMicrophone_;

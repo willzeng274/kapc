@@ -62,6 +62,188 @@ TEST_CASE("two computers pair, and remember it") {
   CHECK(two.laptop.settings.known.size() == 1);
 }
 
+namespace {
+
+struct Three : Two {
+  Machine tablet{world, "Tablet"};
+
+  void pairAll() {
+    pair();
+    for (auto* const each : {&desk, &laptop}) {
+      tablet.node().pair(each->address());
+      REQUIRE(eventually([&] { return each->sees(tablet).stage == Stage::showCode; }));
+      tablet.node().enter(each->key(), each->sees(tablet).code);
+      each->node().approve(tablet.key());
+      REQUIRE(eventually([&] { return tablet.sees(*each).stage == Stage::connected; }));
+    }
+  }
+  // Someone rings, and the other one joins.
+  void join(Machine& from, Machine& to) {
+    from.node().ringUp(to.key());
+    REQUIRE(eventually([&] { return to.view.call.ringing == from.key(); }));
+    to.node().answerCall(from.key(), true);
+    REQUIRE(eventually([&] { return to.view.call.isIn && from.view.call.isIn; }));
+  }
+  static std::set<std::string> names(const Machine& machine) {
+    std::set<std::string> result;
+    for (const auto& each : machine.view.call.others) {
+      result.insert(each.name);
+    }
+    return result;
+  }
+};
+using Names = std::set<std::string>;
+
+} // namespace
+
+TEST_CASE("a call begins once the other one joins, with closed microphones") {
+  Two two;
+  two.pair();
+  two.laptop.node().ringUp(two.desk.key());
+  REQUIRE(two.eventually([&] { return two.desk.view.call.ringing == two.laptop.key(); }));
+  CHECK(two.eventually([&] { return two.laptop.view.call.calling.size() == 1; }));
+  CHECK(two.laptop.hears == 0);
+  CHECK(!two.laptop.isMicrophoneOpen);
+  CHECK(!two.desk.isMicrophoneOpen);
+
+  SUBCASE("they join") {
+    two.desk.node().answerCall(two.laptop.key(), true);
+    REQUIRE(two.eventually([&] {
+      return two.laptop.view.call.others.size() == 1 && two.desk.view.call.others.size() == 1;
+    }));
+    CHECK(two.laptop.hears == 1);
+    CHECK(two.desk.hears == 1);
+    CHECK(!two.laptop.isMicrophoneOpen);
+    CHECK(!two.desk.isMicrophoneOpen);
+    CHECK(two.desk.view.call.others.front().name == "Laptop");
+    CHECK(two.desk.view.call.others.front().isMuted);
+    two.laptop.node().muteInCall(false);
+    CHECK(two.eventually([&] { return !two.desk.view.call.others.front().isMuted; }));
+    CHECK(two.laptop.isMicrophoneOpen);
+
+    two.desk.node().muteOther(two.desk.view.call.others.front().id);
+    CHECK(two.eventually([&] { return !two.laptop.isMicrophoneOpen; }));
+    CHECK(two.laptop.wasTold(Notice::What::mutedInCall));
+    CHECK(two.eventually([&] { return two.desk.view.call.others.front().isMuted; }));
+
+    two.laptop.node().leaveCall();
+    CHECK(two.eventually([&] { return !two.desk.view.call.isIn && two.desk.hears == 0; }));
+    CHECK(two.laptop.hears == 0);
+  }
+  SUBCASE("they do not want to") {
+    two.desk.node().answerCall(two.laptop.key(), false);
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::declinedCall); }));
+    CHECK(two.laptop.view.call == session::CallView{});
+    CHECK(two.laptop.hears == 0);
+  }
+  SUBCASE("nobody is there") {
+    CHECK(two.eventually([&] { return two.laptop.wasTold(Notice::What::noAnswerToCall); }));
+    CHECK(two.eventually([&] { return two.desk.wasTold(Notice::What::missedCall); }));
+    CHECK(two.desk.view.call == session::CallView{});
+    // An answer that comes too late does nothing.
+    two.desk.node().answerCall(two.laptop.key(), true);
+    two.world.run(1s);
+    CHECK(two.laptop.hears == 0);
+    CHECK(two.desk.hears == 0);
+  }
+  SUBCASE("whoever rang gives up") {
+    two.laptop.node().leaveCall();
+    CHECK(two.eventually([&] { return !two.desk.view.call.ringing; }));
+    CHECK(two.desk.wasTold(Notice::What::missedCall));
+  }
+  SUBCASE("both ring") {
+    two.desk.node().ringUp(two.laptop.key());
+    CHECK(two.eventually([&] { return two.laptop.hears == 1 && two.desk.hears == 1; }));
+  }
+}
+
+TEST_CASE("a call goes on after a lost connection, and ends if that takes too long") {
+  Three three;
+  three.pair();
+  three.join(three.laptop, three.desk);
+  three.desk.node().muteInCall(false);
+  three.world.cut(three.laptop.host(), true);
+  three.world.run(15s);
+  CHECK(three.desk.view.call.isIn);
+  SUBCASE("it comes back") {
+    three.world.cut(three.laptop.host(), false);
+    CHECK(three.eventually([&] {
+      return three.laptop.view.call.others.size() == 1 && three.desk.view.call.others.size() == 1;
+    }));
+    CHECK(three.desk.isMicrophoneOpen); // Still.
+    CHECK(three.eventually([&] { return !three.laptop.view.call.others.front().isMuted; }));
+  }
+  SUBCASE("it does not") {
+    CHECK(three.eventually([&] { return !three.desk.view.call.isIn; }));
+    CHECK(!three.desk.isMicrophoneOpen);
+    CHECK(three.desk.hears == 0);
+    CHECK(three.eventually([&] { return !three.laptop.view.call.isIn; }));
+  }
+}
+
+TEST_CASE("several people are in one call") {
+  Three three;
+  three.pairAll();
+  three.join(three.laptop, three.desk);
+  three.laptop.node().ringUp(three.tablet.key());
+  REQUIRE(three.eventually([&] { return !three.tablet.view.call.alreadyIn.empty(); }));
+  CHECK(three.tablet.view.call.alreadyIn == std::vector<std::string>{"Desk"});
+  three.tablet.node().answerCall(three.laptop.key(), true);
+  CHECK(three.eventually([&] { return Three::names(three.desk) == Names{"Laptop", "Tablet"}; }));
+  CHECK(three.eventually([&] { return Three::names(three.tablet) == Names{"Laptop", "Desk"}; }));
+  const auto idOf = [](const Machine& each) { return session::VoiceCall::idOf(each.key()); };
+
+  SUBCASE("someone mutes one that is only reached through another") {
+    three.desk.node().muteInCall(false);
+    REQUIRE(three.eventually([&] { return three.desk.isMicrophoneOpen; }));
+    three.tablet.node().muteOther(idOf(three.desk));
+    CHECK(three.eventually([&] { return !three.desk.isMicrophoneOpen; }));
+  }
+  SUBCASE("whoever is in it already is not asked again") {
+    three.desk.node().ringUp(three.tablet.key());
+    three.world.run(1s);
+    CHECK(!three.tablet.view.call.ringing);
+    CHECK(three.desk.view.call.calling.empty());
+  }
+  SUBCASE("the one in the middle leaves") {
+    three.laptop.node().leaveCall();
+    CHECK(three.eventually([&] { return Three::names(three.desk) == Names{"Tablet"}; }));
+    CHECK(three.desk.hears == 1);
+    CHECK(three.laptop.hears == 0);
+    CHECK(!three.laptop.view.call.isIn);
+    three.desk.node().leaveCall();
+    CHECK(three.eventually([&] { return three.tablet.hears == 0; }));
+  }
+  SUBCASE("someone at the edge leaves, and comes back") {
+    three.desk.node().leaveCall();
+    CHECK(three.eventually([&] { return Three::names(three.tablet) == Names{"Laptop"}; }));
+    three.join(three.tablet, three.desk);
+    CHECK(three.eventually([&] { return Three::names(three.laptop) == Names{"Desk", "Tablet"}; }));
+  }
+}
+
+TEST_CASE("nobody echoes when all ring each other at the same moment") {
+  Three three;
+  three.pairAll();
+  three.laptop.node().ringUp(three.desk.key());
+  three.desk.node().ringUp(three.tablet.key());
+  three.tablet.node().ringUp(three.laptop.key());
+  for (int round = 0; round < 3; ++round) {
+    three.world.run(1s);
+    for (auto* const each : {&three.desk, &three.laptop, &three.tablet}) {
+      if (const auto ringing = each->view.call.ringing) {
+        each->node().answerCall(*ringing, true);
+      }
+    }
+  }
+  three.world.run(5s);
+  // Everyone is there once.
+  for (auto* const each : {&three.desk, &three.laptop, &three.tablet}) {
+    CHECK(each->view.call.others.size() == 2);
+    CHECK(Three::names(*each).size() == 2);
+  }
+}
+
 TEST_CASE("there is one mouse pointer, wherever it is moved from") {
   Two two;
   const auto shape = [](const std::uint32_t colour) {
@@ -481,6 +663,18 @@ TEST_CASE("a file goes to another computer") {
   std::ofstream{folder / "report"} << std::string(10'000'000, 'x');
   const auto atDesk = [&] { return two.desk.sees(two.laptop).files; };
   const auto atLaptop = [&] { return two.laptop.sees(two.desk).files; };
+  // Whether all of it is the same is found out on another thread, which takes real time.
+  const auto isDone = [&](const auto& files) {
+    for (int tries = 0; tries < 1000; ++tries) {
+      const bool is = two.world.runUntil(
+          [&] { return !files().empty() && files()[0].state == session::FileState::done; }, 1s);
+      if (is) {
+        return true;
+      }
+      std::this_thread::sleep_for(5ms);
+    }
+    return false;
+  };
 
   two.laptop.node().offerFile(two.desk.key(), folder / "missing");
   CHECK(two.laptop.wasTold(Notice::What::notSent));
@@ -681,18 +875,6 @@ TEST_CASE("a held modifier and drag survive normal silence but not a dead contro
   two.pair();
   two.use();
   constexpr input::Key shift = 0x700E1; // USB HID left shift
-  // Whether all of it is the same is found out on another thread, which takes real time.
-  const auto isDone = [&](const auto& files) {
-    for (int tries = 0; tries < 1000; ++tries) {
-      const bool is = two.world.runUntil(
-          [&] { return !files().empty() && files()[0].state == session::FileState::done; }, 1s);
-      if (is) {
-        return true;
-      }
-      std::this_thread::sleep_for(5ms);
-    }
-    return false;
-  };
   const auto hold = [&] {
     two.laptop.node().control(two.desk.key(), [&](auto& controller, auto& link) {
       controller.key(shift, true, link);

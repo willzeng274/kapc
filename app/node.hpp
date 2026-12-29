@@ -11,6 +11,7 @@
 #include <session/meeting.hpp>
 #include <session/ports.hpp>
 #include <session/session.hpp>
+#include <session/voice_call.hpp>
 
 #include <chrono>
 #include <filesystem>
@@ -125,6 +126,10 @@ struct Notice {
     runs,      // It started a command here.
     opened,    // A port here.
     hung,      // The connection did, and clicks that came too late were left out.
+    declinedCall,
+    noAnswerToCall,
+    missedCall,
+    mutedInCall, // We were, by someone.
   };
   What what{};
   net::Key key{}; // Empty if no computer answered.
@@ -138,6 +143,7 @@ struct View {
   std::vector<Computer> computers{};
   Settings settings{};
   bool isClosed{};
+  session::CallView call{};
 };
 
 // This computer. Stays connected to every other one that it is paired with, as long
@@ -156,19 +162,21 @@ public:
     std::function<void(const Notice&)> onNotice;
     // Something changed about a command on another computer.
     std::function<void(const net::Key&, const session::Order&)> onOrder{};
+    // Those that were on their way when this computer stopped, and to store them when they change.
+    using Files = std::vector<session::UnfinishedFile>;
+    std::map<net::Key, Files> files{};
+    std::function<void(const net::Key&, const Files&)> onFiles{};
     // Remembers a command of another computer for good. False if it was there already.
     std::function<bool(const session::CommandId&)> isFirstTime = [](const auto&) { return true; };
     // This can take long. Calls done later, on the thread of the node.
     using Done = std::function<void(const std::vector<net::Address>&)>;
     std::function<void(const std::string& host, std::uint16_t port, Done done)> lookUp{};
     // Replaced in tests.
-    // Those that were on their way when this computer stopped, and to store them when they change.
-    using Files = std::vector<session::UnfinishedFile>;
-    std::map<net::Key, Files> files{};
-    std::function<void(const net::Key&, const Files&)> onFiles{};
     std::uint16_t portOfOthers{kPort};
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
     shell::Start startCommand = shell::start;
+    sound::Call::Devices callDevices{};
+    bool takesCalls{true}; // Not where nobody could talk.
     // This one uses other computers for a model, and lets people there go first.
     bool isProgram{};
   };
@@ -245,6 +253,14 @@ public:
   void takeOver(const net::Key& key, bool on);
   // For a program: the person there told it to.
   void goOn(const net::Key& key);
+
+  // Asks someone there into our call. It begins with the first one who joins.
+  void ringUp(const net::Key& key);
+  void answerCall(const net::Key& key, bool joins);
+  void leaveCall();
+  void muteInCall(bool on);
+  // Someone else, for everyone.
+  void muteOther(std::uint64_t id);
 
   // Asks the other computer not to sleep, from now on or until it is asked again.
   void keepAwake(const net::Key& key, bool on);
@@ -327,6 +343,9 @@ private:
   // Drops neighbours that stopped answering. Gives when the next one is due.
   net::Time forgetNearby(net::Time now);
   void tellWhoMoved(Peer& peer);
+  net::Time updateCall(net::Time now);
+  void saveFiles(const net::Key& key);
+  void tellNews(session::VoiceCall::News news, const net::Key& key);
   net::Time callAgain(net::Time now);
   void drop(net::LinkId id);
   Peer* find(const net::Key& key);
@@ -343,9 +362,6 @@ private:
   void tellAbout(Peer& peer, net::Link& link) const;
   // To everyone who sees this computer.
   void tellWhoWorks(net::Time now);
-  net::Time updateCall(net::Time now);
-  void saveFiles(const net::Key& key);
-  void tellNews(session::VoiceCall::News news, const net::Key& key);
   // Once a second into the journal, how each connection does that someone uses. Returns when to
   // call it again.
   net::Time noteUse(net::Time now);
@@ -367,6 +383,7 @@ private:
   net::Time lookAgainAt_{net::Time::max()};
   std::map<net::Key, session::Chat> chats_;
   std::map<net::Key, session::FileShare> files_;
+  std::map<net::Key, std::vector<session::UnfinishedFile>> savedFiles_;
   std::map<net::Key, std::unique_ptr<session::CommandHost>> commands_; // That run here.
   std::map<net::Key, session::CommandGuest> orders_;                   // That run there.
   // What goes on for another computer that uses us, when its connection was lost.
@@ -380,10 +397,11 @@ private:
   // The program that uses this computer now, and whether it waits for a person.
   std::string working_;
   bool waits_{};
+  session::VoiceCall call_;
+  session::CallView callView_;
   bool changed_{true};
   net::Time published_{};
 };
-  std::map<net::Key, std::vector<session::UnfinishedFile>> savedFiles_;
 
 [[nodiscard]] std::string_view nameOf(Path path);
 

@@ -90,6 +90,16 @@ SessionBar {
     }
     BarDivider {}
     IconButton {
+        iconName: "phone"
+        hint: bar.device?.inCall ? qsTr("In a call with %1").arg(bar.device?.name ?? "") : qsTr("Call")
+        selected: bar.device?.inCall ?? false
+        whyNot: bar.device?.isRung ? qsTr("Calling…") : ""
+        onTriggered: {
+            if (!bar.device.inCall)
+                bar.program.call.ring(bar.device);
+        }
+    }
+    IconButton {
         iconName: "chat"
         hint: qsTr("Messages and files")
         shortcut: bar.shortcuts[Preferences.Talk]

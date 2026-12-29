@@ -133,7 +133,19 @@ void Machine::start() {
               [this](const shell::Wish& wish, const auto&) {
                 commands.push_back(std::make_shared<Running>(Running{.text = wish.command}));
                 return std::make_unique<Script>(commands.back());
-              }});
+              },
+          .callDevices = {.speaker =
+                              [this](const auto&) {
+                                ++hears;
+                                return sound::Device{this, [this](void*) { --hears; }};
+                              },
+                          .microphone =
+                              [this](const auto&) {
+                                isMicrophoneOpen = true;
+                                return sound::Device{this,
+                                                     [this](void*) { isMicrophoneOpen = false; }};
+                              },
+                          .clock = [](const auto&) { return sound::Device{}; }}});
   node_->setScreens(
       {{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}},
        {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 320, .place = {320, 180}}});

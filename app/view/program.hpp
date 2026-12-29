@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../questions.hpp"
+#include "call.hpp"
 #include "device.hpp"
 #include "preferences.hpp"
 #include "tailnet.hpp"
@@ -26,6 +27,7 @@ class Program final : public QObject {
   Q_PROPERTY(QVariantList tailnet READ tailnet NOTIFY tailnetChanged)
   Q_PROPERTY(QAbstractItemModel* users READ users CONSTANT) // That use us now.
   Q_PROPERTY(view::Preferences* preferences READ preferences CONSTANT)
+  Q_PROPERTY(view::Call* call READ call CONSTANT)
   // Nothing if there is none.
   Q_PROPERTY(view::Device* used READ used NOTIFY changed)       // By us.
   Q_PROPERTY(view::Device* asking READ asking NOTIFY changed)   // To use us.
@@ -58,6 +60,7 @@ public:
   [[nodiscard]] QVariantList tailnet() const;
   [[nodiscard]] QAbstractItemModel* users() { return &users_; }
   [[nodiscard]] Preferences* preferences() { return &preferences_; }
+  [[nodiscard]] Call* call() { return &call_; }
   [[nodiscard]] bool isInSession() const { return used_ != nullptr || isUsed_; }
   [[nodiscard]] Device* used() const { return used_; }
   [[nodiscard]] Device* asking() const { return asking_; }
@@ -110,6 +113,7 @@ private:
 
   const Tell tell_;
   Preferences preferences_;
+  Call call_;
   std::map<net::Key, Device*> all_;
   Rows<Device*> devices_;
   Rows<Device*> users_;

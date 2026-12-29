@@ -137,7 +137,8 @@ app::Node::Parts Application::parts() {
           .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
                              const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,
-          .session = options_.session};
+          .session = options_.session,
+          .callDevices = options_.callDevices};
 }
 
 void Application::invite() {

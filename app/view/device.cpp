@@ -324,6 +324,13 @@ void Device::end() {
     isUsed ? node.stopUsing(key) : node.answer(key, false);
   });
 }
+void Device::setCall(const bool isIn, const bool isRung) {
+  if (isIn != isInCall_ || isRung != isRung_) {
+    isInCall_ = isIn;
+    isRung_ = isRung;
+    emit changed();
+  }
+}
 void Device::setQuestion(const Question question) {
   if (std::exchange(question_, question) != question) {
     emit changed();
