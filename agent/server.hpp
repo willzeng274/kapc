@@ -53,6 +53,7 @@ private:
   // The windows, or what is in one.
   [[nodiscard]] nlohmann::json read(const std::string& device, const nlohmann::json& given);
   // Only what changed since the last time, unless all of it is wanted.
+  [[nodiscard]] std::string changesIn(const std::string& device, std::uint32_t window);
   [[nodiscard]] nlohmann::json outlineOf(const std::string& device, std::uint32_t window, bool all);
   [[nodiscard]] bool isOpen(const std::string& device, std::uint32_t window);
   // An element that a step is about.

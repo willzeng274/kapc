@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <set>
 #include <thread>
 
 #include <dlfcn.h>
@@ -123,26 +125,18 @@ bool isChromium(const pid_t program) {
   return result;
 }
 
-// Whether a row of a list made with AppKit is there. A drag of one follows the real mouse.
-bool isInList(const pid_t program, const CGPoint place) {
-  const auto take = [](CFTypeRef value) { return CFBridgingRelease(value); };
-  const id app = take(AXUIElementCreateApplication(program));
-  AXUIElementRef found = nullptr;
-  AXUIElementCopyElementAtPosition((__bridge AXUIElementRef)app, static_cast<float>(place.x),
-                                   static_cast<float>(place.y), &found);
-  constexpr int kMostLevels = 8;
-  id each = take(found);
-  for (int level = 0; each != nil && level < kMostLevels; ++level) {
-    CFTypeRef role = nullptr;
-    CFTypeRef parent = nullptr;
-    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)each, kAXRoleAttribute, &role);
-    AXUIElementCopyAttributeValue((__bridge AXUIElementRef)each, kAXParentAttribute, &parent);
-    if ([take(role) isEqual:(__bridge NSString*)kAXRowRole]) {
-      return true;
+// The pictures of what is dragged from this program right now. AppKit puts each in a window.
+std::set<std::uint32_t> draggedFrom(const pid_t program) {
+  std::set<std::uint32_t> result;
+  NSArray* const all =
+      CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0));
+  for (NSDictionary* const each in all) {
+    if ([each[(__bridge NSString*)kCGWindowOwnerPID] intValue] == program &&
+        [each[(__bridge NSString*)kCGWindowLayer] intValue] == kCGDraggingWindowLevel) {
+      result.insert([each[(__bridge NSString*)kCGWindowNumber] unsignedIntValue]);
     }
-    each = take(parent);
   }
-  return false;
+  return result;
 }
 
 // Lets the program believe that it is in front, for as long as this lives. Nothing else learns of
@@ -214,21 +208,41 @@ public:
     constexpr int kSteps = 20;
     const auto target = begin(window.id);
     // Chromium asks the real mouse whether a button is down.
-    if (isChromium(target.program) || isInList(target.program, on(target, from))) {
+    if (isChromium(target.program)) {
       throw Problem{"this drag needs the real mouse, so bring the window to the front"};
     }
     const Active active{target};
+    const auto before = draggedFrom(target.program);
+    const auto carries = [&] {
+      return !std::ranges::includes(before, draggedFrom(target.program));
+    };
+    const auto moveTo = [&](const Place& place) {
+      mouse(target, kCGEventLeftMouseDragged, Button::left, on(target, place),
+            {.clicks = 1, .phase = 3});
+    };
     prepare(target, on(target, from), Button::left);
     mouse(target, kCGEventLeftMouseDown, Button::left, on(target, from), {.clicks = 1, .phase = 3});
-    for (int step = 1; step <= kSteps; ++step) {
-      std::this_thread::sleep_for(kFrame);
+    std::this_thread::sleep_for(kHold);
+    bool isCarried = false;
+    for (int step = 1; step <= kSteps && !isCarried; ++step) {
       const double part = static_cast<double>(step) / kSteps;
-      mouse(target, kCGEventLeftMouseDragged, Button::left,
-            on(target, {std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)}),
-            {.clicks = 1, .phase = 3});
+      moveTo({std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)});
+      isCarried = waitFor(kFrame, carries);
     }
-    std::this_thread::sleep_for(kFrame);
+    // Things that can be dropped elsewhere, such as rows of a list, follow the real mouse. macOS
+    // sees that no button is down there and soon drops them, where they were moved to last.
+    if (isCarried) {
+      const auto isDropped = [&] {
+        moveTo(to);
+        return !carries();
+      };
+      isCarried = !waitFor(kUntilDropped, isDropped);
+    }
+    std::this_thread::sleep_for(kHold);
     mouse(target, kCGEventLeftMouseUp, Button::left, on(target, to), {.clicks = 1, .phase = 3});
+    if (isCarried) {
+      throw Problem{"this was not dropped, so bring the window to the front and try again there"};
+    }
   }
 
   void scroll(const elements::Window& window, const Place& at, const int right,
@@ -342,11 +356,25 @@ private:
   static constexpr auto kHold = 30ms;
   static constexpr auto kFrame = 16ms;
   static constexpr auto kLetter = 4ms;
+  static constexpr auto kLook = 4ms;
+  static constexpr auto kUntilDropped = 1500ms;
 
   struct How {
     int clicks{};
     int phase{};
   };
+
+  // Whether it happened in that time.
+  static bool waitFor(const std::chrono::milliseconds time, const std::function<bool()>& happened) {
+    const auto end = std::chrono::steady_clock::now() + time;
+    while (!happened()) {
+      if (std::chrono::steady_clock::now() >= end) {
+        return false;
+      }
+      std::this_thread::sleep_for(kLook);
+    }
+    return true;
+  }
 
   Target begin(const std::uint32_t window) {
     if (!desktop::isAllowed(desktop::Permission::useInput)) {

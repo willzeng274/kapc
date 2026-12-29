@@ -490,10 +490,11 @@ TEST_CASE("an agent can read a window and use what is in it by number") {
   CHECK(opened[2]["text"].get<std::string>().starts_with("1 window All\n"));
   CHECK(use(json::array({write}))["content"].size() == 1); // It knows that one now.
 
-  const auto failed = use({write, {{"click", {{"element", 2}}}}});
+  const json other{{"fill", {{"element", 2}, {"text", "Eggs"}}}};
+  const auto failed = use({other, {{"click", {{"element", 2}}}}});
   CHECK(failed["isError"] == true);
   CHECK(Pair::textOf(failed) == "Step 2 did not work. The app cannot do "
-                                "this with it. Those before it were done.");
+                                "this with it. Those before it were done.\n~ 2 field = Eggs\n");
   CHECK(use(json::array({write}), false)["isError"] == true);
   const auto closed = use({{{"click", {{"element", 10}}}}});
   CHECK(!closed.contains("isError"));
