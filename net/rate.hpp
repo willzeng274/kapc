@@ -68,6 +68,8 @@ private:
   [[nodiscard]] static double sizeOf(const std::deque<Sent>& all);
   // More arrives than was sent, so a queue is on its way out.
   [[nodiscard]] bool isDraining() const;
+  // About as much arrives as is sent.
+  [[nodiscard]] bool keepsUp() const;
   [[nodiscard]] bool isUsed(Time now) const;
   void slowTo(double rate, Time now);
   // Whether the queue is someone else's.

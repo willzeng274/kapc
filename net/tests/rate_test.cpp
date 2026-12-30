@@ -265,7 +265,8 @@ TEST_CASE("a small video notices when the network gets too slow for it") {
   video.mostPerSecond = perSecond(3);
   measure(network, 5s);
   network.options().bytesPerSecond = perSecond(1.5);
-  measure(network, 5s);
+  measure(network, 2s);
+  CHECK(measure(network, 3s).usualWait < 100ms);
   const auto result = measure(network, 10s);
   CHECK(result.arrived > 0.5);
   CHECK(result.usualWait < 50ms);

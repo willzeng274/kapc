@@ -48,6 +48,9 @@ constexpr double kLess = 0.5;
 // Unless it only takes a moment to empty. Then clearly more arrives than is sent.
 constexpr double kDraining = 1.2;
 constexpr auto kDrainWindow = 400ms;
+// While the queue of someone else grows, nearly all that is sent still arrives. When less than
+// this does, the network itself got slow.
+constexpr double kKeepsUp = 0.8;
 // Then the delay says nothing about what we send. But when as much as may be on its way
 // is, and less than this much of the rate arrives, that is all that the network carries.
 constexpr auto kCarriedPeriod = 1s;
@@ -210,6 +213,10 @@ bool Rate::isDraining() const {
   return sizeOf(received_) > kDraining * sizeOf(sent_);
 }
 
+bool Rate::keepsUp() const {
+  return sizeOf(received_) >= kKeepsUp * sizeOf(sent_);
+}
+
 bool Rate::isUsed(const Time now) const {
   return now - heldBackAt_ <= kWindow || sendingPerSecond() >= kUsed * rate_;
 }
@@ -225,7 +232,7 @@ void Rate::slowTo(const double rate, const Time now) {
 void Rate::lookAtQueue(const microseconds standing, const Time now) {
   if (standing >= kStanding) {
     emptySince_.reset();
-    if (isUsed(now)) {
+    if (isUsed(now) || !keepsUp()) {
       littleSince_.reset();
     } else {
       littleSince_ = littleSince_.value_or(now);
@@ -338,7 +345,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   }
   if (isShared_) {
     const bool isFull = now - heldBackAt_ <= kWindow && carried() < kCarried * rate_;
-    if (isFull && beganWithLittle_) {
+    if (beganWithLittle_ && (isFull || !keepsUp())) {
       // Not even the little arrives, so the network got slow, and the queue is ours.
       isShared_ = beganWithLittle_ = false;
       littleSince_.reset();
