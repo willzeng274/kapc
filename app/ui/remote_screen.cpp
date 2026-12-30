@@ -225,10 +225,12 @@ void RemoteScreen::setHolding(const bool on) {
                    [this](const input::Key key, const bool down) { keyboard_->press(key, down); })
              : nullptr;
 #else
-  if (window() != nullptr) {
-    window()->setKeyboardGrabEnabled(on);
-  }
+  grab_ = on && window() != nullptr ? std::make_unique<KeyGrab>(*window()) : nullptr;
 #endif
+  if (static bool isTold = false; grab_ && !grab_->works() && !std::exchange(isTold, true)) {
+    program_->say(
+        tr("Your system keeps some keys for itself, such as the one that switches apps."));
+  }
   if (on) {
     forceActiveFocus();
   } else {

@@ -92,6 +92,7 @@ public:
   }
   void wake() override { wakeAt = world_.now_; }
   [[nodiscard]] net::Time now() const override { return world_.now_; }
+  [[nodiscard]] std::uint64_t network() override { return world_.computers_[host_].place; }
   std::uint32_t pickNumber() override { return static_cast<std::uint32_t>(world_.random_()); }
 
   std::deque<Received> inbox;

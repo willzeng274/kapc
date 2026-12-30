@@ -29,10 +29,10 @@ public:
   void listen(bool on, net::Link& link);
   // Stops everything that only a computer may do that uses this one.
   void stopForThem();
-  // The same until it goes on.
-  void pauseForThem(bool on);
   // Whether it may hear what plays here.
   void allowSystem(bool on);
+  // Whether it may speak here.
+  void allowVoice(bool on);
   // Whoever is in a call with us must not hear themselves in what plays here.
   void setInCall(bool on);
   // Sends the microphone of this one.
@@ -40,8 +40,7 @@ public:
 
   // False if the message is about something else.
   bool on(net::ByteView message);
-  // mayUseUs is whether the other computer may use this one.
-  void onDatagram(net::ByteView data, bool mayUseUs);
+  void onDatagram(net::ByteView data);
   void update(net::Link& link);
 
 private:
@@ -54,8 +53,8 @@ private:
   Devices devices_;
   bool listens_{};
   bool isWanted_{}; // What this one plays.
-  bool isPaused_{};
-  bool allowsSystem_{true};
+  bool allowsSystem_{};
+  bool allowsVoice_{};
   bool isInCall_{};
   std::unique_ptr<Outgoing> system_;
   std::unique_ptr<Outgoing> microphone_;

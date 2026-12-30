@@ -257,10 +257,51 @@ void Node::invite(std::vector<std::string> addresses, const std::chrono::seconds
   done({.key = own_, .secret = secret, .addresses = std::move(addresses)});
 }
 
-bool Node::hasGuests() const {
+bool Node::isExpecting() const {
   return std::ranges::any_of(invitations_,
                              [&](const auto& each) { return each.second > endpoint_.now(); }) ||
-         std::ranges::any_of(settings_.known, &Known::isGuest);
+         std::ranges::any_of(settings_.known, [&](const auto& known) { return mayMeet(known); });
+}
+
+// Whoever was invited has no other way.
+bool Node::mayMeet(const Known& known) const {
+  return known.isGuest || (settings_.fromAnywhere && known.route == Route::either);
+}
+
+void Node::setMeetingPlace(session::MeetingPlace place) {
+  if (place != meeting_) {
+    meeting_ = std::move(place);
+    setStatus(status_, seesScreen_, usesInput_);
+  }
+}
+
+// It may be somewhere else when it is needed, so this is stored now.
+void Node::rememberMeeting(const Peer& peer) {
+  auto* const known = settings_.find(peer.key);
+  if (known == nullptr || !peer.session->about()) {
+    return;
+  }
+  // Two computers only meet at the same relay.
+  const auto& place = peer.session->about()->meeting;
+  const auto address = place.relay == meeting_.relay ? place.address : std::string{};
+  if (known->meetsAs != address) {
+    known->meetsAs = address;
+    parts_.onSettings(settings_);
+    offer(peer);
+  }
+}
+
+// The relay is ready before it is needed, so that a way that ends does not end the session.
+void Node::offer(const Peer& peer, std::vector<net::Address> ways) {
+  const auto* const known = settings_.find(peer.key);
+  if (known != nullptr && mayMeet(*known) && meeting_ != session::MeetingPlace{}) {
+    if (const auto address = net::toAddress(known->meetsAs)) {
+      ways.push_back(*address);
+    }
+  }
+  if (!ways.empty()) {
+    endpoint_.offer(peer.id, ways);
+  }
 }
 
 void Node::join(const session::Invitation& invitation) {
@@ -840,7 +881,8 @@ void Node::tellAbout(Peer& peer, net::Link& link) const {
        .isClosed = isClosed_,
        .working = known->may.screen ? working_ : std::string{},
        .waits = waits_,
-       .isOnSlowWifi = isOnSlowWifi_},
+       .isOnSlowWifi = isOnSlowWifi_,
+       .meeting = mayMeet(*known) ? meeting_ : session::MeetingPlace{}},
       link);
 }
 
@@ -871,7 +913,13 @@ void Node::run() {
   if (now >= lookAgainAt_) {
     look();
   }
+  if (const auto network = endpoint_.network(); std::exchange(network_, network) != network) {
+    callAgainAt_.clear(); // Others may be in reach now.
+  }
   auto until = std::min({lookAgainAt_, callAgain(now), forgetNearby(now), portsAt});
+  if (!callAgainAt_.empty()) {
+    until = std::min(until, now + kLookEvery); // Whether the network changed.
+  }
   std::erase_if(calls_, [&](const auto& call) {
     if (!call->links.empty() || call->lookingUp > 0) {
       return false;
@@ -1061,6 +1109,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   const bool wasOurTurn = session.isOurTurn();
   session.on(event, link, now);
   changed_ |= session.isOurTurn() != wasOurTurn;
+  rememberMeeting(peer);
 
   for (const auto& answer : session.answers()) {
     if (const auto asked = peer.asked.extract(answer.number)) {
@@ -1089,7 +1138,7 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   }
   followIntroduction(peer);
   if (const auto reach = session.reach()) {
-    endpoint_.offer(peer.id, *reach);
+    offer(peer, *reach);
   }
   auto* const known = settings_.find(peer.key);
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
@@ -1308,7 +1357,12 @@ void Node::call(const net::Key& key, const bool pairs) {
   const auto name = known != nullptr        ? known->name
                     : found != found_.end() ? found->second.name
                                             : std::string{};
-  callHosts(name, key, known == nullptr ? std::vector<std::string>{} : known->addresses, pairs);
+  auto hosts = known == nullptr ? std::vector<std::string>{} : known->addresses;
+  if (known != nullptr && !known->meetsAs.empty() &&
+      std::ranges::find(hosts, known->meetsAs) == hosts.end()) {
+    hosts.insert(hosts.begin(), known->meetsAs); // First, because only so many are called.
+  }
+  callHosts(name, key, hosts, pairs);
   if (found != found_.end()) {
     callAddresses(*calls_.back(), {found->second.address});
   }
@@ -1474,6 +1528,7 @@ void Node::startSession(Peer& peer) {
     tellAbout(peer, *link);
     peer.session->setScreens(screens_, *link);
     peer.session->tellAwake(known->wantsUsAwake, *link);
+    offer(peer);
     applyUse(peer);
     call_.onConnected(peer.key, endpoint_.now());
   }

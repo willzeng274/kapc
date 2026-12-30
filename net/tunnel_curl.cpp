@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "raw.hpp"
 #include "tunnel.hpp"
 
 #include <curl/curl.h>
@@ -25,6 +26,9 @@ using namespace std::chrono_literals;
 constexpr long kPatience = 15; // Seconds
 // The other side asks more often whether this one is still there.
 constexpr auto kLongestSilence = 90s;
+// While something is sent, nobody should wait that long for the end of a connection that is dead.
+constexpr auto kAskAfter = 3s;
+constexpr auto kAnswerWithin = 5s;
 
 enum class Kind : std::uint8_t { more = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10 };
 constexpr unsigned kLast = 0x80;
@@ -183,6 +187,7 @@ private:
         socket == CURL_SOCKET_BAD) {
       return;
     }
+    const auto own = ownAddressOf(socket);
     ask(url.get());
     lastHeard_ = std::chrono::steady_clock::now();
     while (!stopping_ && !isBroken_) {
@@ -194,15 +199,46 @@ private:
       if (read()) {
         continue;
       }
-      constexpr int kLookAtTimeEvery = 5000; // Milliseconds
+      constexpr int kLookAtTimeEvery = 1000; // Milliseconds
       std::array<pollfd, 2> both{{{socket, POLLIN, 0}, {bell_.listener(), POLLIN, 0}}};
       if (!leaving_.empty()) {
         both[0].events |= POLLOUT;
       }
       waitFor(both.data(), both.size(), kLookAtTimeEvery);
       bell_.calm();
-      isBroken_ = isBroken_ || std::chrono::steady_clock::now() - lastHeard_ > kLongestSilence;
+      isBroken_ = isBroken_ || isDead() || !isStillOurs(own);
     }
+  }
+
+  static Address ownAddressOf(const curl_socket_t socket) {
+    sockaddr_storage raw{};
+    socklen_t size = sizeof(raw);
+    ::getsockname(socket, reinterpret_cast<sockaddr*>(&raw), &size);
+    return fromRaw(raw);
+  }
+
+  // After a move to another network, some systems keep a connection that nothing can arrive on.
+  bool isStillOurs(const Address& address) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < lookAgainAt_) {
+      return true;
+    }
+    lookAgainAt_ = now + 1s;
+    return std::ranges::any_of(ownAddresses(),
+                               [&](const auto& raw) { return fromRaw(raw).ip == address.ip; });
+  }
+
+  // Asks the relay if it was silent since something was sent.
+  bool isDead() {
+    const auto silence = std::chrono::steady_clock::now() - lastHeard_;
+    if (isOpen_ && hasSent_ && !isAsked_ && silence > kAskAfter) {
+      const auto question = frame(Kind::ping, {});
+      leaving_.insert(leaving_.end(), question.begin(), question.end());
+      isAsked_ = true;
+      askedAt_ = std::chrono::steady_clock::now();
+    }
+    return silence > kLongestSilence ||
+           (isAsked_ && std::chrono::steady_clock::now() - askedAt_ > kAnswerWithin);
   }
 
   void ask(CURLU* const url) {
@@ -233,6 +269,7 @@ private:
       leaving_.insert(leaving_.end(), bytes.begin(), bytes.end());
       waiting_ -= messages_.front().size();
       messages_.pop_front();
+      hasSent_ = true;
     }
   }
 
@@ -261,6 +298,7 @@ private:
       return false;
     }
     lastHeard_ = std::chrono::steady_clock::now();
+    hasSent_ = isAsked_ = false;
     arrived_.insert(arrived_.end(), part.begin(), part.begin() + static_cast<std::ptrdiff_t>(size));
     if (!isOpen_) {
       readAnswer();
@@ -339,6 +377,10 @@ private:
   Bytes leaving_;
   Bytes message_;
   std::chrono::steady_clock::time_point lastHeard_;
+  std::chrono::steady_clock::time_point askedAt_;
+  std::chrono::steady_clock::time_point lookAgainAt_;
+  bool hasSent_{}; // Since then.
+  bool isAsked_{};
 
   std::thread thread_; // Last, because it uses the others.
 };

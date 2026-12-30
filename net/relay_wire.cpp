@@ -25,6 +25,7 @@ constexpr std::size_t kMostArrived = 1024;
 
 constexpr auto kTryAgainAtFirst = 1s;
 constexpr auto kTryAgainAtLeastEvery = 30s;
+constexpr auto kTryAgainWhileUsed = 5s;
 // Longer than a computer waits before it calls another one again.
 constexpr auto kUnusedFor = 5min;
 
@@ -83,6 +84,7 @@ void RelayWire::onClosed(const TunnelEnd end) {
 }
 
 void RelayWire::connect() {
+  connectedAt_ = now();
   arrivals_->isClosed = false;
   tunnel_ = openTunnel(relay_.url,
                        {.onMessage =
@@ -111,10 +113,20 @@ void RelayWire::connect() {
 // Connects again after the connection was lost, and ends one that nobody needs.
 void RelayWire::look() {
   const auto time = now();
+  if (const auto network = wire_->network(); std::exchange(network_, network) != network) {
+    // Whatever was in the way before may not be there.
+    tryAgainAt_ = {};
+    tryAgainAfter_ = kTryAgainAtFirst;
+  }
   if (tunnel_ && arrivals_->isClosed) {
     tunnel_.reset();
+    if (time - connectedAt_ > kTryAgainAtLeastEvery) { // It did work.
+      tryAgainAfter_ = kTryAgainAtFirst;
+    }
     tryAgainAt_ = time + tryAgainAfter_;
-    tryAgainAfter_ = std::min<Clock::duration>(tryAgainAfter_ * 2, kTryAgainAtLeastEvery);
+    const bool isUsed = usedAt_ != Time{} && time - usedAt_ < kTryAgainAtLeastEvery;
+    tryAgainAfter_ = std::min<Clock::duration>(tryAgainAfter_ * 2,
+                                               isUsed ? kTryAgainWhileUsed : kTryAgainAtLeastEvery);
   }
   const bool isNeeded = isCalled_ || (usedAt_ != Time{} && time - usedAt_ < kUnusedFor);
   if (!isNeeded) {

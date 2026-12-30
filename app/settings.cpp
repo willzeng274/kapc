@@ -111,6 +111,7 @@ Loaded load(const fs::path& file) {
   settings.background = general->background;
   settings.detailedJournal = !general->short_journal.value_or(false);
   settings.relay = general->relay.value_or("");
+  settings.fromAnywhere = !general->only_nearby.value_or(false);
   settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
                      .perSecond = general->per_second,
                      .leastPerSecond = general->least_per_second};
@@ -129,6 +130,7 @@ Loaded load(const fs::path& file) {
            .isGuest = known->is_guest.value_or(false),
            .wantsUsAwake = known->wants_us_awake,
            .addresses = split(known->addresses),
+           .meetsAs = std::string{known->meets_as.value_or("")},
            .quality = toQuality(known->quality),
            .perSecond = orNothing(known->per_second),
            .leastPerSecond = orNothing(known->least_per_second),
@@ -163,7 +165,8 @@ bool save(const Settings& settings, const fs::path& file) {
                                  static_cast<std::uint8_t>(settings.stream.leastPerSecond),
                              .prefer = static_cast<std::uint8_t>(settings.prefer),
                              .short_journal = !settings.detailedJournal,
-                             .relay = settings.relay});
+                             .relay = settings.relay,
+                             .only_nearby = !settings.fromAnywhere});
   for (std::size_t action = 0; action < kActions; ++action) {
     if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
       addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),
@@ -203,7 +206,8 @@ bool save(const Settings& settings, const fs::path& file) {
                             .ports = ports,
                             .is_guest = known.isGuest,
                             .keeps_mouse = !known.may.mouse,
-                            .keeps_keys = !known.may.keys});
+                            .keeps_keys = !known.may.keys,
+                            .meets_as = known.meetsAs});
   }
   return writeRecords(file, records);
 }

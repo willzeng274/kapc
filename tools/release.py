@@ -2,7 +2,7 @@
 """Make the version in CMakeLists.txt available to others. Run it on a Mac.
 
   tools/release.py                  build, sign and check it, and stop there
-  tools/release.py --beta           a beta, with the number of commits behind the version
+  tools/release.py --beta           a beta, with the next number behind the version
   tools/release.py --publish NOTES  either of them, and publish it on GitHub
 
 NOTES is a Markdown file with what changed, for the people who use kapc. The steps to install it
@@ -56,6 +56,13 @@ def output(*command):
 
 def works(*command):
     return subprocess.run([str(part) for part in command], cwd=ROOT, capture_output=True).returncode == 0
+
+
+def next_beta():
+    # The number has to rise with each one, or nobody gets it.
+    run("git", "fetch", "--tags", "--quiet")
+    numbers = [int(tag.rpartition(".")[2]) for tag in output("git", "tag", "--list", "v*-beta.*").splitlines()]
+    return str(max(numbers, default=0) + 1)
 
 
 def identity():
@@ -151,7 +158,7 @@ def main():
     wishes = parser.parse_args()
     changes = wishes.publish.read_text() if wishes.publish else ""
     version = re.search(r"project\(kapc VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text())[1]
-    beta = output("git", "rev-list", "--count", "HEAD") if wishes.beta else ""
+    beta = next_beta() if wishes.beta else ""
     tag = f"v{version}-beta.{beta}" if beta else f"v{version}"
     version = f"{version}.{beta}" if beta else version
     if wishes.publish and output("git", "status", "--porcelain"):

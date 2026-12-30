@@ -79,6 +79,8 @@ else()
                  qtquick-shapes qtquick-templates qtquick-window)
     list(APPEND QML_PACKAGES "qml6-module-${MODULE}")
   endforeach()
+  # Without it Qt goes through X11 on Wayland, where the desktop keeps its shortcuts.
+  list(APPEND QML_PACKAGES qt6-wayland)
   list(JOIN QML_PACKAGES ", " CPACK_DEBIAN_PACKAGE_DEPENDS)
   # For the apps of programs that use this computer.
   set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "sway, xwayland")

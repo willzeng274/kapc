@@ -1,22 +1,22 @@
 # macOS, Windows and Linux
 
+## Everywhere
+
+kapc gets newer versions by itself, and starts them when someone presses **Restart to update**, or with its next start.
+
+While you use another computer, all keys go there, also the Windows key, Command and Tab, or Alt and Tab. They are passed on by where they are on the keyboard, so the layout of the other computer decides which letter comes out. The mouse has five buttons and a wheel in both directions. Gamepads, pens and touch are not passed on.
+
 ## macOS
 
 The settings of kapc show what the system still has to allow. macOS asks again after each update, unless kapc is [signed](building.md#signing).
-
-A kapc from a release looks for newer versions once a day, and installs them while nobody uses the computer. That can be turned off in the settings.
 
 ## Windows
 
 It asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.
 
-There is a button for newer versions in the settings.
-
 ## Linux
 
-It works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. GNOME has a switch for the second, Allow Remote Interaction, which is off at first. On Wayland, letters that the keyboard does not have may be left out when a program writes text.
-
-There is a button for newer versions in the settings.
+It works with X11 and Wayland. Wayland desktops ask once whether it may see the screen and use the mouse and keyboard. GNOME has a switch for the second, Allow Remote Interaction, which is off at first. Your desktop decides whether a program may have keys such as Super. GNOME asks you once, and kapc says so if yours cannot do it. Scrolling goes by whole steps of a wheel there. On Wayland, letters that the keyboard does not have may be left out when a program writes text.
 
 ## The journal
 

@@ -10,6 +10,10 @@ cmake --workflow --preset windows-cross  # build for Windows with Zig, test in W
 cmake --build --preset debug --target format tidy  # with clang-format and clang-tidy
 ```
 
+## Testing networks
+
+The tests have a network of their own, on which hours pass in seconds. `tools/networks.py` tries the real programs on real routers. On one Linux computer it makes two homes and an internet, and connects two computers in 22 situations, such as strict routers, no UDP, poor Wi-Fi, a move to another network, or a router that restarts. It says how long a picture took and by which way it came.
+
 ## Packages
 
 To make something to install, a disk image, an archive or a Debian package:

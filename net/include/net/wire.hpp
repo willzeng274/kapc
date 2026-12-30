@@ -44,6 +44,10 @@ public:
   virtual void setOutside(Outside /*outside*/) {}
   [[nodiscard]] virtual std::vector<Address> outside() { return {}; }
 
+  // Another number each time that the addresses of this computer changed, so everything that was
+  // known about ways to others may be wrong.
+  [[nodiscard]] virtual std::uint64_t network() { return 0; }
+
   // Returns when a packet arrived, at the given time, or after wake. True if it
   // was wake.
   virtual bool wait(Time until) = 0;

@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <thread>
@@ -39,7 +40,9 @@ public:
       while (!stopping_) {
         look();
       }
-      std::ranges::for_each(guests_, [](const auto& guest) { net::closeDescriptor(guest.socket); });
+      for (const auto& all : {guests_, forgotten_}) {
+        std::ranges::for_each(all, [](const auto& guest) { net::closeDescriptor(guest.socket); });
+      }
       net::closeDescriptor(listener_);
     }};
   }
@@ -50,6 +53,7 @@ public:
 
   std::string url;
   std::atomic<bool> hangsUp{};        // On everyone, once.
+  std::atomic<bool> forgets{};        // Everyone who is there, without a word to them, once.
   std::atomic<const char*> refusal{}; // For everyone who comes, if any.
 
 private:
@@ -91,6 +95,10 @@ private:
         guest.arrived.append(part.data(), static_cast<std::size_t>(size));
       }
       read(guest);
+    }
+    if (forgets.exchange(false)) {
+      std::ranges::move(guests_, std::back_inserter(forgotten_));
+      guests_.clear();
     }
     if (hangsUp.exchange(false)) {
       std::ranges::for_each(guests_, [](const auto& guest) { net::closeDescriptor(guest.socket); });
@@ -151,6 +159,7 @@ private:
 
   net::Descriptor listener_{};
   std::vector<Guest> guests_;
+  std::vector<Guest> forgotten_;
   std::atomic<bool> stopping_{};
   std::thread thread_;
 };
@@ -219,6 +228,31 @@ TEST_CASE("a computer comes back to the relay with the same address") {
   CHECK(!home.address());
   CHECK((addressOf(home) == address));
 }
+
+#ifndef _WIN32 // There the system notices it.
+TEST_CASE("a connection to the relay that died without a word is replaced") {
+  Relay relay;
+  auto home = wireTo(relay.url);
+  auto away = wireTo(relay.url);
+  home.beCalled(true);
+  away.beCalled(true);
+  const auto address = addressOf(away);
+  addressOf(home);
+  relay.forgets = true;
+  // Only what is sent can be missed.
+  const net::Bytes packet{std::byte{7}};
+  bool hasArrived = false;
+  for (const auto end = net::Clock::now() + 15s; !hasArrived && net::Clock::now() < end;) {
+    home.send(address, packet);
+    away.send(address, packet);
+    home.wait(net::Clock::now() + 50ms);
+    away.wait(net::Clock::now() + 50ms);
+    const auto arrived = away.receive();
+    hasArrived = arrived && arrived->from != address;
+  }
+  CHECK(hasArrived);
+}
+#endif
 
 TEST_CASE("a computer can go to another relay") {
   Relay first;

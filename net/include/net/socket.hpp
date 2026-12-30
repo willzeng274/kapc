@@ -32,6 +32,7 @@ public:
   void wake() override;
   [[nodiscard]] Time now() const override { return Clock::now(); }
   [[nodiscard]] std::uint32_t pickNumber() override;
+  [[nodiscard]] std::uint64_t network() override;
   // How often it started anew.
   [[nodiscard]] int restarts() const;
 

@@ -126,6 +126,19 @@ public:
     thread_.join();
   }
 
+  // Never waits, although a question to a name server can take long.
+  void setLooking(const bool on) {
+    {
+      const std::scoped_lock lock{mutex_};
+      if (std::exchange(isLooking_, on) == on) {
+        return;
+      }
+      own_.clear();
+      newServers_.reset();
+    }
+    changed_.notify_one();
+  }
+
   [[nodiscard]] std::vector<Address> own() const {
     const std::scoped_lock lock{mutex_};
     return own_;
@@ -155,6 +168,11 @@ private:
     auto lookUpAt = Clock::now();
     std::unique_lock lock{mutex_};
     while (!stopping_) {
+      if (!isLooking_) {
+        changed_.wait(lock, [&] { return stopping_ || isLooking_; });
+        lookUpAt = Clock::now();
+        continue;
+      }
       const auto before = own_;
       lock.unlock();
       const auto own = look();
@@ -173,12 +191,15 @@ private:
         lookUpAt = Clock::now() + (servers->empty() ? Clock::duration{kLookEvery} : kLookUpEvery);
       }
       lock.lock();
+      if (!isLooking_) {
+        continue;
+      }
       own_ = own;
       if (servers) {
         newServers_ = std::move(servers);
         wake_();
       }
-      changed_.wait_for(lock, kLookEvery, [&] { return stopping_; });
+      changed_.wait_for(lock, kLookEvery, [&] { return stopping_ || !isLooking_; });
     }
   }
 
@@ -188,38 +209,39 @@ private:
   mutable std::mutex mutex_; // For everything below but the thread.
   std::condition_variable changed_;
   bool stopping_{};
+  bool isLooking_{true};
   std::vector<Address> own_;
   std::optional<std::vector<Address>> newServers_;
   std::thread thread_; // Last, because it uses the others.
 };
 
-// A port that the router keeps open for this computer. The library is one for the whole
-// program, and works on a thread of its own.
+// A port that the router keeps open for this computer. Closing it waits for the router, so that
+// happens on a thread of its own. The library is one for the whole program.
 class OutsideWire::RouterPort {
 public:
-  RouterPort(const std::uint16_t port, std::function<void()> wake) : wake_{std::move(wake)} {
-    plum_config_t config{};
-    config.log_level = PLUM_LOG_LEVEL_NONE;
-    works_ = plum_init(&config) == PLUM_ERR_SUCCESS;
-    if (works_) {
-      plum_mapping_t mapping{};
-      mapping.protocol = PLUM_IP_PROTOCOL_UDP;
-      mapping.internal_port = port;
-      mapping.user_ptr = this;
-      plum_create_mapping(&mapping,
-                          [](int, const plum_state_t state, const plum_mapping_t* const given) {
-                            static_cast<RouterPort*>(given->user_ptr)->on(state, *given);
-                          });
-    }
-  }
-  // Closes the port.
+  RouterPort(const std::uint16_t port, std::function<void()> wake)
+      : port_{port}, wake_{std::move(wake)}, thread_{[this] { run(); }} {}
   ~RouterPort() {
-    if (works_) {
-      plum_cleanup();
+    {
+      const std::scoped_lock lock{mutex_};
+      stopping_ = true;
     }
+    changed_.notify_one();
+    thread_.join();
   }
   RouterPort(const RouterPort&) = delete;
   RouterPort& operator=(const RouterPort&) = delete;
+
+  void setOpen(const bool on) {
+    {
+      const std::scoped_lock lock{mutex_};
+      isWanted_ = on;
+      if (!on) {
+        address_.reset();
+      }
+    }
+    changed_.notify_one();
+  }
 
   [[nodiscard]] std::optional<Address> address() const {
     const std::scoped_lock lock{mutex_};
@@ -227,6 +249,38 @@ public:
   }
 
 private:
+  void run() {
+    bool isOpen = false;
+    std::unique_lock lock{mutex_};
+    while (!stopping_ || isOpen) {
+      const bool isWanted = isWanted_ && !stopping_;
+      if (isWanted == isOpen) {
+        changed_.wait(lock);
+        continue;
+      }
+      isOpen = isWanted;
+      lock.unlock();
+      isWanted ? open() : static_cast<void>(plum_cleanup());
+      lock.lock();
+    }
+  }
+
+  void open() {
+    plum_config_t config{};
+    config.log_level = PLUM_LOG_LEVEL_NONE;
+    if (plum_init(&config) != PLUM_ERR_SUCCESS) {
+      return;
+    }
+    plum_mapping_t mapping{};
+    mapping.protocol = PLUM_IP_PROTOCOL_UDP;
+    mapping.internal_port = port_;
+    mapping.user_ptr = this;
+    plum_create_mapping(&mapping,
+                        [](int, const plum_state_t state, const plum_mapping_t* const given) {
+                          static_cast<RouterPort*>(given->user_ptr)->on(state, *given);
+                        });
+  }
+
   void on(const plum_state_t state, const plum_mapping_t& mapping) {
     std::optional<Address> address;
     if (state == PLUM_STATE_SUCCESS) {
@@ -237,15 +291,19 @@ private:
     }
     {
       const std::scoped_lock lock{mutex_};
-      address_ = address;
+      address_ = isWanted_ ? address : std::nullopt;
     }
     wake_();
   }
 
+  const std::uint16_t port_;
   const std::function<void()> wake_;
-  bool works_{};
-  mutable std::mutex mutex_;
+  mutable std::mutex mutex_; // For everything below but the thread.
+  std::condition_variable changed_;
+  bool stopping_{};
+  bool isWanted_{true};
   std::optional<Address> address_;
+  std::thread thread_; // Last, because it uses the others.
 };
 
 std::vector<std::string> OutsideWire::usualServers() {
@@ -262,23 +320,25 @@ void OutsideWire::setOutside(const Outside outside) {
     return;
   }
   outside_ = outside;
+  const bool looks = outside == Outside::look;
   const auto wake = [this] { wire_->wake(); };
-  if (outside == Outside::look) {
+  if (scout_) {
+    scout_->setLooking(looks);
+  } else if (looks) {
     scout_ = std::make_unique<Scout>(names_, port(), wake);
-    if (asksRouter_ && !routerPort_) {
-      routerPort_ = std::make_unique<RouterPort>(port(), wake);
-    }
-  } else {
-    scout_.reset();
+  }
+  if (!looks) {
     servers_.clear();
   }
-  if (outside == Outside::off) {
-    routerPort_.reset();
+  if (routerPort_ && outside != Outside::keep) {
+    routerPort_->setOpen(looks);
+  } else if (looks && asksRouter_) {
+    routerPort_ = std::make_unique<RouterPort>(port(), wake);
   }
 }
 
 std::vector<Address> OutsideWire::outside() {
-  if (!scout_) {
+  if (outside_ != Outside::look) {
     return {};
   }
   auto result = scout_->own();
@@ -294,7 +354,7 @@ std::vector<Address> OutsideWire::outside() {
 }
 
 void OutsideWire::ask() {
-  if (!scout_) {
+  if (outside_ != Outside::look) {
     return;
   }
   const auto time = now();

@@ -43,6 +43,11 @@ if(APPLE)
 else()
   target_sources(ui PRIVATE planes_ffmpeg.cpp updates_other.cpp windows_other.cpp)
   target_link_libraries(ui PRIVATE kaplet_core) # Gets newer versions.
+  if(NOT WIN32)
+    include(WaylandProtocols)
+    wayland_protocols(ui shortcuts_inhibit)
+    target_sources(ui PRIVATE key_grab_linux.cpp key_grab_linux.hpp)
+  endif()
 endif()
 qt_add_shaders(
   ui shaders

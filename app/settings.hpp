@@ -40,6 +40,7 @@ struct Known {
   bool isGuest{}; // Came with an invitation from here, so it may only find this one at the relay.
   bool wantsUsAwake{};                  // So that it can reach this one.
   std::vector<std::string> addresses{}; // The newest first.
+  std::string meetsAs{};                // Its address at the relay, if it waits there.
   // As in the settings if empty.
   std::optional<Quality> quality{};
   std::optional<int> perSecond{};
@@ -61,7 +62,8 @@ struct Settings {
   bool virtualScreen{};
   bool background{true}; // Others can reach this computer while the window is closed.
   bool detailedJournal{true};
-  std::string relay{}; // Its address, or empty for the usual one.
+  std::string relay{};     // Its address, or empty for the usual one.
+  bool fromAnywhere{true}; // Paired computers find this one at the relay when nothing else works.
   Stream stream{};
   session::Prefer prefer{session::Prefer::either};
   Shortcuts shortcuts{defaultShortcuts()};

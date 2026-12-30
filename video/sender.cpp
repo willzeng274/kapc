@@ -35,12 +35,23 @@ constexpr double kMostTooFew = 16;
 constexpr double kBeforeLarger = 1.5;
 constexpr double kSizes[]{1, 2.0 / 3, 1.0 / 2, 1.0 / 3};
 
+// What does not move is sent as large as it is, however slow the network. It stays so while
+// little changes, as when someone types, and gets smaller once that needs this much of the rate.
+constexpr auto kStillAfter = 200ms;
+constexpr double kMoving = 0.5;
+
 // Once a picture stops changing it is sent again for a while, with much more
 // room for each frame. That makes it sharp within half a second. Only after the
 // rate was too low for what changed, which is when a second took more than this
 // share of it. Otherwise it is sharp already.
 constexpr double kNotSharpFrom = 0.3;
 constexpr auto kSharpenFor = 1s;
+// A slow network needs longer. It is over when so many frames in a row use less than this much
+// of their room, because then there is nothing left to add. After a large one an encoder saves for
+// some of them, so a few say nothing.
+constexpr auto kSharpenForMost = 10s;
+constexpr double kNothingLeft = 0.1;
+constexpr int kMostSmall = 30;
 // So that a moving picture does not wait for this.
 constexpr auto kSharpenAfter = 50ms;
 constexpr double kSharpenFaster = 8;
@@ -81,6 +92,8 @@ struct Sender::State {
   std::optional<Made> made; // Not taken yet.
   double spent{};           // Bytes of new pictures lately. Halves in a second.
   bool isSharp{};
+  bool isStill{}; // Sent as large as it is.
+  int small{};    // Frames in a row that made this picture hardly any sharper.
 
   // Only used by the thread.
   std::optional<Encoder> encoder;
@@ -96,6 +109,9 @@ struct Sender::State {
 
   [[nodiscard]] double scaleFor(const Size size) const {
     const double fits = fit(size);
+    if (isStill) {
+      return fits;
+    }
     const double pixels = static_cast<double>(size.width) * size.height;
     const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew;
     for (const double part : kSizes) {
@@ -158,11 +174,15 @@ struct Sender::State {
     if (scaleFor(picture->size()) > scale) {
       return encodedAt + frameTime();
     }
+    if (scale < fit(picture->size())) {
+      return std::max(shownAt + kStillAfter, encodedAt + frameTime());
+    }
     if (isSharp) {
       return Clock::time_point::max();
     }
     const auto next = std::max(shownAt + kSharpenAfter, encodedAt + frameTime());
-    return next < shownAt + kSharpenFor ? next : Clock::time_point::max();
+    const auto most = small < kMostSmall ? kSharpenForMost : kSharpenFor;
+    return next < shownAt + most ? next : Clock::time_point::max();
   }
 
   void run() {
@@ -182,14 +202,20 @@ struct Sender::State {
       if (wasNew) {
         noteWait(encodedAt - newSince);
         noteNew(encodedAt);
+        isStill &= spent < bytesPerSecond * kMoving;
+      } else if (!isStill && !whole && encodedAt >= shownAt + kStillAfter) {
+        isStill = true;
+        spent = 0; // What moved before says nothing about what comes now.
       }
+      const bool grows = !wasNew && scaleFor(current.size()) > scale;
       const double wanted = scaleFor(current.size());
       const double rate = rateFor(current.size());
 
       isEncodingNew = wasNew;
       lock.unlock();
       const auto start = Clock::now();
-      auto frame = encode(current, wanted, rate, wasNew, whole);
+      // A larger one is a whole frame, which takes long enough as it is.
+      auto frame = encode(current, wanted, wasNew || grows ? rate : rate * kSharpenFaster, whole);
       const auto took = Clock::now() - start;
       lock.lock();
       encodingTook = took;
@@ -202,10 +228,13 @@ struct Sender::State {
         continue;
       }
       spent *= std::exp2(-since.count());
+      const auto bytes = static_cast<double>(frame->bytes.size());
       if (wasNew) {
-        spent += static_cast<double>(frame->bytes.size());
+        spent += bytes;
         isSharp = !frame->whole && spent < rate * kNotSharpFrom;
       }
+      const double room = rate * kSharpenFaster / quality.perSecond;
+      small = wasNew || bytes > room * kNothingLeft ? 0 : small + 1;
       made = Made{std::move(*frame), shown};
       lock.unlock();
       onFrame();
@@ -221,14 +250,13 @@ struct Sender::State {
   }
 
   std::optional<Frame> encode(const Picture& current, const double wanted, const double rate,
-                              const bool wasNew, const bool whole) {
+                              const bool whole) {
     if (!encoder || wanted != scale || encoderFor != current.size()) {
       scale = wanted;
       encoderFor = current.size();
       makeEncoder({even(encoderFor.width * scale), even(encoderFor.height * scale)});
     }
-    auto frame = encoder ? encoder->encode(current, rate * (wasNew ? 1 : kSharpenFaster), whole)
-                         : std::nullopt;
+    auto frame = encoder ? encoder->encode(current, rate, whole) : std::nullopt;
     if (!frame) {
       encoder.reset();
     }

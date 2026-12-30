@@ -27,6 +27,9 @@ public:
   void crash(); // Nobody is told.
   [[nodiscard]] bool isRunning() const { return node_ != nullptr; }
 
+  // Waits at the relay, also after it starts again.
+  void waitAtRelay();
+
   // Wakes it, as its thread does for everything that it is told.
   app::Node& node() {
     node_->wake();
@@ -78,6 +81,7 @@ public:
   std::optional<desktop::Pointer> pointerShape;
 
 private:
+  bool waitsAtRelay_{};
   class Hands;
   [[nodiscard]] session::Session::Parts parts();
 

@@ -28,6 +28,7 @@ Settings example() {
                     .background = false,
                     .detailedJournal = false,
                     .relay = "https://relay.example.com/",
+                    .fromAnywhere = false,
                     .stream = {app::Quality::balanced, 30, 5},
                     .prefer = session::Prefer::sharp,
                     .known = {}};
@@ -38,6 +39,7 @@ Settings example() {
        .withoutAsking = true,
        .wantsUsAwake = true,
        .addresses = {"laptop.local", "192.0.2.7"},
+       .meetsAs = "[fd6b:6170::1]:1",
        .quality = app::Quality::saver,
        .perSecond = 120,
        .route = app::Route::tailnet,

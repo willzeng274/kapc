@@ -114,7 +114,15 @@ constexpr Row kRows[]{
     {0x70063, 65, 0x53, 83}, // Keypad .
     {0x70064, 10, 0x56, 86}, // Next to left Shift on European keyboards
     {0x70065, kNone, 0xE05D, 127}, // Menu
-    {0x70067, 81, kNone, kNone}, // Keypad =
+    {0x70067, 81, kNone, 117}, // Keypad =
+    {0x70085, 95, 0x7E, 121}, // Keypad , in Brazil
+    {0x70087, 94, 0x73, 89}, // Next to right Shift in Japan and Brazil
+    {0x70088, kNone, 0x70, 93}, // Katakana and Hiragana
+    {0x70089, 93, 0x7D, 124}, // Yen
+    {0x7008A, kNone, 0x79, 92}, // Henkan
+    {0x7008B, kNone, 0x7B, 94}, // Muhenkan
+    {0x70090, 104, 0xF2, 122}, // Hangul, Kana on a Mac
+    {0x70091, 102, 0xF1, 123}, // Hanja, Eisu on a Mac
     {0x70068, 105, 0x64, 183}, // F13
     {0x70069, 107, 0x65, 184}, // F14
     {0x7006A, 113, 0x66, 185}, // F15
@@ -141,6 +149,12 @@ constexpr Row kRows[]{
     {0xC00CD, 16 | kMedia, 0xE022, 164}, // Play or pause
     {0xC00B5, 17 | kMedia, 0xE019, 163}, // Next track
     {0xC00B6, 18 | kMedia, 0xE010, 165}, // Previous track
+    {0xC00B7, kNone, 0xE024, 166}, // Stop
+    {0xC0223, kNone, 0xE032, 172}, // Browser, home
+    {0xC0224, kNone, 0xE06A, 158}, // Browser, back
+    {0xC0225, kNone, 0xE069, 159}, // Browser, forward
+    {0xC0192, kNone, 0xE021, 140}, // Calculator
+    {0xC018A, kNone, 0xE06C, 155}, // Mail
     {0xC006F, 2 | kMedia, kNone, 225}, // Brighter screen
     {0xC0070, 3 | kMedia, kNone, 224}, // Darker screen
 };

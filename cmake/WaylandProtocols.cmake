@@ -1,4 +1,4 @@
-# wayland_protocols(<target>): code for the parts of Wayland that only some desktops have.
+# wayland_protocols(<target> <name>...): code for the parts of Wayland that only some desktops have.
 include(FetchContent)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
@@ -25,11 +25,18 @@ FetchContent_Declare(
   URL_HASH SHA256=7ad7870003ecd592cae47dc19d277a609b7f18fd7b7be012623cf3225a7294f5
   DOWNLOAD_NO_EXTRACT ON
 )
-FetchContent_MakeAvailable(virtual_pointer screencopy virtual_keyboard)
+# https://gitlab.freedesktop.org/wayland/wayland-protocols, MIT
+FetchContent_Declare(
+  shortcuts_inhibit
+  URL https://gitlab.freedesktop.org/wayland/wayland-protocols/-/raw/1.45/unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml
+  URL_HASH SHA256=9117d9e8ec02e9a3c3c55803b41e1227e76986f555f7c12eeb29f796fa63e69b
+  DOWNLOAD_NO_EXTRACT ON
+)
+FetchContent_MakeAvailable(virtual_pointer screencopy virtual_keyboard shortcuts_inhibit)
 
 function(wayland_protocols TARGET)
   enable_language(C)
-  foreach(NAME virtual_pointer screencopy virtual_keyboard)
+  foreach(NAME ${ARGN})
     file(GLOB FILE "${${NAME}_SOURCE_DIR}/*.xml")
     set(OUT "${CMAKE_CURRENT_BINARY_DIR}/wayland/${NAME}")
     add_custom_command(

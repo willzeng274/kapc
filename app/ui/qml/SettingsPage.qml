@@ -82,6 +82,12 @@ Flickable {
                 onAsked: on => page.preferences.background = on
             }
             ToggleRow {
+                text: qsTr("Reachable from anywhere")
+                hint: qsTr("Paired devices find this one on any network, through the relay if nothing else works")
+                on: page.preferences.fromAnywhere
+                onAsked: on => page.preferences.fromAnywhere = on
+            }
+            ToggleRow {
                 text: qsTr("Start at login")
                 on: permissions.startsAtLogin
                 onAsked: on => permissions.startsAtLogin = on

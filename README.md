@@ -39,4 +39,4 @@ kapc-agent ~/my-agent --name "My agent"
 > [!WARNING]
 > kapc is young. It is at home on macOS, and has only been tested in Wine for Windows.
 
-[Connecting](docs/connecting.md) · [Agents](docs/agents.md) · [kaplet](docs/kaplet.md) · [macOS, Windows and Linux](docs/systems.md) · [Building](docs/building.md) · [AGPL-3.0](LICENSE)
+[Connecting](docs/connecting.md) · [Agents](docs/agents.md) · [kaplet](docs/kaplet.md) · [macOS, Windows and Linux](docs/systems.md) · [Building](docs/building.md) · [Design](docs/design.md) · [AGPL-3.0](LICENSE)

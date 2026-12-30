@@ -32,6 +32,7 @@ public:
   void wake() override;
   [[nodiscard]] Time now() const override { return wire_->now(); }
   [[nodiscard]] std::uint32_t pickNumber() override { return wire_->pickNumber(); }
+  [[nodiscard]] std::uint64_t network() override { return wire_->network(); }
 
 private:
   class Scout;

@@ -11,6 +11,7 @@
 #include <session/elements_host.hpp>
 #include <session/invitation.hpp>
 #include <session/pointer_share.hpp>
+#include <session/rights.hpp>
 #include <session/screen_host.hpp>
 #include <session/screen_viewer.hpp>
 #include <session/sound_share.hpp>
@@ -24,34 +25,16 @@
 
 namespace session {
 
-// Of what one computer sees and does of the other. Nothing goes on while either
-// wants that.
-struct Pause {
-  bool byUs{};
-  bool byThem{};
-  [[nodiscard]] bool isOn() const { return byUs || byThem; }
-  bool operator==(const Pause&) const = default;
-};
-
-enum class Access : std::uint8_t { none, asked, allowed, refused };
-
-// What the other computer may do here once it may use this one, each for itself.
-struct May {
-  bool screen{true}; // See it, and hear what plays.
-  bool mouse{true};
-  bool keys{true};
-  bool clipboard{true};
-  bool share{}; // Let others do as much as it may itself.
-  bool shell{}; // Run commands.
-  [[nodiscard]] bool anyInput() const { return mouse || keys; }
-  [[nodiscard]] bool allInput() const { return mouse && keys; }
-  bool operator==(const May&) const = default;
-};
-
 enum class Allows : std::uint8_t {
   no = 1, // The person there is asked when it is wanted.
   yes,
   notTheSystem, // The person did, but the system does not yet.
+};
+// Where a computer can be met when there is no other way to it.
+struct MeetingPlace {
+  std::string address{}; // At the relay. Empty if it does not wait there.
+  std::string relay{};   // Its URL, or empty for the usual one.
+  bool operator==(const MeetingPlace&) const = default;
 };
 // How a computer is, and what the other one may do there.
 struct About {
@@ -65,6 +48,7 @@ struct About {
   std::string working{}; // The program that uses it now, and in which app. Empty if none does.
   bool waits{};          // That one, for a person who has what it was using.
   bool isOnSlowWifi{};   // 2.4 GHz, where 5 GHz would mostly be faster.
+  MeetingPlace meeting{};
   bool operator==(const About&) const = default;
 };
 
@@ -132,13 +116,13 @@ public:
   [[nodiscard]] std::optional<bool> wantsTurn() { return std::exchange(wantsTurn_, {}); }
 
   // asked until someone answers it.
-  [[nodiscard]] Access theirs() const { return theirs_; }
+  [[nodiscard]] Access theirs() const { return standing_.access; }
   void answer(bool allowed, net::Link& link);
   // Holds at once.
   void setMay(const May& may, net::Link& link);
   // Whether it waits for something that it may not do.
-  [[nodiscard]] bool wantsScreen() const { return !may_.screen && host_.isWatched(); }
-  [[nodiscard]] bool wantsInput() const { return !may_.anyInput() && control_.isWanted(); }
+  [[nodiscard]] bool wantsScreen() const { return !standing_.may.screen && host_.isWatched(); }
+  [[nodiscard]] bool wantsInput() const { return !standing_.may.anyInput() && control_.isWanted(); }
   // At first, and whenever they change.
   void setScreens(std::vector<video::Screen> screens, net::Link& link);
   [[nodiscard]] bool isControlled() const { return control_.isControlled(); }
@@ -150,15 +134,15 @@ public:
     otherPlace_ = place;
   }
   [[nodiscard]] ControlHost::Lately usedLately() { return control_.lately(); }
-  [[nodiscard]] bool isWatched() const { return may_.screen && host_.isWatched(); }
+  [[nodiscard]] bool isWatched() const { return standing_.may.screen && host_.isWatched(); }
   void pauseForThem(bool on, net::Link& link);
-  [[nodiscard]] const Pause& pausedForThem() const { return pausedForThem_; }
+  [[nodiscard]] const Pause& pausedForThem() const { return standing_.pause; }
   // They stay allowed to start again.
   void stopShowing(net::Link& link);
   // Keeps the mouse and the keyboard for whoever sits here, until it is off again. Then the other
   // computer goes on, if it still wants to.
   void keepInput(bool on, net::Link& link);
-  [[nodiscard]] bool keepsInput() const { return keepsInput_; }
+  [[nodiscard]] bool keepsInput() const { return standing_.keepsInput; }
 
   // ---- how they are ----
 
@@ -179,10 +163,10 @@ public:
 
   void introduce(const Introduction& introduction, net::Link& link);
   // Whether the other computer wants to share this one, and may not.
-  [[nodiscard]] bool wantsShare() const { return !may_.share && introduction_; }
+  [[nodiscard]] bool wantsShare() const { return !standing_.may.share && introduction_; }
   // Whom it brought, once it may do that.
   [[nodiscard]] std::optional<Introduction> takeIntroduction() {
-    return may_.share ? std::exchange(introduction_, {}) : std::nullopt;
+    return standing_.may.share ? std::exchange(introduction_, {}) : std::nullopt;
   }
   void refuseIntroduction() { introduction_.reset(); }
 
@@ -198,14 +182,14 @@ public:
   // ---- both ----
 
   SoundShare& sound() { return sound_; }
-  // One of them uses the other.
   [[nodiscard]] bool isSharing() const {
     return (ours_ == Access::allowed && !paused_.isOn()) ||
-           (theirs_ == Access::allowed && !pausedForThem_.isOn());
+           (standing_.access == Access::allowed && !standing_.pause.isOn());
   }
-  // Only while they share, and not if this computer keeps its own from the one that uses it.
+  // Only while one of them uses the other, and not if this computer keeps its own from the one that
+  // uses it.
   [[nodiscard]] bool sharesClipboard() const {
-    return isSharing() && (may_.clipboard || ours_ == Access::allowed);
+    return (ours_ == Access::allowed && !paused_.isOn()) || rights_.clipboard == Right::yes;
   }
   // What was copied there, once.
   [[nodiscard]] std::optional<clipboard::Content> copied() { return clipboard_.take(); }
@@ -221,19 +205,17 @@ private:
   void tellScreens(net::Link& link);
   void stopForThem();
   void showControl();
-  void applyPause(net::Link& link);
-  void allowElements();
+  // After every change of standing_, and the only place that tells the parts.
+  void apply(net::Link& link);
 
   Access ours_{};
-  Access theirs_{};
-  May may_;
+  Standing standing_; // Of the other computer here.
+  Rights rights_;
   std::optional<About> about_;
   std::optional<About> told_;
-  bool keepsInput_{};
   std::optional<Introduction> introduction_;
   std::optional<std::vector<net::Address>> reach_;
   Pause paused_;
-  Pause pausedForThem_;
   std::optional<bool> wantsUsAwake_;
   std::optional<bool> staysAwake_;
   bool stoppedShowing_{};

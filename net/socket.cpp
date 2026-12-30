@@ -207,18 +207,34 @@ struct Socket::State {
   // What this computer says to itself, also with a packet to everyone, always arrives. So it says
   // nothing about whether the way to others works.
   bool isOwn(const Address& address) {
-    constexpr auto kLookEvery = std::chrono::seconds{10};
-    if (const auto time = Clock::now(); time >= lookAgainAt) {
-      lookAgainAt = time + kLookEvery;
-      own.clear();
-      std::ranges::transform(ownAddresses(), std::back_inserter(own),
-                             [](const auto& raw) { return fromRaw(raw).ip; });
-    }
+    look();
     return isLoopback(address) || std::ranges::find(own, address.ip) != own.end();
+  }
+  // Counts how often the addresses of this computer changed.
+  std::uint64_t changesOfNetwork() {
+    look();
+    return changes;
   }
 
 private:
+  void look() {
+    constexpr auto kLookEvery = std::chrono::seconds{1};
+    const auto time = Clock::now();
+    if (time < lookAgainAt) {
+      return;
+    }
+    lookAgainAt = time + kLookEvery;
+    std::vector<decltype(Address::ip)> now;
+    std::ranges::transform(ownAddresses(), std::back_inserter(now),
+                           [](const auto& raw) { return fromRaw(raw).ip; });
+    std::ranges::sort(now); // Systems do not always say them in the same order.
+    if (std::exchange(own, now) != now) {
+      ++changes;
+    }
+  }
+
   std::vector<decltype(Address::ip)> own;
+  std::uint64_t changes{};
   Time lookAgainAt{};
 };
 
@@ -338,6 +354,10 @@ bool Socket::wait(const Time until) {
 void Socket::wake() {
   constexpr char kAnything = 0;
   static_cast<void>(::send(state_->waker, &kAnything, sizeof(kAnything), 0));
+}
+
+std::uint64_t Socket::network() {
+  return state_->changesOfNetwork();
 }
 
 std::uint32_t Socket::pickNumber() {

@@ -86,6 +86,14 @@ public:
   void key(const int code, Key, const bool down, bool) override {
     INPUT event{};
     event.type = INPUT_KEYBOARD;
+    // Pause is three codes on a real keyboard, which nobody can send. So this one goes by name.
+    constexpr int kPause = kExtended | 0x45;
+    if (code == kPause) {
+      event.ki.wVk = VK_PAUSE;
+      event.ki.dwFlags = down ? 0U : DWORD{KEYEVENTF_KEYUP};
+      event.ki.dwExtraInfo = kFromUs;
+      return send(event);
+    }
     event.ki.wScan = static_cast<WORD>(code & ~kExtended);
     event.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0U : KEYEVENTF_KEYUP) |
                        ((code & kExtended) != 0 ? KEYEVENTF_EXTENDEDKEY : 0U);

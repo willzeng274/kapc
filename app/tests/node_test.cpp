@@ -1227,6 +1227,60 @@ TEST_CASE("two computers behind routers leave the relay as soon as they can") {
   }
 }
 
+TEST_CASE("paired computers find each other again from anywhere, without an invitation") {
+  using app::Path;
+  Two two;
+  two.laptop.waitAtRelay();
+  two.desk.waitAtRelay();
+  const auto comeBy = [&](const Path path) {
+    return two.eventually([&] {
+      return two.areConnected() && two.laptop.sees(two.desk).path == path &&
+             two.desk.sees(two.laptop).path == path;
+    });
+  };
+  const auto leaveHome = [&] {
+    two.world.moveIn(two.desk.host(), 1);
+    two.world.moveIn(two.laptop.host(), 2);
+  };
+  SUBCASE("through routers, and back at home") {
+    two.pair();
+    leaveHome();
+    CHECK(comeBy(Path::direct));
+    two.world.moveIn(two.laptop.host(), 1);
+    CHECK(comeBy(Path::local));
+  }
+  SUBCASE("where no router lets them through, also after both started again") {
+    two.pair();
+    two.world.setRouter(1, {.changesPorts = true});
+    two.world.setRouter(2, {.changesPorts = true});
+    leaveHome();
+    two.world.setRouter(1, {.changesPorts = true});
+    two.world.setRouter(2, {.changesPorts = true});
+    CHECK(comeBy(Path::relay));
+    two.desk.crash();
+    two.laptop.crash();
+    two.desk.start();
+    two.laptop.start();
+    CHECK(comeBy(Path::relay));
+    two.use();
+  }
+  SUBCASE("without losing the connection, also when they were never at the relay before") {
+    two.pair();
+    REQUIRE(two.laptop.sees(two.desk).path == Path::local);
+    two.world.run(5s);
+    two.world.leaveLocalNetwork(two.laptop.host(), true);
+    CHECK(two.world.runUntil([&] { return two.laptop.sees(two.desk).path == Path::relay; }, 4s));
+    CHECK(two.areConnected());
+  }
+  SUBCASE("unless someone does not want that") {
+    two.desk.node().changeSettings([](Settings& settings) { settings.fromAnywhere = false; });
+    two.pair();
+    CHECK(two.laptop.settings.find(two.desk.key())->meetsAs.empty());
+    CHECK(!two.desk.node().isExpecting());
+    CHECK(two.laptop.node().isExpecting());
+  }
+}
+
 TEST_CASE("another computer runs commands here, once and only if it may") {
   using session::Order;
   using shell::Ended;
@@ -1346,9 +1400,9 @@ TEST_CASE("another computer runs commands here, once and only if it may") {
 TEST_CASE("two people with an invitation allow each other one thing at a time") {
   Two two;
   session::Invitation invitation;
-  CHECK(!two.desk.node().hasGuests());
+  CHECK(!two.desk.node().isExpecting());
   two.desk.node().invite({two.desk.address()}, 60s, [&](const auto& made) { invitation = made; });
-  CHECK(two.desk.node().hasGuests());
+  CHECK(two.desk.node().isExpecting());
   two.laptop.node().join(invitation);
   REQUIRE(two.eventually([&] { return two.areConnected(); }));
 
@@ -1386,6 +1440,6 @@ TEST_CASE("two people with an invitation allow each other one thing at a time") 
   two.laptop.crash();
   two.desk.start();
   two.laptop.start();
-  CHECK(two.desk.node().hasGuests());
+  CHECK(two.desk.node().isExpecting());
   CHECK(two.eventually([&] { return two.areConnected(); }));
 }

@@ -68,23 +68,22 @@ void Session::pause(const bool on, net::Link& link) {
 }
 
 void Session::pauseForThem(const bool on, net::Link& link) {
-  pausedForThem_.byUs = on;
-  applyPause(link);
+  standing_.pause.byUs = on;
+  apply(link);
   send(PauseUse{.on = on, .watching = false}, net::Stream::control, link);
 }
 
-void Session::applyPause(net::Link& link) {
-  const bool isPaused = pausedForThem_.isOn();
+void Session::apply(net::Link& link) {
+  rights_ = rightsOf(standing_);
+  const bool isPaused = standing_.pause.isOn();
+  host_.allow(rights_.screen != Right::no);
   host_.pause(isPaused);
+  control_.allow({.mouse = rights_.mouse != Right::no, .keys = rights_.keys != Right::no}, link);
   control_.pause(isPaused, link);
-  sound_.pauseForThem(isPaused);
-  allowElements();
+  sound_.allowSystem(rights_.screen == Right::yes);
+  sound_.allowVoice(rights_.voice == Right::yes);
+  elementsHere_.allow(rights_.look == Right::yes, rights_.act == Right::yes);
   showControl();
-}
-
-void Session::allowElements() {
-  const bool isOn = !pausedForThem_.isOn();
-  elementsHere_.allow(isOn && may_.screen, isOn && may_.allInput() && !keepsInput_);
 }
 
 void Session::stopShowing(net::Link& link) {
@@ -93,9 +92,8 @@ void Session::stopShowing(net::Link& link) {
 }
 
 void Session::keepInput(const bool on, net::Link& link) {
-  if (std::exchange(keepsInput_, on) != on) {
-    setMay(may_, link);
-  }
+  standing_.keepsInput = on;
+  apply(link);
 }
 
 void Session::stopUsing(net::Link& link) {
@@ -141,7 +139,9 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .shell = static_cast<Reported>(about.shell),
               .working = about.working.substr(0, 2 * kLongest),
               .waits = about.waits,
-              .slow_wifi = about.isOnSlowWifi},
+              .slow_wifi = about.isOnSlowWifi,
+              .meets_as = about.meeting.address,
+              .meets_at = about.meeting.relay},
        net::Stream::control, link);
 }
 
@@ -175,25 +175,22 @@ void Session::tellAwake(const bool on, net::Link& link) {
 }
 
 void Session::answer(const bool allowed, net::Link& link) {
-  theirs_ = allowed ? Access::allowed : Access::refused;
+  standing_.access = allowed ? Access::allowed : Access::refused;
   send(MayUse{.allowed = allowed}, net::Stream::control, link);
   allowed ? tellScreens(link) : stopForThem();
+  apply(link);
 }
 
 void Session::setMay(const May& may, net::Link& link) {
-  may_ = may;
-  host_.allow(may.screen);
-  sound_.allowSystem(may.screen);
-  control_.allow({.mouse = may.mouse && !keepsInput_, .keys = may.keys && !keepsInput_}, link);
-  showControl();
-  allowElements();
+  standing_.may = may;
+  apply(link);
 }
 
 void Session::setScreens(std::vector<video::Screen> screens, net::Link& link) {
   screens_ = std::move(screens);
   control_.setScreens(screens_);
   pointerHere_.setScreens(screens_);
-  if (theirs_ == Access::allowed) {
+  if (standing_.access == Access::allowed) {
     tellScreens(link);
   }
 }
@@ -204,14 +201,15 @@ void Session::tellScreens(net::Link& link) {
 
 bool Session::onGeneral(const net::ByteView message, net::Link& link) {
   if (kapb::decode<AskToUse>(message)) {
-    theirs_ = Access::asked;
+    standing_.access = Access::asked;
+    apply(link);
     return true;
   }
   if (kapb::decode<StopUsing>(message)) {
-    theirs_ = Access::none;
-    pausedForThem_ = {};
-    applyPause(link);
+    standing_.access = Access::none;
+    standing_.pause = {};
     stopForThem();
+    apply(link);
     return true;
   }
   if (const auto may = kapb::decode<MayUse>(message)) {
@@ -220,8 +218,8 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
   }
   if (const auto pause = kapb::decode<PauseUse>(message)) {
     if (pause->watching) {
-      pausedForThem_.byThem = pause->on;
-      applyPause(link);
+      standing_.pause.byThem = pause->on;
+      apply(link);
     } else {
       paused_.byThem = pause->on;
     }
@@ -242,7 +240,9 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
               .isClosed = about->closed,
               .working = std::string{about->working.value_or("")},
               .waits = about->waits.value_or(false),
-              .isOnSlowWifi = about->slow_wifi.value_or(false)};
+              .isOnSlowWifi = about->slow_wifi.value_or(false),
+              .meeting = {.address = std::string{about->meets_as.value_or("")},
+                          .relay = std::string{about->meets_at.value_or("")}}};
     return true;
   }
   if (const auto told = kapb::decode<Reach>(message)) {
@@ -287,7 +287,7 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     return true;
   }
   if (const auto over = kapb::decode<TakeOver>(message)) {
-    if (theirs_ == Access::allowed && may_.anyInput() && !keepsInput_) {
+    if (rights_.mouse != Right::no || rights_.keys != Right::no) {
       wantsTurn_ = over->on;
     }
     return true;
@@ -304,7 +304,7 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
 }
 
 bool Session::onUse(const net::ByteView message, net::Link& link, const net::Time now) {
-  if (theirs_ != Access::allowed) {
+  if (standing_.access != Access::allowed) {
     return false;
   }
   if (isProgram_ && kapb::decode<GoOn>(message)) {
@@ -330,7 +330,7 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
 
 void Session::on(const net::Event& event, net::Link& link, const net::Time now) {
   if (const auto* const datagram = std::get_if<net::DatagramReceived>(&event)) {
-    return sound_.onDatagram(datagram->data, theirs_ == Access::allowed);
+    return sound_.onDatagram(datagram->data);
   }
   const auto& [stream, message] = std::get<net::MessageReceived>(event);
   if (auto answer = ElementsGuest::on(message)) {
@@ -367,14 +367,15 @@ net::Time Session::update(net::Link& link, const net::Time now) {
   if (control_.isControlled() != wasControlled) {
     showControl();
   }
-  next = std::min(next, pointerHere_.update({.isWatched = isWatched() && !pausedForThem_.isOn(),
-                                             .isControlled = control_.isControlled(),
-                                             .theirs = control_.place(),
-                                             .movedAt = control_.movedAt(),
-                                             .moves = control_.moves(),
-                                             .others = otherPlace_,
-                                             .who = other_},
-                                            link, now));
+  next = std::min(
+      next, pointerHere_.update({.isWatched = host_.isWatched() && rights_.screen == Right::yes,
+                                 .isControlled = control_.isControlled(),
+                                 .theirs = control_.place(),
+                                 .movedAt = control_.movedAt(),
+                                 .moves = control_.moves(),
+                                 .others = otherPlace_,
+                                 .who = other_},
+                                link, now));
   return std::min(host_.update(link, now), next);
 }
 

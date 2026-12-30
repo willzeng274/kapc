@@ -8,6 +8,8 @@
 
 A computer that is somewhere else can be added by its name or address, for example one from a VPN. kapc needs UDP port 48650.
 
+Once they are paired, they find each other from anywhere, without a VPN and without another code. Both have to be on, and they have to have been connected once since version 0.1.0-beta.207. **Reachable from anywhere** in the settings turns that off.
+
 ## Inviting someone from anywhere
 
 1. Press **Add a device**, then **Invite someone**. The invitation is copied, and you send it to one person.
@@ -45,7 +47,7 @@ While you use another computer, the same keys give the keyboard back to the one 
 
 ## The relay
 
-Two computers that cannot reach each other, because both are behind a router, can meet at a relay. An invitation has an address there, and kapc connects to `relay.awz.run` only after someone made or used one. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one.
+Two computers that cannot reach each other, because both are behind a router, can meet at a relay. kapc stays connected to `relay.awz.run` for that while **Reachable from anywhere** is on and it is paired with someone, or after an invitation. A relay passes packets on that it cannot read, because the two computers encrypt them for each other. It does see their IP addresses, and when and how much they talk. The settings or `KAPC_RELAY` name another one.
 
 Anyone can run one. [`kapc-relay`](../relay/README.md) is a small program for that, with limits for each IP address and for everyone together. `relay.awz.run` is one of them, and anyone may use it. Both computers need its address in their settings, and an invitation says which one that is.
 

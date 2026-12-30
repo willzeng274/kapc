@@ -94,7 +94,12 @@ NodeThread::NodeThread(const std::uint16_t port, Settings settings, Node::Talks 
       const bool isFine = journal::guard("node", [&] {
         relay_->meetAt(relay(node_->settings().relay));
         inviteWaiting();
-        relay_->beCalled(isCalled_ || !waiting_.empty() || node_->hasGuests());
+        relay_->beCalled(isCalled_ || !waiting_.empty() || node_->isExpecting());
+        // It stays the same, so nobody has to forget it while the relay is away.
+        if (auto address = relayAddress()) {
+          node_->setMeetingPlace(
+              {.address = std::move(*address), .relay = relayForOthers(node_->settings().relay)});
+        }
         node_->run();
       });
       if (!isFine) {

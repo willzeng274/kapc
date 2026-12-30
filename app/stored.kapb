@@ -16,6 +16,7 @@ message Settings = 1 {
   prefer: u8               # From 1 to 3.
   added short_journal: bool
   added relay: string<255> # Empty for the usual one.
+  added only_nearby: bool  # Paired computers do not reach this one through a relay.
 }
 
 message Known = 2 {
@@ -40,6 +41,7 @@ message Known = 2 {
   added is_guest: bool     # Came with an invitation from here.
   added keeps_mouse: bool  # These two count if they are there. Older programs only know
   added keeps_keys: bool   # keeps_input, which is there if it may not use both.
+  added meets_as: string<64> # Its address at the relay.
 }
 
 # Only for one that is not as it was at first.

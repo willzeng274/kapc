@@ -80,6 +80,7 @@ public:
   [[nodiscard]] std::optional<EndpointEvent> run(Time until);
   void wake() { wire_->wake(); }
   [[nodiscard]] std::uint16_t port() const { return wire_->port(); }
+  [[nodiscard]] std::uint64_t network() { return wire_->network(); }
   [[nodiscard]] Time now() const { return wire_->now(); }
 
 private:

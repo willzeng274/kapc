@@ -43,12 +43,14 @@ struct Sounding {
   SoundShare viewer{[] {}, viewerDevices.devices()};
 
   Sounding() {
+    host.allowSystem(true);
+    host.allowVoice(true);
     connect(both.a, host);
     connect(both.b, viewer);
   }
   static void connect(Connected::Side& side, SoundShare& share) {
     side.onMessage = [&](const net::MessageReceived& received) { share.on(received.message); };
-    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data, true); };
+    side.onDatagram = [&](const net::Bytes& data) { share.onDatagram(data); };
     side.update = [&](net::Time) {
       share.update(side.link());
       return net::Time::max();

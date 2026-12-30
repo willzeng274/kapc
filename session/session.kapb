@@ -413,6 +413,8 @@ message Report = 68 {
   added working: string<200>  # The program that uses it now, and in which app. Empty if none does.
   added waits: bool        # It stopped, because a person has what it was using.
   added slow_wifi: bool    # It is on 2.4 GHz.
+  added meets_as: string<64>  # Its address at a relay, where it waits for others. Empty if it does not.
+  added meets_at: string<255> # Which relay. Empty for the usual one.
 }
 
 # ---- commands ----

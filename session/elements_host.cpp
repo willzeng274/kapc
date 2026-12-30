@@ -427,6 +427,7 @@ struct ElementsHost::Tools {
 };
 
 struct ElementsHost::Work {
+  std::atomic<bool> mayRead{};
   std::atomic<bool> mayAct{};
   std::atomic<net::Time> typedAt{net::Time::min()};
   std::mutex mutex; // For the rest.
@@ -518,8 +519,9 @@ ElementsHost::~ElementsHost() {
 void ElementsHost::allow(const bool reading, const bool acting) {
   mayRead_ = reading;
   mayAct_ = reading && acting;
-  if (work_) {
-    work_->mayAct = mayAct_; // Also in the middle of a word.
+  if (work_) { // Also for what goes on already, such as in the middle of a word.
+    work_->mayRead = mayRead_;
+    work_->mayAct = mayAct_;
   }
 }
 
@@ -527,6 +529,7 @@ void ElementsHost::add(Task task) {
   if (!work_) {
     work_ = std::make_shared<Work>();
     work_->wake = wake_;
+    work_->mayRead = mayRead_;
     work_->mayAct = mayAct_;
     std::thread{[work = work_, make = make_, makeHands = makeHands_] {
       work->run(make, makeHands);
@@ -540,14 +543,25 @@ void ElementsHost::add(Task task) {
 }
 
 bool ElementsHost::on(const net::ByteView message, net::Link& link) {
-  const auto start = [&](const std::uint32_t number, const bool isAllowed, auto what) {
-    if (!isAllowed) {
-      link.send(net::Stream::bulk, sorry(number, "someone there has to allow it first"));
+  enum class Needs { reading, acting };
+  const auto start = [&](const std::uint32_t number, const Needs needs, auto what) {
+    constexpr auto kNotAllowed = "someone there has to allow it first";
+    if (!(needs == Needs::acting ? mayAct_ : mayRead_)) {
+      link.send(net::Stream::bulk, sorry(number, kNotAllowed));
       return;
     }
-    add([number, what = std::move(what)](Tools& tools) mutable -> std::optional<net::Bytes> {
+    add([number, needs, what = std::move(what)](Tools& tools) mutable -> std::optional<net::Bytes> {
+      const auto& work = tools.work;
+      if (!(needs == Needs::acting ? work.mayAct : work.mayRead)) {
+        return sorry(number, kNotAllowed);
+      }
       try {
-        return what(tools);
+        std::optional<net::Bytes> answer = what(tools);
+        // Reading takes a while, and someone may have taken it back since.
+        if (needs == Needs::reading && !work.mayRead) {
+          return sorry(number, kNotAllowed);
+        }
+        return answer;
       } catch (const elements::Problem& problem) {
         return sorry(number, problem.what());
       } catch (const std::exception& error) {
@@ -566,17 +580,17 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     return true;
   };
   if (const auto ask = kapb::decode<AskWindows>(message)) {
-    start(ask->number, mayRead_,
+    start(ask->number, Needs::reading,
           [number = ask->number](Tools& tools) { return toBytes(number, tools.memory.windows()); });
     return true;
   }
   if (const auto ask = kapb::decode<AskElements>(message)) {
-    start(ask->number, mayRead_,
+    start(ask->number, Needs::reading,
           [calming = Calming{*ask}](Tools& tools) mutable { return calming.look(tools.memory); });
     return true;
   }
   if (const auto wanted = kapb::decode<AwaitElement>(message)) {
-    start(wanted->number, mayRead_, [awaiting = Awaiting{*wanted}](Tools& tools) mutable {
+    start(wanted->number, Needs::reading, [awaiting = Awaiting{*wanted}](Tools& tools) mutable {
       return awaiting.look(tools.memory);
     });
     return true;
@@ -585,7 +599,7 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     if (refuses(act->number, act->window)) {
       return true;
     }
-    start(act->number, mayAct_,
+    start(act->number, Needs::acting,
           [number = act->number, window = act->window, element = act->element, what = act->what,
            text = std::string{act->text}, makeInjector = makeInjector_](Tools& tools) {
             auto& reader = tools.memory.reader();
@@ -617,7 +631,7 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     return true;
   }
   if (const auto ask = kapb::decode<AskPicture>(message)) {
-    start(ask->number, mayRead_, [number = ask->number, window = ask->window](Tools& tools) {
+    start(ask->number, Needs::reading, [number = ask->number, window = ask->window](Tools& tools) {
       const auto picture = image::toImage(tools.hands().picture(tools.windowOf(window)));
       return toBytes(WindowPicture{.number = number,
                                    .width = static_cast<std::uint32_t>(picture.size.width),
@@ -637,7 +651,7 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
     if (use->what != InWindow::open && refuses(use->number, use->window)) {
       return true;
     }
-    start(use->number, mayAct_,
+    start(use->number, Needs::acting,
           [number = use->number, window = use->window, what = use->what,
            button = static_cast<input::Button>(use->button),
            times = std::clamp<int>(use->times, 1, 3), at = place(use->x, use->y),

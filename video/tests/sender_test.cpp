@@ -127,6 +127,22 @@ TEST_CASE("pictures are smaller while the network is slow") {
   CHECK(pair.runUntil([&] { return pair.size() == large; }));
 }
 
+TEST_CASE("what does not move is shown as large as it is, however slow the network") {
+  const Size large{1920, 1080};
+  Pair pair;
+  pair.bytesPerSecond = 1e6 / 8;
+  pair.sender.show(fromPixels(pixels(large, 0), large));
+  CHECK(pair.runUntil([&] { return pair.size() == large; }));
+  // And stays so while only little changes, as when someone types.
+  bool gotSmaller = false;
+  for (int step = 1; step < 20; ++step) {
+    pair.sender.show(fromPixels(pixels(large, step), large));
+    pair.run(100ms);
+    gotSmaller |= pair.size() != large;
+  }
+  CHECK(!gotSmaller);
+}
+
 TEST_CASE("a lost frame is noticed, and a whole one makes up for it") {
   Pair pair;
   pair.loseNext = true; // The first, which all others need.

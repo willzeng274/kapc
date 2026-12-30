@@ -15,6 +15,8 @@
 
 #if defined(__APPLE__) || defined(_WIN32)
 #include <input/key_grab.hpp>
+#else
+#include "key_grab_linux.hpp"
 #endif
 
 namespace ui {
@@ -117,6 +119,8 @@ private:
   std::unique_ptr<app::Keyboard> keyboard_;
 #if defined(__APPLE__) || defined(_WIN32)
   std::unique_ptr<input::KeyGrab> grab_;
+#else
+  std::unique_ptr<KeyGrab> grab_;
 #endif
 };
 

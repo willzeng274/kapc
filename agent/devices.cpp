@@ -286,14 +286,17 @@ video::Picture Devices::look(const std::string& device, const std::optional<std:
   }
   std::unique_lock lock{mutex_};
   const auto isCalm = settle(key, lock);
+  if (!isCalm) { // The last picture could be from long before.
+    throw Problem{device + " did not answer in time, so nothing says what is on its screen now. "
+                           "Steps that were sent may have been done. Look again."};
+  }
   const auto& seen = seen_[key];
   if (!waitFor(lock, [&] { return seen.picture.has_value(); })) {
     throw Problem{"There is no picture of " + device + " any more. Try again."};
   }
   const auto now = net::Clock::now();
   journal::write("looked", {{"id", idOf(key)},
-                            {"calm", isCalm.value_or(false)},
-                            {"answered", isCalm.has_value()},
+                            {"calm", *isCalm},
                             {"newest_ms", now - seen.at},
                             {"since_input_ms", now - std::max(seen.inputAt, startedAt_)},
                             {"pictures_since_input", seen.sinceInput}});

@@ -365,6 +365,13 @@ TEST_CASE("someone can wait until something is there, or is gone") {
   now = std::get<ElementsGuest::Awaited>(test.wait(waiting));
   CHECK(now.happened);
   CHECK(now.element == 0);
+
+  // It learns nothing more once that is taken back.
+  const auto late =
+      test.guest.await({.window = 7, .name = "never there", .isGone = false, .most = 5s}, link);
+  CHECK(!std::get<std::vector<elements::Window>>(test.wait(test.guest.askWindows(link))).empty());
+  test.host->allow(false, false);
+  CHECK(!test.whyNot(late).empty());
 }
 
 TEST_CASE("what someone types only goes where it should") {

@@ -208,7 +208,10 @@ public:
   // The one that invited may do nothing here either, but does not have to ask before it asks
   // for something.
   // Someone from somewhere else has an invitation, or came with one.
-  [[nodiscard]] bool hasGuests() const;
+  // Whether anyone may come through the relay.
+  [[nodiscard]] bool isExpecting() const;
+  // Where this computer waits. Paired ones hear of it, and remember it.
+  void setMeetingPlace(session::MeetingPlace place);
   void join(const session::Invitation& invitation);
   // Lets the computer that made the invitation use another one too, as much as this one may
   // there. Does nothing while that one is away.
@@ -322,6 +325,9 @@ private:
   void callAddresses(Call& call, const std::vector<net::Address>& addresses);
   void progress(Peer& peer);
   void startSession(Peer& peer);
+  [[nodiscard]] bool mayMeet(const Known& known) const;
+  void rememberMeeting(const Peer& peer);
+  void offer(const Peer& peer, std::vector<net::Address> ways = {});
   void remember(const Peer& peer);
   // Pairs with whom it brought, if it may do that.
   void followIntroduction(Peer& peer);
@@ -377,6 +383,7 @@ private:
   bool seesScreen_{};
   bool usesInput_{};
   bool isOnSlowWifi_{};
+  session::MeetingPlace meeting_;
   std::set<net::Key> keepsInput_; // From these.
   std::map<net::LinkId, std::unique_ptr<Peer>> peers_;
   std::vector<std::unique_ptr<Call>> calls_;
@@ -386,6 +393,7 @@ private:
   std::map<net::Key, std::unique_ptr<session::PortGuest>> doors_; // There.
   std::map<net::Key, Nearby> found_;
   net::Time lookAgainAt_{net::Time::max()};
+  std::uint64_t network_{};
   std::map<net::Key, session::Chat> chats_;
   std::map<net::Key, session::FileShare> files_;
   std::map<net::Key, std::vector<session::UnfinishedFile>> savedFiles_;

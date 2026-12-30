@@ -102,6 +102,12 @@ session::Session::Parts Machine::parts() {
       .devices = {.system = silence, .microphone = silence, .speaker = silence, .voice = silence}};
 }
 
+void Machine::waitAtRelay() {
+  waitsAtRelay_ = true;
+  node_->setMeetingPlace({.address = net::toString(world_.relayAddress(host_))});
+  node_->setStatus({.system = "Test"}, true, true);
+}
+
 void Machine::start() {
   crash();
   node_ = std::make_unique<app::Node>(
@@ -151,6 +157,9 @@ void Machine::start() {
       {{.id = 7, .name = "Main", .pixels = {320, 180}, .place = {320, 180}},
        {.id = 8, .name = "Side", .pixels = {320, 180}, .left = 320, .place = {320, 180}}});
   world_.start(host_, [this] { node_->run(); });
+  if (waitsAtRelay_) {
+    waitAtRelay();
+  }
 }
 
 void Machine::stop() {

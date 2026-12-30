@@ -33,8 +33,11 @@ struct KeyGrab::State {
     if ((event.scanCode & kNotPressed) != 0) {
       return true;
     }
-    const auto scan = static_cast<int>(event.scanCode);
-    const int code = (event.flags & LLKHF_EXTENDED) != 0 ? kExtended | scan : scan;
+    // Some keyboards and programs press keys without a scan code, such as those for volume.
+    const auto scan =
+        event.scanCode != 0 ? event.scanCode : MapVirtualKeyW(event.vkCode, MAPVK_VK_TO_VSC_EX);
+    const bool isExtended = (event.flags & LLKHF_EXTENDED) != 0 || (scan & kExtended) == kExtended;
+    const int code = codeOfHook(scan & 0xFF, event.vkCode, isExtended);
     const auto key = toKey(code);
     if (!key) {
       return false;
