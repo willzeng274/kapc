@@ -28,7 +28,7 @@ public:
         return;
       }
       next_ = std::max(next_ + kFrameTime, network_.now());
-      const double size = link.statistics().bytesPerSecond *
+      const double size = std::min(link.statistics().bytesPerSecond, mostPerSecond) *
                           std::chrono::duration<double>{kFrameTime}.count() *
                           (++frame_ % 60 == 0 ? 4 : 0.9) * busy;
       link.send(net::Stream::video, net::Bytes(static_cast<std::size_t>(size)));
@@ -36,6 +36,7 @@ public:
   }
 
   double busy{1}; // 0 is a still picture.
+  double mostPerSecond{perSecond(500)};
 
 private:
   static constexpr auto kFrameTime = 16'667us;
@@ -242,6 +243,32 @@ TEST_CASE("video gets its part of a network on which someone copies a file") {
     CHECK(result.arrived > 0.6);
     CHECK(result.usualWait < 20ms);
   }
+}
+
+TEST_CASE("a small video keeps its room when someone begins to copy a file") {
+  for (const auto queue : {100ms, 300ms, 600ms}) {
+    CAPTURE(queue.count());
+    Network network{{.delay = 10ms, .bytesPerSecond = perSecond(10), .longestQueue = queue}};
+    Video video{network};
+    measure(network, 5s);
+    video.mostPerSecond = perSecond(3);
+    measure(network, 5s);
+    network.options().isShared = true;
+    CHECK(measure(network, 20s).arrived > 0.25);
+  }
+}
+
+TEST_CASE("a small video notices when the network gets too slow for it") {
+  Network network{{.delay = 10ms, .bytesPerSecond = perSecond(50), .longestQueue = 1s}};
+  Video video{network};
+  measure(network, 5s);
+  video.mostPerSecond = perSecond(3);
+  measure(network, 5s);
+  network.options().bytesPerSecond = perSecond(1.5);
+  measure(network, 5s);
+  const auto result = measure(network, 10s);
+  CHECK(result.arrived > 0.5);
+  CHECK(result.usualWait < 50ms);
 }
 
 TEST_CASE("a sudden drop is followed within a second") {

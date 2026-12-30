@@ -225,6 +225,16 @@ void Rate::slowTo(const double rate, const Time now) {
 void Rate::lookAtQueue(const microseconds standing, const Time now) {
   if (standing >= kStanding) {
     emptySince_.reset();
+    if (isUsed(now)) {
+      littleSince_.reset();
+    } else {
+      littleSince_ = littleSince_.value_or(now);
+      if (!isShared_ && now - *littleSince_ >= kLongStandingFor) {
+        isShared_ = true;
+        beganWithLittle_ = true;
+        tryAt_ = now + kTryEvery;
+      }
+    }
     rateAtQueue_ = rateAtQueue_.value_or(rate_);
     if (rate_ > *rateAtQueue_ * kLess || isDraining()) {
       notDrainingSince_.reset();
@@ -240,7 +250,9 @@ void Rate::lookAtQueue(const microseconds standing, const Time now) {
     return;
   }
   rateAtQueue_.reset();
+  littleSince_.reset();
   notDrainingSince_.reset();
+  beganWithLittle_ = false;
   if (std::exchange(isShared_, false) && rateBefore_) {
     limit_ = *std::exchange(rateBefore_, std::nullopt); // That much filled it, all by itself.
     slowTo(limit_ * kAfterQueue, now);
@@ -264,6 +276,7 @@ void Rate::tryLess(const microseconds roundTrip, const Time now) {
 
 void Rate::update(const microseconds roundTrip, const Time now) {
   forgetOld(now);
+  roundTrip_ = roundTrip;
   shortestRoundTrip_ = std::min(shortestRoundTrip_, roundTrip);
   if (arrivals_.empty()) {
     return;
@@ -325,6 +338,13 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   }
   if (isShared_) {
     const bool isFull = now - heldBackAt_ <= kWindow && carried() < kCarried * rate_;
+    if (isFull && beganWithLittle_) {
+      // Not even the little arrives, so the network got slow, and the queue is ours.
+      isShared_ = beganWithLittle_ = false;
+      littleSince_.reset();
+      rateAtQueue_.reset();
+      return;
+    }
     if (!isFull) {
       rate_ = std::min(rate_ * kStepAbove, kMost);
     } else if (now - slowedAt_ >= std::max<microseconds>(roundTrip, kDrainWindow)) {
@@ -346,7 +366,9 @@ void Rate::update(const microseconds roundTrip, const Time now) {
 }
 
 double Rate::mostOnTheWay() const {
-  const auto roundTrip = shortestRoundTrip_ == microseconds::max() ? 0us : shortestRoundTrip_;
+  // What waits in a queue that is surely of someone else is on its way too.
+  const auto shortest = shortestRoundTrip_ == microseconds::max() ? 0us : shortestRoundTrip_;
+  const auto roundTrip = beganWithLittle_ ? roundTrip_ : shortest;
   return rate_ * std::chrono::duration<double>{roundTrip + kExtraOnTheWay}.count();
 }
 

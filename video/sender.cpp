@@ -7,6 +7,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <mutex>
+#include <numbers>
 #include <thread>
 #include <utility>
 
@@ -31,8 +32,13 @@ constexpr double kMostInHurry = 1.5;
 constexpr double kTooFew = 1.5;
 constexpr double kInTime = 0.998;
 constexpr double kMostTooFew = 16;
+// The network is full when what moves takes this much of it.
+constexpr double kFull = 0.7;
 // Going back to a larger size takes a whole frame, so do not go back and forth.
 constexpr double kBeforeLarger = 1.5;
+// When a larger size did not last this long, the next try waits, twice as long each time.
+constexpr auto kLasts = 2s;
+constexpr Clock::duration kMostPatience = 32s;
 constexpr double kSizes[]{1, 2.0 / 3, 1.0 / 2, 1.0 / 3};
 
 // What does not move is sent as large as it is, however slow the network. It stays so while
@@ -78,6 +84,7 @@ struct Sender::State {
   std::optional<Picture> picture;
   bool isNew{}; // Not encoded yet.
   bool isEncodingNew{};
+  bool wasWhole{};            // The last frame.
   bool isLate{};              // There was another one before it that was not encoded.
   Clock::time_point newSince; // When nothing new was left to encode any more.
   bool inHurry{};
@@ -91,6 +98,7 @@ struct Sender::State {
   std::size_t unsent{};
   std::optional<Made> made; // Not taken yet.
   double spent{};           // Bytes of new pictures lately. Halves in a second.
+  double moved{};           // The same without whole frames.
   bool isSharp{};
   bool isStill{}; // Sent as large as it is.
   int small{};    // Frames in a row that made this picture hardly any sharper.
@@ -99,6 +107,9 @@ struct Sender::State {
   std::optional<Encoder> encoder;
   Size encoderFor;
   double scale{1};
+  Clock::time_point grewAt;
+  Clock::time_point growsAfter;
+  Clock::duration patience{};
   Clock::duration encodingTook{};
 
   std::thread thread;
@@ -114,8 +125,12 @@ struct Sender::State {
     }
     const double pixels = static_cast<double>(size.width) * size.height;
     const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew;
+    const bool mayGrow = Clock::now() >= growsAfter;
     for (const double part : kSizes) {
       const double wanted = part * fits;
+      if (wanted > scale && !mayGrow) {
+        continue;
+      }
       const double needed = pixels * wanted * wanted * bits / 8;
       if (bytesPerSecond >= needed * (wanted > scale ? kBeforeLarger : 1)) {
         return wanted;
@@ -147,10 +162,41 @@ struct Sender::State {
     }
   }
 
-  // Counts how many pictures the network has room for.
+  void noteSize(const Size size, const double wanted) const {
+    if (encoder && wanted != scale && encoderFor == size) {
+      journal::write("picture_resized",
+                     {{"from", std::llround(size.width * scale)},
+                      {"to", std::llround(size.width * wanted)},
+                      {"room_kbps", std::llround(bytesPerSecond * 8 / 1000)},
+                      {"used_kbps", std::llround(moved * std::numbers::ln2 * 8 / 1000)},
+                      {"too_few", std::llround(tooFew * 100)}});
+    }
+  }
+
+  void learnFrom(const double wanted, const Clock::time_point now) {
+    if (wanted > scale) {
+      grewAt = isStill ? Clock::time_point{} : now;
+    } else if (wanted < scale) {
+      const auto lasted = now - grewAt;
+      if (lasted < kLasts) {
+        patience = std::clamp<Clock::duration>(patience * 2, kLasts, kMostPatience);
+      } else if (lasted > kMostPatience) {
+        patience = {};
+      }
+      growsAfter = now + patience;
+    }
+  }
+
+  // Counts how many pictures the network has room for. Where packets get lost, pictures are late
+  // too, but as long as they do not fill the network, smaller ones would only look worse. They can
+  // even take more, because what scrolls does not move by whole pixels any more.
+  //
+  // A whole frame takes long on a slow network, and each new size begins with one. If that counted,
+  // one change would lead to the next.
   void noteNew(const Clock::time_point now) {
-    const bool isTooFew =
-        isLate && now - newEncodedAt > Clock::duration{1s} / quality.leastPerSecond;
+    const bool isTooFew = isLate && !wasWhole &&
+                          now - newEncodedAt > Clock::duration{1s} / quality.leastPerSecond &&
+                          moved * std::numbers::ln2 > bytesPerSecond * kFull;
     tooFew = std::clamp(tooFew * (isTooFew ? kTooFew : kInTime), 1.0, kMostTooFew);
     newEncodedAt = now;
     isLate = false;
@@ -211,6 +257,8 @@ struct Sender::State {
       const double wanted = scaleFor(current.size());
       const double rate = rateFor(current.size());
 
+      noteSize(current.size(), wanted);
+      learnFrom(wanted, encodedAt);
       isEncodingNew = wasNew;
       lock.unlock();
       const auto start = Clock::now();
@@ -228,9 +276,12 @@ struct Sender::State {
         continue;
       }
       spent *= std::exp2(-since.count());
+      moved *= std::exp2(-since.count());
       const auto bytes = static_cast<double>(frame->bytes.size());
+      wasWhole = frame->whole;
       if (wasNew) {
         spent += bytes;
+        moved += frame->whole ? 0 : bytes;
         isSharp = !frame->whole && spent < rate * kNotSharpFrom;
       }
       const double room = rate * kSharpenFaster / quality.perSecond;

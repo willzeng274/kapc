@@ -14,6 +14,8 @@ cmake --build --preset debug --target format tidy  # with clang-format and clang
 
 The tests have a network of their own, on which hours pass in seconds. `tools/networks.py` tries the real programs on real routers. On one Linux computer it makes two homes and an internet, and connects two computers in 22 situations, such as strict routers, no UDP, poor Wi-Fi, a move to another network, or a router that restarts. It says how long a picture took and by which way it came.
 
+`tools/streaming.py` tests how good that is to use. In the same homes, Linux makes the network slow, late and lossy, or someone uploads a file next to it. Text scrolls on one computer while the other moves its mouse and types there. It says how many pictures arrive, how old and how sharp they are, how long input takes, and whether every key and move arrived in order. Real Wi-Fi is not part of it. `net/tests/rate_test.cpp` has delays that were measured on one.
+
 ## Packages
 
 To make something to install, a disk image, an archive or a Debian package:

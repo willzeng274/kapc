@@ -127,6 +127,53 @@ TEST_CASE("pictures are smaller while the network is slow") {
   CHECK(pair.runUntil([&] { return pair.size() == large; }));
 }
 
+TEST_CASE("one smaller size on a slow network does not lead to the next") {
+  // A page that scrolls by whole pixels, which takes little after the first picture.
+  const Size large{1280, 720};
+  constexpr int kLine = 24;
+  constexpr int kStep = 4;
+  std::minstd_rand random{1};
+  std::vector<std::uint32_t> page(static_cast<std::size_t>(large.width) * 3000, 0xFFFFFFFF);
+  for (std::size_t at = 0; at < page.size(); ++at) {
+    const auto row = static_cast<int>(at) / large.width % kLine;
+    page[at] = row < 14 && random() % 3 == 0 ? 0xFF202428 : page[at];
+  }
+  constexpr double kSlow = 1.5e6 / 8;
+  constexpr double kGuess = 20e6 / 8; // What a connection begins with.
+  std::atomic<int> width{};
+  std::atomic<int> changes{};
+  video::Receiver receiver{[&](const video::Receiver::Decoded& decoded) {
+    if (decoded.picture) {
+      const int now = decoded.picture->size().width;
+      changes += width.exchange(now) != now ? 1 : 0;
+    }
+  }};
+  video::Sender sender{{.perSecond = 30}, [] {}};
+  sender.hurry(true);
+  double unsent = 0;
+  const auto start = Clock::now();
+  auto before = start;
+  auto next = start;
+  for (int number = 0; before < start + 6s;) {
+    std::this_thread::sleep_for(1ms);
+    const auto now = Clock::now();
+    unsent = std::max(unsent - kSlow * std::chrono::duration<double>{now - before}.count(), 0.0);
+    before = now;
+    if (now >= next) {
+      next += 33ms;
+      const auto from = page.begin() + std::ptrdiff_t{large.width} * (number++ * kStep);
+      sender.show(fromPixels({from, from + std::ptrdiff_t{large.width} * large.height}, large));
+    }
+    if (auto made = sender.take()) {
+      unsent += static_cast<double>(made->frame.bytes.size());
+      receiver.give(std::move(made->frame));
+    }
+    sender.setRoom(now < start + 500ms ? kGuess : kSlow, static_cast<std::size_t>(unsent));
+  }
+  CHECK(width > large.width / 2);
+  CHECK(changes <= 3);
+}
+
 TEST_CASE("what does not move is shown as large as it is, however slow the network") {
   const Size large{1920, 1080};
   Pair pair;

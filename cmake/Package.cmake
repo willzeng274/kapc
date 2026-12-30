@@ -35,7 +35,7 @@ if(APPLE)
   add_custom_target(
     package-kaplet
     COMMAND "${CMAKE_COMMAND}" --install . --component kaplet --prefix "${KAPLET_FOLDER}"
-    COMMAND ditto -c -k --keepParent "${KAPLET_FOLDER}/kaplet.app" "${KAPLET_FOLDER}.zip"
+    COMMAND ditto -c -k --norsrc --noextattr --keepParent "${KAPLET_FOLDER}/kaplet.app" "${KAPLET_FOLDER}.zip"
     DEPENDS kaplet kapc-commands
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     VERBATIM

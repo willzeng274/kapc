@@ -20,11 +20,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -104,8 +107,12 @@ std::optional<Pointer> currentPointer() {
 
 namespace {
 
+// By us, which X11 takes for someone who did something. So lastInput has to know it.
+std::atomic<std::chrono::steady_clock::time_point> wokenAt{};
+
 void turnOn(Display* const display) {
   XResetScreenSaver(display);
+  wokenAt = std::chrono::steady_clock::now();
   int firstEvent{};
   int firstError{};
   if (DPMSQueryExtension(display, &firstEvent, &firstError)) {
@@ -323,8 +330,7 @@ std::optional<LastInput> lastInput() {
   // empty, and only what someone does with the mouse of the person has to stop for them.
   struct Seen {
     OwnedDisplay display{open()};
-    int x{};
-    int y{};
+    std::optional<std::pair<int, int>> place{}; // Where it is at first says nothing.
     std::chrono::steady_clock::time_point moved{};
   };
   static Seen seen;
@@ -344,17 +350,17 @@ std::optional<LastInput> lastInput() {
   XQueryPointer(display, DefaultRootWindow(display), &root, &child, &x, &y, &unused, &unused,
                 &buttons);
   const auto now = std::chrono::steady_clock::now();
-  if (x != seen.x || y != seen.y) {
-    seen.x = x;
-    seen.y = y;
+  if (const auto before = std::exchange(seen.place, std::pair{x, y});
+      before && before != seen.place) {
     seen.moved = now;
   }
   const std::chrono::milliseconds idle{info->idle};
   const auto sinceMove = std::chrono::duration_cast<std::chrono::milliseconds>(now - seen.moved);
   constexpr std::chrono::milliseconds kSame{200};
-  // What was no move was a key or a button.
+  // What was no move was a key or a button, or it was us who woke the screen.
   static auto pressed = now - std::chrono::hours{1};
-  if (idle + kSame < sinceMove || buttons != 0) {
+  const bool wasUs = std::chrono::abs(now - idle - wokenAt.load()) < kSame;
+  if ((idle + kSame < sinceMove && !wasUs) || buttons != 0) {
     pressed = now - idle;
   }
   return LastInput{.sinceMove = sinceMove,

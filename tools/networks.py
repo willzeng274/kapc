@@ -241,7 +241,8 @@ class World:
         time.sleep(seconds)
         self.start_relay()
 
-    def start(self) -> None:
+    def start(self, beside: str = "true", screen: str = "") -> None:
+        """beside is a command on the screen of the computer that is used. screen is for Xvfb."""
         settings = {
             "KAPC_RELAY": f"http://{RELAY}/",
             "KAPC_STUN": " ".join(f"{address}:{STUN_PORT}" for address in STUN),
@@ -254,7 +255,8 @@ class World:
         home = self.folder / "device"
         home.mkdir(exist_ok=True)
         self.device = Device(
-            self.device_at, ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24",
+            self.device_at, ["xvfb-run", "-a", "-s", f"-screen 0 1280x720x24 {screen}",
+                             "sh", "-c", f'{beside} & exec "$0" "$@"',
                              str(self.programs / "kaplet"),
                              *(["join", self.agent.invite()] if not self.agent.device() else [])],
             HOME=str(home), XDG_DATA_HOME=str(home), **settings)

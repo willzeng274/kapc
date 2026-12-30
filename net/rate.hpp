@@ -87,9 +87,11 @@ private:
 
   std::optional<double> rateAtQueue_{}; // When the queue that is there now began.
   std::optional<Time> notDrainingSince_{};
+  std::optional<Time> littleSince_{}; // There is a queue, and little was sent.
   std::optional<Time> emptySince_{};
   bool isShared_{};
-  double carried_{}; // The most bytes a second, over this and the previous period.
+  bool beganWithLittle_{}; // So it is surely someone else's.
+  double carried_{};       // The most bytes a second, over this and the previous period.
   double carriedBefore_{};
   Time carriedSince_{};
   // From time to time less is sent, to see whether the queue is only ours by now.
@@ -106,6 +108,7 @@ private:
   // The shortest trip, over this and the previous period.
   std::chrono::microseconds shortest_{std::chrono::microseconds::max()};
   std::chrono::microseconds shortestBefore_{std::chrono::microseconds::max()};
+  std::chrono::microseconds roundTrip_{};
   std::chrono::microseconds shortestRoundTrip_{std::chrono::microseconds::max()};
   Time periodStart_;
 };
