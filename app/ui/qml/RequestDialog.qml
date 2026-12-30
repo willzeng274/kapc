@@ -21,7 +21,7 @@ Dialog {
                : question === Device.Shell ? qsTr("Commands can read, change and delete everything that you can, and nothing of it shows on the screen. This holds from now on, until you switch it off in its settings.\n\nThe first one:\n%1").arg(device?.wantedCommand ?? "")
                : question === Device.Share ? qsTr("Others can then do as much here as it may itself. Each of them shows up in your devices.")
                : qsTr("It can do what is switched on in its settings, until you end the session.")
-    visible: device !== null
+    shown: device !== null
     onRefused: program.answer(false)
 
     buttons: [
@@ -32,6 +32,7 @@ Dialog {
         ActionButton {
             text: qsTr("Allow")
             kind: ActionButton.Primary
+            enabled: dialog.isSettled
             onTriggered: dialog.program.answer(true)
         }
     ]

@@ -1,5 +1,7 @@
 #include "person.hpp"
 
+#include "../ui/windows.hpp"
+
 #include <doctest/doctest.h>
 
 #include <QDeadlineTimer>
@@ -32,60 +34,83 @@ QAccessibleInterface* search(QAccessibleInterface* const from,
 
 } // namespace
 
-QAccessibleInterface* Person::find(const QString& name) const {
-  return search(QAccessible::queryAccessibleInterface(window_), [&](auto* const each) {
-    return each->text(QAccessible::Name) == name && !each->rect().isEmpty();
-  });
+std::vector<QQuickWindow*> Person::windows() const {
+  std::vector<QQuickWindow*> result{window_};
+  for (auto* const each : window_->findChildren<ui::FloatingWindow*>()) {
+    if (each->isFloating() && each->property("place") == ui::FloatingWindow::Corner) {
+      result.push_back(each);
+    }
+  }
+  return result;
+}
+
+Person::Found Person::find(const QString& name) const {
+  for (auto* const window : windows()) {
+    if (auto* const item =
+            search(QAccessible::queryAccessibleInterface(window), [&](auto* const each) {
+              return each->text(QAccessible::Name) == name && !each->rect().isEmpty();
+            })) {
+      return {window, item};
+    }
+  }
+  return {};
 }
 
 bool Person::sees(const QString& name) const {
-  return find(name) != nullptr;
+  return find(name).item != nullptr;
 }
 
 bool Person::canTypeInto(const QString& field) const {
-  const auto* const item = find(field);
+  const auto* const item = find(field).item;
   return item != nullptr && item->state().focused;
 }
 
 QString Person::everything() const {
   QString result;
-  search(QAccessible::queryAccessibleInterface(window_), [&](auto* const each) {
-    if (const auto name = each->text(QAccessible::Name); !name.isEmpty()) {
-      result += name + QStringLiteral(" | ");
-    }
-    return false;
-  });
+  for (auto* const window : windows()) {
+    search(QAccessible::queryAccessibleInterface(window), [&](auto* const each) {
+      if (const auto name = each->text(QAccessible::Name); !name.isEmpty()) {
+        result += name + QStringLiteral(" | ");
+      }
+      return false;
+    });
+  }
   return result;
 }
 
-QPoint Person::middleOf(const QString& name) const {
+Person::Spot Person::middleOf(const QString& name) const {
   // A panel can be sliding in from outside the window. Click when the
   // target can receive the event and its centre has stopped moving.
   constexpr int kStill = 50; // Milliseconds. Some systems move a window a little later.
   QRect place;
+  QQuickWindow* window = nullptr;
   QElapsedTimer since;
   const bool ready = waitFor([&] {
-    auto* const item = find(name);
-    if (!item || item->state().disabled || !window_->geometry().contains(item->rect())) {
+    const auto found = find(name);
+    if (found.item == nullptr || found.item->state().disabled ||
+        !found.window->geometry().contains(found.item->rect())) {
       place = {};
       return false;
     }
-    if (std::exchange(place, item->rect()) != item->rect() || !since.isValid()) {
+    if (std::exchange(place, found.item->rect()) != found.item->rect() ||
+        std::exchange(window, found.window) != found.window || !since.isValid()) {
       since.start();
     }
     return since.elapsed() >= kStill;
   });
   REQUIRE_MESSAGE(ready, "could not click ", name.toStdString(),
                   ", visible: ", everything().toStdString());
-  return window_->mapFromGlobal(place.center());
+  return {window, window->mapFromGlobal(place.center())};
 }
 
 void Person::press(const QString& name) {
-  QTest::mouseClick(window_, Qt::LeftButton, {}, middleOf(name));
+  const auto [window, middle] = middleOf(name);
+  QTest::mouseClick(window, Qt::LeftButton, {}, middle);
 }
 
 void Person::hover(const QString& name) {
-  QTest::mouseMove(window_, middleOf(name));
+  const auto [window, middle] = middleOf(name);
+  QTest::mouseMove(window, middle);
 }
 
 void Person::type(const QString& field, const QString& text) {
@@ -108,7 +133,7 @@ void Person::scroll(const int by) {
 void Person::takePicture(const QString& name) const {
   if (const auto folder = qEnvironmentVariable("KAPC_PICTURES"); !folder.isEmpty()) {
     QTest::qWait(500); // Until nothing moves.
-    window_->grabWindow().save(QDir{folder}.filePath(name + QStringLiteral(".png")));
+    windows().back()->grabWindow().save(QDir{folder}.filePath(name + QStringLiteral(".png")));
   }
 }
 

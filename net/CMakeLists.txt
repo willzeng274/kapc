@@ -20,6 +20,7 @@ add_library(
   paths.cpp
   ranges.cpp
   relay_wire.cpp
+  repair.cpp
   rate.cpp
   socket.cpp
   stream.cpp

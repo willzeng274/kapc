@@ -106,6 +106,10 @@ public:
     }
   }
 
+  void point(const elements::Window& window, const Place& at) override {
+    send(find(window.id, at), WM_MOUSEMOVE, 0);
+  }
+
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
     constexpr int kSteps = 20;
     auto target = find(window.id, from);

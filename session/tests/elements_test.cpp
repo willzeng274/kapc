@@ -177,6 +177,9 @@ public:
               const int down) override {
     note("scroll " + toText(at) + " " + std::to_string(right) + " " + std::to_string(down));
   }
+  void point(const elements::Window&, const behind::Place& at) override {
+    note("point " + toText(at));
+  }
   void press(const elements::Window&, const std::vector<input::Key>& keys) override {
     note("press " + std::to_string(keys.size()) + " " + std::to_string(keys.back() & 0xFF));
   }
@@ -289,6 +292,7 @@ TEST_CASE("a window behind others can be seen and used, and only that") {
   };
   CHECK(use(ElementsGuest::Click{.at = {0.5, 1}, .button = input::Button::right, .times = 2}) ==
         "click 50,100 2 2");
+  CHECK(use(ElementsGuest::Point{{0.5, 0.25}}) == "point 50,25");
   CHECK(use(ElementsGuest::Drag{.from = {0, 0.1}, .to = {2, -1}}) == "drag 0,10 100,0");
   CHECK(use(ElementsGuest::Scrolling{.at = {0.2, 0.2}, .right = -5, .down = 240}) ==
         "scroll 20,20 -5 240");

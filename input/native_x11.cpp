@@ -57,6 +57,13 @@ public:
     }
   }
 
+  void setLocks(const Locks& locks) override {
+    const unsigned num = XkbKeysymToModifiers(display_, XK_Num_Lock);
+    XkbLockModifiers(display_, XkbUseCoreKbd, LockMask | num,
+                     (locks.caps ? LockMask : 0U) | (locks.num ? num : 0U));
+    XFlush(display_);
+  }
+
   void write(const std::string& text) override {
     for (std::size_t at = 0; at < text.size();) {
       const KeySym symbol = takeSymbol(text, at);
@@ -130,6 +137,10 @@ private:
 };
 
 } // namespace
+
+std::optional<Locks> currentLocks() {
+  return std::nullopt;
+}
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
   if (desktop::usesWayland()) {

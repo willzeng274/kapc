@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <variant>
@@ -151,8 +152,11 @@ TEST_CASE("a pause with losses is not the speed of the network") {
   CHECK(measure(network, 5s).arrived > 0.6);
 }
 
+// One run says little, because a byte more in a packet changes which of them meet a pause.
 TEST_CASE("Wi-Fi as it was measured carries most of what it can") {
-  for (const double megabits : {5.0, 20.0, 50.0}) {
+  double arrived = 0;
+  constexpr std::array kMegabits{5.0, 10.0, 20.0, 30.0, 40.0, 50.0};
+  for (const double megabits : kMegabits) {
     CAPTURE(megabits);
     Network network{{.delay = 15ms,
                      .bytesPerSecond = perSecond(megabits),
@@ -161,15 +165,19 @@ TEST_CASE("Wi-Fi as it was measured carries most of what it can") {
     Video video{network};
     measure(network, 5s);
     const auto result = measure(network, 40s);
-    CHECK(result.arrived > 0.6);
+    arrived += result.arrived / kMegabits.size();
+    CHECK(result.arrived > 0.5);
     CHECK(result.usualWait < 20ms);
     CHECK(result.longWait < 80ms);
   }
+  CHECK(arrived > 0.62);
 }
 
 TEST_CASE("the way to a far Wi-Fi carries most of what it can") {
   // Its delay changes all the time by more than a full queue adds elsewhere.
-  for (const double megabits : {3.0, 10.0, 40.0}) {
+  double arrived = 0;
+  constexpr std::array kMegabits{3.0, 5.0, 10.0, 20.0, 30.0, 40.0};
+  for (const double megabits : kMegabits) {
     CAPTURE(megabits);
     Network network{{.delay = 36ms,
                      .bytesPerSecond = perSecond(megabits),
@@ -178,10 +186,11 @@ TEST_CASE("the way to a far Wi-Fi carries most of what it can") {
     Video video{network};
     measure(network, 10s);
     const auto result = measure(network, 40s);
-    CHECK(result.arrived > 0.5);
+    arrived += result.arrived / kMegabits.size();
     CHECK(result.usualWait < 60ms);
     CHECK(result.longWait < 200ms);
   }
+  CHECK(arrived > 0.65);
 }
 
 TEST_CASE("a queue is noticed also when everything arrives in bunches") {

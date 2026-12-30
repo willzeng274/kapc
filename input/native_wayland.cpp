@@ -22,7 +22,11 @@ public:
     constexpr int kCodes[]{0, BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA};
     portal_.button(kCodes[static_cast<std::size_t>(button)], down);
   }
-  void scroll(const int right, const int down, bool) override {
+  void scroll(const int right, const int down, const bool smooth) override {
+    if (smooth) {
+      constexpr double kPixels = static_cast<double>(kPixelsInStep) / kScrollStep;
+      return portal_.scrollBy(right * kPixels, down * kPixels);
+    }
     // Only whole steps, so the rest is kept for the next time.
     right_ += right;
     down_ += down;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ranges.hpp"
+#include "repair.hpp"
 
 #include <net/crypto.hpp>
 
@@ -37,18 +38,26 @@ public:
   // most so many bytes.
   void repeat(std::size_t most);
 
+  // Where the next message will begin, and up to where everything was sent once.
+  [[nodiscard]] std::uint64_t end() const { return start_ + bytes_.size(); }
+  [[nodiscard]] std::uint64_t sent() const { return next_; }
+  // Keeps everything from there on, also what arrived.
+  void keepFrom(std::uint64_t offset) { keepFrom_ = offset; }
+  [[nodiscard]] ByteView bytes(std::uint64_t offset, std::size_t size) const {
+    return ByteView{bytes_}.subspan(static_cast<std::size_t>(offset - start_), size);
+  }
+
   // What takePiece still has to give.
   [[nodiscard]] std::size_t unsent() const {
     return static_cast<std::size_t>(end() - next_ + lost_.total());
   }
 
 private:
-  [[nodiscard]] std::uint64_t end() const { return start_ + bytes_.size(); }
-
   Bytes bytes_;
   std::size_t done_{};    // At the front of bytes_, no longer needed.
   std::uint64_t start_{}; // The offset of the first of bytes_.
   std::uint64_t next_{};  // The first offset that was never sent.
+  std::uint64_t keepFrom_{~std::uint64_t{0}};
   Ranges arrived_;
   Ranges lost_;
 };
@@ -57,13 +66,21 @@ class ReceiveStream {
 public:
   // False when the other side breaks the rules.
   [[nodiscard]] bool receive(std::uint64_t offset, ByteView bytes);
+  // The same.
+  [[nodiscard]] bool receive(Repair repair);
   [[nodiscard]] std::optional<Bytes> takeMessage();
 
 private:
+  void append(std::uint64_t offset, ByteView bytes);
+  void useRepairs();
+  // False if there are not enough yet.
+  bool use(const std::vector<Repair>& repairs);
+
   Bytes ready_;
   std::uint64_t next_{};
   std::map<std::uint64_t, Bytes> early_;
   std::size_t earlySize_{};
+  std::map<std::uint64_t, std::vector<Repair>> repairs_; // By the offset of their group.
 };
 
 } // namespace net

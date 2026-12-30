@@ -37,6 +37,9 @@ public:
   void key(int, const input::Key key, const bool down, bool) override {
     log_.push_back("key " + std::to_string(key & 0xFF) + (down ? " down" : " up"));
   }
+  void setLocks(const input::Locks& locks) override {
+    log_.push_back(std::string{"locks"} + (locks.caps ? " caps" : "") + (locks.num ? " num" : ""));
+  }
   void pinch(input::Phase, const double larger) override {
     log_.push_back("pinch " + std::to_string(std::lround(larger * 100)));
   }
@@ -89,14 +92,15 @@ TEST_CASE("the mouse and keyboard work in the right order and place") {
   controller.move({.screen = 9, .x = 0.5, .y = 0.5}, link);
   controller.button(Button::left, true, 2, link);
   controller.button(Button::left, false, 2, link);
+  controller.setLocks({.caps = true}, link);
   controller.key(0x70004, true, link);
   controller.key(0x70004, false, link);
   controller.scroll(-3, 240, true, link);
   controller.pinch(input::Phase::begin, 0, link);
   controller.pinch(input::Phase::end, 0.25, link);
-  CHECK(test.both.runUntil([&] { return test.log.size() == 8; }));
-  CHECK(test.log == Log{"move -400 320", "button 1 down 2", "button 1 up 2", "key 4 down",
-                        "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25"});
+  CHECK(test.both.runUntil([&] { return test.log.size() == 9; }));
+  CHECK(test.log == Log{"move -400 320", "button 1 down 2", "button 1 up 2", "locks caps",
+                        "key 4 down", "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25"});
 }
 
 TEST_CASE("a click takes its time, although all of it comes at once") {

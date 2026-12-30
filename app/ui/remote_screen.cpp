@@ -219,6 +219,9 @@ void RemoteScreen::setHolding(const bool on) {
   holder_ = on ? this : nullptr;
   if (on) {
     keysTo_ = device_->controller();
+    if (const auto locks = input::currentLocks()) {
+      setLocks(*locks);
+    }
   }
 #if defined(__APPLE__) || defined(_WIN32)
   grab_ = on ? std::make_unique<input::KeyGrab>(
@@ -235,6 +238,13 @@ void RemoteScreen::setHolding(const bool on) {
     forceActiveFocus();
   } else {
     keyboard_->releaseAll();
+    locks_.reset();
+  }
+}
+
+void RemoteScreen::setLocks(const input::Locks& locks) {
+  if (std::exchange(locks_, locks) != locks) {
+    keysTo_([locks](auto& controller, auto& link) { controller.setLocks(locks, link); });
   }
 }
 
@@ -410,6 +420,16 @@ void RemoteScreen::key(QKeyEvent* const event, const bool down) {
   }
 #endif
   if (const auto key = toKey(*event); key && holder_ == this) {
+#if !defined(__APPLE__) && !defined(_WIN32)
+    if (const bool isCaps = *key == input::kCapsLock; !isCaps && *key != input::kNumLock) {
+      if (down) {
+        setLocks(locksIn(*event));
+      }
+    } else if (locks_ && down && !event->isAutoRepeat()) { // The other computer does the same.
+      auto& lock = isCaps ? locks_->caps : locks_->num;
+      lock = !lock;
+    }
+#endif
     keyboard_->press(*key, down);
   } else {
     event->ignore();

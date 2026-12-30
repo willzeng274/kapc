@@ -51,6 +51,11 @@ Field choice(const char* const name, const char* const description, const bool u
   return optional(field);
 }
 
+Field described(Field field, const char* const description) {
+  field.schema["description"] = description;
+  return field;
+}
+
 json tool(const char* const name, const char* const description,
           const std::initializer_list<Field>& fields) {
   return {{"name", name}, {"description", description}, {"inputSchema", object(fields)}};
@@ -71,7 +76,8 @@ json tools(const bool withPorts) {
                  {"click", object({optional(number("x")), optional(number("y")), optional(element),
                                    optional(text("button", "left, right or middle")),
                                    optional(number("times", "2 for a double click"))})}),
-             optional({"move", object({number("x"), number("y")})}),
+             optional(described({"move", object({number("x"), number("y")})},
+                                "For what only shows under the mouse")),
              optional({"drag", object({number("x"), number("y"), number("to_x"), number("to_y")})}),
              optional({"scroll", object({number("x"), number("y"),
                                          optional(number("down", "Steps, negative for up")),

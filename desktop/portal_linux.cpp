@@ -6,7 +6,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -130,6 +132,7 @@ struct Portal::Connection {
   std::atomic<State> state{State::closed};
   std::atomic<bool> usesInput{};
   std::atomic<bool> isOver{};
+  std::atomic<bool> scrollsWrong{};
   int requests{};
   std::thread asking;
 
@@ -190,6 +193,27 @@ struct Portal::Connection {
     return refused == 0 ? std::move(answer) : nullptr;
   }
 
+  // The portal of KDE Plasma up to 6.6 scrolls up instead of down, and takes a step of a wheel for
+  // a tenth of one. The next one sends all input in another way.
+  [[nodiscard]] bool findScrollsWrong() const {
+    Message answer;
+    sd_bus_message* message = nullptr;
+    if (sd_bus_call_method(bus.get(), "org.kde.KWin", "/KWin", "org.kde.KWin", "supportInformation",
+                           nullptr, &message, "") < 0) {
+      return false; // Another desktop.
+    }
+    answer.reset(message);
+    const char* text = "";
+    sd_bus_message_read(answer.get(), "s", &text);
+    constexpr const char* kVersion = "KWin version: ";
+    const char* const version = std::strstr(text, kVersion);
+    int major = 0;
+    int minor = 0;
+    return version != nullptr &&
+           std::sscanf(version + std::strlen(kVersion), "%d.%d", &major, &minor) == 2 &&
+           std::pair{major, minor} <= std::pair{6, 6};
+  }
+
   // Returns once the user answered. The token is what the desktop gave the last time.
   State open(const std::string& token) {
     sd_bus* opened = nullptr;
@@ -197,6 +221,7 @@ struct Portal::Connection {
       return State::refused;
     }
     bus.reset(opened);
+    scrollsWrong = findScrollsWrong();
     const auto nothing = [](sd_bus_message*) {};
     const auto created = request(kRemote, "CreateSession", nothing, [](auto* const options) {
       add(options, "session_handle_token", "kapc");
@@ -435,11 +460,21 @@ void Portal::scroll(const int right, const int down) {
   constexpr std::uint32_t kHorizontal = 1;
   for (const auto& [axis, steps] : {std::pair{kVertical, down}, std::pair{kHorizontal, right}}) {
     if (steps != 0) {
+      constexpr int kTenths = 10;
       connection_->tell("NotifyPointerAxisDiscrete", [&](auto* const message) {
-        sd_bus_message_append(message, "ui", axis, steps);
+        sd_bus_message_append(message, "ui", axis,
+                              connection_->scrollsWrong ? kTenths * steps : steps);
       });
     }
   }
+}
+
+// Never says that it ended, because then programs let it run out by themselves. The trackpad of the
+// other computer did that already.
+void Portal::scrollBy(const double right, const double down) {
+  connection_->tell("NotifyPointerAxis", [&](auto* const message) {
+    sd_bus_message_append(message, "dd", right, connection_->scrollsWrong ? -down : down);
+  });
 }
 
 void Portal::write(const std::uint32_t symbol) {

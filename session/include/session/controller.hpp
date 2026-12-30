@@ -43,6 +43,8 @@ public:
   void moveBy(double right, double down, net::Link& link);
   void button(input::Button button, bool down, int clicks, net::Link& link);
   void key(input::Key key, bool down, net::Link& link);
+  // Before the first key. Otherwise Caps Lock would stay the other way round.
+  void setLocks(const input::Locks& locks, net::Link& link);
   // Sends a move that still waits.
   void sendMove(net::Link& link);
   // UTF-8. Lines and tabs in it are pressed as keys.

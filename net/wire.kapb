@@ -12,12 +12,22 @@ message Report = 1 {
   time: u64                # Microseconds, on the clock of whoever writes this.
   first: u64               # The packet number that arrivals starts at.
   arrivals: list<Arrival, 512>
+  added repairs: bool      # Whoever writes this knows what to do with Repair.
 }
 
 # Part of a stream of messages that arrive in order.
 message Piece = 2 {
   stream: u8
   offset: u64
+  data: bytes<1200>
+}
+
+# From which the pieces of a part of a stream can be worked out that were lost. See repair.hpp.
+message Repair = 8 {
+  stream: u8
+  row: u8
+  offset: u64
+  size: u32                # Of that part.
   data: bytes<1200>
 }
 

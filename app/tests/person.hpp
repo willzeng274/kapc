@@ -5,9 +5,11 @@
 #include <QString>
 
 #include <functional>
+#include <vector>
 
-// Someone in front of a window. Finds things by what a screen reader would call them,
-// and uses the mouse and the keyboard, so what cannot be seen or reached cannot be used.
+// Someone in front of a window, and of the question above others that belongs to it. Finds things
+// by what a screen reader would call them, and uses the mouse and the keyboard, so what cannot be
+// seen or reached cannot be used.
 class Person {
 public:
   explicit Person(QQuickWindow* window) : window_{window} {}
@@ -32,8 +34,17 @@ public:
 
 private:
   // Waits until it is there and does not move. In the window.
-  [[nodiscard]] QPoint middleOf(const QString& name) const;
-  [[nodiscard]] QAccessibleInterface* find(const QString& name) const;
+  struct Spot {
+    QQuickWindow* window{};
+    QPoint middle{};
+  };
+  [[nodiscard]] Spot middleOf(const QString& name) const;
+  [[nodiscard]] std::vector<QQuickWindow*> windows() const;
+  struct Found {
+    QQuickWindow* window{};
+    QAccessibleInterface* item{};
+  };
+  [[nodiscard]] Found find(const QString& name) const;
 
   QQuickWindow* window_;
 };

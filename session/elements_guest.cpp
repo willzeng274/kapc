@@ -114,6 +114,9 @@ std::uint32_t ElementsGuest::use(const std::uint32_t window, const Use& what, ne
     message.right = scrolling->right;
     message.down = scrolling->down;
     place(scrolling->at);
+  } else if (const auto* const point = std::get_if<Point>(&what)) {
+    message.what = InWindow::point;
+    place(point->at);
   } else if (const auto* const pressed = std::get_if<Keys>(&what)) {
     message.what = InWindow::press;
     for (const auto key : *pressed) {

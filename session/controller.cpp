@@ -89,6 +89,10 @@ void Controller::key(const input::Key key, const bool down, net::Link& link) {
   send(Type{.key = key, .down = down}, net::Stream::input, link);
 }
 
+void Controller::setLocks(const input::Locks& locks, net::Link& link) {
+  send(Locks{.caps = locks.caps, .num = locks.num}, net::Stream::input, link);
+}
+
 void Controller::write(const std::string& text, net::Link& link) {
   ++sent_;
   sendMove(link);

@@ -12,7 +12,7 @@ Dialog {
     title: qsTr("%1 is calling").arg(device?.name ?? "")
     explanation: (others ? qsTr("Also in the call: %1.").arg(others) + " " : "")
                + qsTr("You join muted, and hear everyone.")
-    visible: device !== null
+    shown: device !== null
     onRefused: call.answer(false)
 
     buttons: [
@@ -23,6 +23,7 @@ Dialog {
         ActionButton {
             text: qsTr("Join")
             kind: ActionButton.Primary
+            enabled: dialog.isSettled
             onTriggered: dialog.call.answer(true)
         }
     ]

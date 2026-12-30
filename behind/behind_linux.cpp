@@ -50,6 +50,8 @@ public:
     }
   }
 
+  void point(const elements::Window& window, const Place& at) override { moveTo(find(window), at); }
+
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
     constexpr int kSteps = 20;
     const auto target = find(window);

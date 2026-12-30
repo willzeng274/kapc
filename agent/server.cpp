@@ -513,7 +513,7 @@ bool Server::stepIn(const std::string& device, const std::uint32_t window, const
   } else if (what == "front") {
     use(Guest::ToFront{});
   } else if (what == "move") {
-    throw Problem{"There is only one mouse, so this step goes without a window."};
+    use(Guest::Point{.at = place()});
   } else {
     return false;
   }

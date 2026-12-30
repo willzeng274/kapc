@@ -189,6 +189,34 @@ public:
     throw Problem{"there is no picture of this window"};
   }
 
+  // Moves only reach a window from the real mouse, but what is dragged with a button does too. So
+  // the middle one goes down in the corner of the page and up here. As these are two places, that
+  // is a click of neither. Only Chromium takes this for the mouse being there.
+  void point(const elements::Window& window, const Place& at) override {
+    const auto target = begin(window.id);
+    if (!isChromium(target.program)) {
+      throw Problem{"this app only sees the real mouse, so move without a window if the person can "
+                    "spare it"};
+    }
+    constexpr double kFromCorner = 3;
+    constexpr double kFrom = 6; // Pages can want to see it move.
+    constexpr int kSteps = 3;
+    const auto& [corner, size] = target.place;
+    const auto place = on(target, at);
+    const How how{.clicks = 1, .phase = 3};
+    mouse(target, kCGEventOtherMouseDown, Button::middle,
+          {corner.x + kFromCorner, corner.y + size.height - kFromCorner}, how);
+    std::this_thread::sleep_for(kFrame);
+    for (int step = kSteps; step >= 0; --step) {
+      const double beside = kFrom * step / kSteps;
+      mouse(target, kCGEventOtherMouseDragged, Button::middle, {place.x - beside, place.y - beside},
+            {.phase = 3});
+      std::this_thread::sleep_for(kFrame);
+    }
+    mouse(target, kCGEventOtherMouseUp, Button::middle, place, how);
+    std::this_thread::sleep_for(kFrame);
+  }
+
   void click(const elements::Window& window, const Place& at, const Button button,
              const int times) override {
     const auto target = begin(window.id);

@@ -244,6 +244,31 @@ TEST_CASE("two people pair their computers, and one uses the other") {
   atLaptop.takePicture("held back");
 }
 
+TEST_CASE("a question comes up without taking the keyboard from another program") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.window()->requestActivate();
+  REQUIRE(waitFor([&] { return atLaptop.window()->isActive(); }));
+  bool wasActive = false;
+  QObject::connect(atDesk.window(), &QWindow::activeChanged, atDesk.window(),
+                   [&] { wasActive |= atDesk.window()->isActive(); });
+  SUBCASE("also when its window is closed") {
+    atDesk.window()->hide();
+  }
+  SUBCASE("while its window is open") {}
+  const bool isShown = atDesk.window()->isVisible();
+  atLaptop.press("Control screen");
+  REQUIRE(waitFor([&] { return atDesk.sees("Allow Laptop to use this device?"); }));
+  atDesk.takePicture("question above");
+  atDesk.press("Allow");
+  CHECK(waitFor([&] { return two.desk.program->program().users()->rowCount() == 1; }));
+  CHECK(waitFor([&] { return !atDesk.sees("Allow"); }));
+  CHECK(!wasActive);
+  CHECK(atDesk.window()->isVisible() == isShown);
+}
+
 TEST_CASE("Escape declines a request, and Return does not answer it") {
   Two two;
   auto atLaptop = two.laptop.person();
@@ -251,6 +276,8 @@ TEST_CASE("Escape declines a request, and Return does not answer it") {
   two.pair();
   atLaptop.press("Control screen");
   REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
+  atDesk.window()->requestActivate(); // Then the question is in the window.
+  REQUIRE(waitFor([&] { return atDesk.window()->isActive() && atDesk.sees("Allow"); }));
   atDesk.hold(Qt::Key_Return);
   atDesk.hold(Qt::Key_Space);
   CHECK(atDesk.sees("Allow"));

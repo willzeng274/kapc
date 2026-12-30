@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace input {
 namespace {
@@ -83,14 +84,31 @@ public:
     }
   }
 
+  void setLocks(const Locks& locks) override {
+    const auto now = *currentLocks();
+    constexpr int kCaps = 0x3A;
+    constexpr int kNum = 0x45;
+    for (const auto [differs, code] :
+         {std::pair{locks.caps != now.caps, kCaps}, std::pair{locks.num != now.num, kNum}}) {
+      if (differs) {
+        key(code, {}, true, false);
+        key(code, {}, false, false);
+      }
+    }
+  }
+
   void key(const int code, Key, const bool down, bool) override {
     INPUT event{};
     event.type = INPUT_KEYBOARD;
-    // Pause is three codes on a real keyboard, which nobody can send. So this one goes by name.
-    constexpr int kPause = kExtended | 0x45;
-    if (code == kPause) {
-      event.ki.wVk = VK_PAUSE;
-      event.ki.dwFlags = down ? 0U : DWORD{KEYEVENTF_KEYUP};
+    // Num Lock and Pause share a code, and Pause is three on a real keyboard, which nobody can
+    // send. So these two go by name.
+    constexpr int kNum = 0x45;
+    constexpr int kPause = kExtended | kNum;
+    if (code == kNum || code == kPause) {
+      event.ki.wVk = code == kNum ? VK_NUMLOCK : VK_PAUSE;
+      event.ki.wScan = kNum;
+      event.ki.dwFlags =
+          (code == kNum ? KEYEVENTF_EXTENDEDKEY : 0U) | (down ? 0U : KEYEVENTF_KEYUP);
       event.ki.dwExtraInfo = kFromUs;
       return send(event);
     }
@@ -103,6 +121,14 @@ public:
 };
 
 } // namespace
+
+std::optional<Locks> currentLocks() {
+  // What this thread knows of the keyboard only follows once it looks for messages.
+  MSG message;
+  PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+  const auto isOn = [](const int key) { return (GetKeyState(key) & 1) != 0; };
+  return Locks{.caps = isOn(VK_CAPITAL), .num = isOn(VK_NUMLOCK)};
+}
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
   return std::make_unique<Windows>();

@@ -11,6 +11,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <thread>
@@ -109,74 +110,87 @@ bool waitUntil(const std::function<bool()>& happened) {
   return true;
 }
 
-// An app that opens a menu also puts its window above all others. As long as this lives, it puts
-// the one that the person uses back at once. The menu stays.
+// An app that opens a menu also puts its window above all others, some of them only after the menu
+// is closed. As long as this lives, and for a moment after, it puts the one that the person uses
+// back at once. The menu stays.
 class Order {
 public:
-  Order() : app_{NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier} {
+  // Of the program that is used.
+  explicit Order(const pid_t used) {
+    const auto front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     // Windows of our own can only be moved on the main thread.
-    if (top() != app_ || app_ == getpid()) {
+    if (top() != front || front == getpid() || front == used) {
       return;
     }
-    const Node app{CFBridgingRelease(AXUIElementCreateApplication(app_))};
+    const Node app{CFBridgingRelease(AXUIElementCreateApplication(front))};
     if (const id window = valueOf(app, @"AXFocusedWindow"); isElement(window)) {
-      window_.emplace(window);
-      watch_ = std::thread{[this] {
-        while (!isOver_) {
+      end_ = std::make_shared<std::atomic<Clock::time_point>>(Clock::time_point::max());
+      std::thread{[used, front, window = Node{window}, end = end_] {
+        const auto start = Clock::now();
+        for (auto now = start; now < end->load(); now = Clock::now()) {
           @autoreleasepool {
-            restore();
+            // Whoever uses the other program now wants it there. While the menu opens there is no
+            // time to look first.
+            if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == front &&
+                (now - start < kOpening || top() == used)) {
+              AXUIElementPerformAction(window.get(), CFSTR("AXRaise"));
+            }
           }
           std::this_thread::sleep_for(kLookEvery);
         }
-      }};
+      }}.detach();
     }
   }
   ~Order() {
-    isOver_ = true;
-    if (watch_.joinable()) {
-      watch_.join();
-      restore();
+    if (end_) {
+      *end_ = Clock::now() + kAfter;
     }
   }
   Order(const Order&) = delete;
   Order& operator=(const Order&) = delete;
 
 private:
+  using Clock = std::chrono::steady_clock;
   // Shorter than a screen shows one picture.
   static constexpr std::chrono::milliseconds kLookEvery{1};
+  static constexpr std::chrono::milliseconds kAfter{1000};
+  static constexpr std::chrono::milliseconds kOpening{150};
 
-  void restore() const {
-    if (top() != app_ &&
-        NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == app_) {
-      AXUIElementPerformAction(window_->get(), CFSTR("AXRaise"));
-    }
-  }
-  // The program with the first ordinary window.
+  // The program with the first ordinary window. The pointer that shows where a program works is one
+  // of ours, and right above its window.
   static pid_t top() {
     NSArray* const all = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     for (NSDictionary* const each in all) {
-      if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0) {
-        return [each[(__bridge NSString*)kCGWindowOwnerPID] intValue];
+      const pid_t owner = [each[(__bridge NSString*)kCGWindowOwnerPID] intValue];
+      if ([each[(__bridge NSString*)kCGWindowLayer] intValue] == 0 && owner != getpid()) {
+        return owner;
       }
     }
     return 0;
   }
 
-  const pid_t app_;
-  std::optional<Node> window_;
-  std::atomic<bool> isOver_{};
-  std::thread watch_;
+  std::shared_ptr<std::atomic<Clock::time_point>> end_;
 };
 
-// Of a choice, once it is open.
-std::optional<Node> openMenuOf(const Node& choice) {
-  for (const auto& each : nodesIn(valueOf(choice, @"AXChildren"))) {
+std::optional<Node> menuIn(const Node& parent) {
+  for (const auto& each : nodesIn(valueOf(parent, @"AXChildren"))) {
     if ([valueOf(each, @"AXRole") isEqual:@"AXMenu"] && [valueOf(each, @"AXChildren") count] != 0) {
       return each;
     }
   }
   return {};
+}
+
+// What shows the page that something is in, if it is in one.
+std::optional<Node> viewOfPage(Node node) {
+  std::optional<Node> view;
+  for (id parent = nil; isElement(parent = valueOf(node, @"AXParent")); node = Node{parent}) {
+    if ([valueOf(node, @"AXRole") isEqual:@"AXWebArea"]) { // Pages can have others in them.
+      view.emplace(parent);
+    }
+  }
+  return view;
 }
 
 Place placeOf(const id position, const id size) {
@@ -349,21 +363,41 @@ public:
     const bool isChoice = [textIn(*node, @"AXRole") isEqual:@"AXPopUpButton"];
     std::optional<Order> order;
     if (act == Act::press || act == Act::menu || isChoice) {
-      order.emplace();
+      pid_t used{};
+      AXUIElementGetPid(found.program.get(), &used);
+      order.emplace(used);
     }
     // An open menu has the keyboard, wherever the person writes. So none stays open.
+    // For one in a page, Chrome opens a menu next to that. The one in the page only looks like it.
+    const auto view = isChoice ? viewOfPage(*node) : std::nullopt;
+    const auto openMenu = [&] { return menuIn(view.value_or(*node)); };
     const auto choose = [&](const std::optional<std::string>& wanted) {
       perform(@"AXPress");
       std::optional<Node> menu;
-      if (!waitUntil([&] { return (menu = openMenuOf(*node)).has_value(); })) {
+      std::vector<std::pair<Node, std::string>> options;
+      const auto readOptions = [&] {
+        options.clear();
+        menu = openMenu();
+        if (menu) {
+          for (const auto& item : nodesIn(valueOf(*menu, @"AXChildren"))) {
+            options.emplace_back(item, textOf(valueOf(item, @"AXTitle")));
+          }
+        }
+      };
+      waitUntil([&] {
+        readOptions();
+        return wanted ? std::ranges::find(options, *wanted,
+                                          &std::pair<Node, std::string>::second) != options.end()
+                      : menu.has_value();
+      });
+      if (!menu) {
         if (wanted) {
           throw Problem{"it is open now, but its options cannot be read"};
         }
         return; // Drawn by the app itself.
       }
       std::string all;
-      for (const auto& item : nodesIn(valueOf(*menu, @"AXChildren"))) {
-        const auto name = textOf(valueOf(item, @"AXTitle"));
+      for (const auto& [item, name] : options) {
         if (name == wanted) {
           const bool isPossible = isYes(valueOf(item, @"AXEnabled"));
           if (isPossible) {
@@ -371,7 +405,7 @@ public:
           }
           // It is chosen already. Otherwise the menu would blink first, for 0.4 seconds.
           AXUIElementPerformAction(menu->get(), CFSTR("AXCancel"));
-          waitUntil([&] { return !openMenuOf(*node); });
+          waitUntil([&] { return !openMenu(); });
           if (!isPossible) {
             throw Problem{"this option cannot be chosen now"};
           }

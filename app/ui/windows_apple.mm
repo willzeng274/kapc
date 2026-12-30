@@ -159,7 +159,12 @@ void FloatingWindow::applyPlace() {
   [native_->panel setFrame:frame display:YES];
   if (place_ == At && isFloating_) {
     native_->panel.level = NSNormalWindowLevel;
-    [native_->panel orderWindow:NSWindowAbove relativeTo:above_];
+    // Above one that is gone would be above all others.
+    const bool isThere =
+        [CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow,
+                                                      static_cast<CGWindowID>(above_))) count] != 0;
+    isThere ? [native_->panel orderWindow:NSWindowAbove relativeTo:above_]
+            : [native_->panel orderOut:nil];
   }
 }
 

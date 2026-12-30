@@ -27,6 +27,8 @@ public:
   [[nodiscard]] virtual video::Picture picture(const elements::Window& window) = 0;
   virtual void click(const elements::Window& window, const Place& at, input::Button button,
                      int times) = 0;
+  // Shows what only shows under the mouse. For the window it is there until the next step.
+  virtual void point(const elements::Window& window, const Place& at) = 0;
   virtual void drag(const elements::Window& window, const Place& from, const Place& to) = 0;
   // To the right and down, as input::Injector counts it.
   virtual void scroll(const elements::Window& window, const Place& at, int right, int down) = 0;

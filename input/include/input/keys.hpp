@@ -12,6 +12,7 @@ using Key = std::uint32_t;
 
 inline constexpr Key kFirstKey = 0x70004; // A
 inline constexpr Key kCapsLock = 0x70039;
+inline constexpr Key kNumLock = 0x70053;
 inline constexpr Key kFirstModifier = 0x700E0; // Left Control
 inline constexpr Key kLastModifier = 0x700E7;  // Right Command or Windows
 

@@ -2,6 +2,7 @@
 
 #include "../view/program.hpp"
 
+#include <input/injector.hpp>
 #include <input/mouse_hold.hpp>
 
 #include <QCursor>
@@ -83,6 +84,7 @@ private:
   // Works out who the mouse and the keyboard are for, after anything changed.
   void follow();
   void setHolding(bool on);
+  void setLocks(const input::Locks& locks);
   void updateSize();
   void showPointer();
   void holdMouse();
@@ -117,6 +119,7 @@ private:
   // Where the keys go. Only changes while there is no grab, which uses another thread.
   view::Device::Controller keysTo_;
   std::unique_ptr<app::Keyboard> keyboard_;
+  std::optional<input::Locks> locks_; // As they should be there.
 #if defined(__APPLE__) || defined(_WIN32)
   std::unique_ptr<input::KeyGrab> grab_;
 #else

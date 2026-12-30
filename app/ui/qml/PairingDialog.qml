@@ -15,7 +15,8 @@ Dialog {
                : stage === Device.Waiting ? qsTr("Waiting for approval on the other device…")
                : qsTr("Connecting…")
     hasContent: stage === Device.TypeCode || stage === Device.ShowCode
-    visible: device !== null
+    shown: device !== null
+    floats: stage !== Device.TypeCode
     onOpened: startTyping()
     onStageChanged: typed.clear()
 
@@ -63,6 +64,7 @@ Dialog {
             visible: dialog.stage === Device.ShowCode
             kind: ActionButton.Primary
             text: qsTr("Approve")
+            enabled: dialog.isSettled
             onTriggered: dialog.device.approve()
         }
     ]

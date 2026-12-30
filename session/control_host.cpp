@@ -168,7 +168,7 @@ bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
 }
 
 bool ControlHost::isUse(const net::ByteView message) {
-  return isOneOf<Move, MoveBy, Press, Type, Write, Scroll, Pinch>(message);
+  return isOneOf<Move, MoveBy, Press, Type, Locks, Write, Scroll, Pinch>(message);
 }
 
 void ControlHost::letGoOfKeys() {
@@ -188,7 +188,7 @@ void ControlHost::useLater(const net::Time now) {
 }
 
 bool ControlHost::isAllowed(const net::ByteView message) const {
-  return isOneOf<Type, Write>(message) ? allowed_.keys : allowed_.mouse;
+  return isOneOf<Type, Locks, Write>(message) ? allowed_.keys : allowed_.mouse;
 }
 
 ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time now) {
@@ -240,6 +240,12 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
   if (const auto type = kapb::decode<Type>(message)) {
     if (injector_) {
       injector_->key(type->key, type->down);
+    }
+    return Used::yes;
+  }
+  if (const auto locks = kapb::decode<Locks>(message)) {
+    if (injector_) {
+      injector_->setLocks({.caps = locks->caps, .num = locks->num});
     }
     return Used::yes;
   }

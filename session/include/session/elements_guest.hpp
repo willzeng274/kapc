@@ -75,6 +75,10 @@ public:
     int right{}; // As input::Injector counts it.
     int down{};
   };
+  // Without a click, for what only shows under the mouse.
+  struct Point {
+    behind::Place at{};
+  };
   using Keys = std::vector<input::Key>;
   struct ToFront {}; // For what only works there.
   // Starts an app, or opens something with it, behind others. In no window.
@@ -82,8 +86,8 @@ public:
     std::string app{}; // The usual one if empty.
     std::string what{};
   };
-  using Use =
-      std::variant<Click, Drag, Scrolling, Keys, std::string, ToFront, Open>; // A string is text.
+  using Use = std::variant<Click, Drag, Scrolling, Point, Keys, std::string, ToFront,
+                           Open>; // A string is text.
   std::uint32_t use(std::uint32_t window, const Use& what, net::Link& link);
 
   // Nothing if the message is about something else.

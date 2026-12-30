@@ -19,6 +19,15 @@ enum class Phase : std::uint8_t { begin = 1, change, end };
 inline constexpr int kScrollStep = 120;
 inline constexpr int kPixelsInStep = 40;
 
+struct Locks {
+  bool caps{};
+  bool num{};
+  bool operator==(const Locks&) const = default;
+};
+// Of the keyboard of this computer. A Mac has no Num Lock, and its numbers are always numbers.
+// Nothing on Linux, where only the keys that come to a window say it.
+[[nodiscard]] std::optional<Locks> currentLocks();
+
 // Uses the mouse and the keyboard of this computer, as if someone sat there. Several at the same
 // time are like several keyboards on one computer: Shift of one counts for all, and what two hold
 // down only comes up once both let go. Lets go of everything when it is destroyed.
@@ -46,6 +55,8 @@ public:
   void scroll(int right, int down, bool smooth);
   // Pressing a key again that is already down repeats it.
   void key(Key key, bool down);
+  // Does nothing for one that is so already, or where the system does not say how it is.
+  void setLocks(const Locks& locks);
   // UTF-8, whatever keys there are for it. Lines and tabs are pressed as keys.
   void write(const std::string& text);
   // Two fingers moving apart, by a part of the size. Only on macOS.

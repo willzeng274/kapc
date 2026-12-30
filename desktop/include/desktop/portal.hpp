@@ -52,6 +52,8 @@ public:
   void key(int code, bool down);
   // In steps of a wheel, to the right and down.
   void scroll(int right, int down);
+  // As a trackpad does.
+  void scrollBy(double right, double down);
   // A letter, as X11 numbers them.
   void write(std::uint32_t symbol);
 

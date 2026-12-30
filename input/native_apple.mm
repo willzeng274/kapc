@@ -7,6 +7,7 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 #include <IOKit/hidsystem/IOHIDLib.h>
+#include <IOKit/hidsystem/IOHIDParameter.h>
 #include <IOKit/hidsystem/IOHIDShared.h>
 
 // macOS only accepts input from other programs at the login window when they have
@@ -53,10 +54,7 @@ void post(const CGEventRef event) {
 
 class Mac final : public Injector::Native {
 public:
-  explicit Mac(const io_connect_t connection)
-      : connection_{connection},
-        capsLock_{(CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState) &
-                   kCGEventFlagMaskAlphaShift) != 0} {}
+  explicit Mac(const io_connect_t connection) : connection_{connection} {}
   ~Mac() override { IOServiceClose(connection_); }
 
   [[nodiscard]] bool isAllowed() const override {
@@ -106,8 +104,7 @@ public:
     data.key.repeat = repeats ? 1 : 0;
     if (key == kCapsLock) {
       if (down) {
-        capsLock_ = !capsLock_;
-        postKey(NX_FLAGSCHANGED, data);
+        setLocks({.caps = !currentLocks()->caps});
       }
       return;
     }
@@ -122,6 +119,10 @@ public:
       modifiers_.erase(key);
     }
     postKey(NX_FLAGSCHANGED, data);
+  }
+
+  void setLocks(const Locks& locks) override {
+    IOHIDSetModifierLockState(connection_, kIOHIDCapsLockState, locks.caps);
   }
 
   // The way of a real keyboard is not the one that letters take.
@@ -175,7 +176,7 @@ public:
 
 private:
   [[nodiscard]] IOOptionBits flags() const {
-    IOOptionBits result = capsLock_ ? NX_ALPHASHIFTMASK : 0;
+    IOOptionBits result = currentLocks()->caps ? NX_ALPHASHIFTMASK : 0;
     for (const auto& modifier : kModifierFlags) {
       result |= modifiers_.contains(modifier.key) ? modifier.bits | modifier.side : 0;
     }
@@ -228,10 +229,14 @@ private:
 
   io_connect_t connection_;
   std::set<Key> modifiers_;
-  bool capsLock_;
 };
 
 } // namespace
+
+std::optional<Locks> currentLocks() {
+  const auto flags = CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState);
+  return Locks{.caps = (flags & kCGEventFlagMaskAlphaShift) != 0, .num = true};
+}
 
 std::unique_ptr<Injector::Native> Injector::Native::make() {
   if (!desktop::isAllowed(desktop::Permission::useInput)) {

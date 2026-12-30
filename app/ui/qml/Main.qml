@@ -85,9 +85,6 @@ MainWindow {
                     window.showNormal();
                 window.page = Main.Devices;
             }
-            // Someone has to see these.
-            if (window.program.asking || window.program.pairing)
-                window.bringUp();
         }
         function onFullScreenAsked() {
             if (window.page === Main.Session)
@@ -222,18 +219,6 @@ MainWindow {
         onAddAsked: {
             window.page = Main.Devices;
             window.bringUp();
-        }
-    }
-    Connections {
-        target: window.program.call
-
-        property bool rang: false
-
-        function onChanged() {
-            const rings = window.program.call.ringing !== null;
-            if (rings && !rang)
-                window.bringUp();
-            rang = rings;
         }
     }
 

@@ -17,6 +17,7 @@
 //   windows
 //   picture <window> <file>
 //   click <window> <x> <y>
+//   point <window> <x> <y>
 //   drag <window> <x> <y> <x> <y>
 //   scroll <window> <x> <y> <down>
 //   write <window> <text>
@@ -68,6 +69,8 @@ void run(std::istringstream& line, elements::Reader& reader, behind::Hands& hand
     std::cout << picture.size.width << " x " << picture.size.height << '\n';
   } else if (what == "click") {
     hands.click(window, place(), input::Button::left, 1);
+  } else if (what == "point") {
+    hands.point(window, place());
   } else if (what == "drag") {
     const auto from = place();
     hands.drag(window, from, place());

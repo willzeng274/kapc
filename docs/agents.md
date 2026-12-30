@@ -27,6 +27,7 @@ An agent and a person can use the same computer at the same time. With a `window
 With the step `open`, it starts an app or opens a page without anything coming to the front.
 
 - **macOS:** This needs functions that Apple does not document, so an update can break it. Then the agent gets told to bring the window to the front. Drags in apps made with Chromium, and in lists made with AppKit, need that too. Choosing from a drop-down takes the keyboard for a moment, about 0.02 seconds.
+- **Hovering:** `move` with a window shows what only shows under the mouse, such as a menu of a page. On macOS, only Chrome and other apps made with Chromium take that. Others only see the real mouse.
 - **Windows:** Keys together, such as Ctrl+C, only work in front.
 - **Linux:** Only the desktop can give a program a mouse of its own. [Sway](https://swaywm.org) does, so there the agent uses the windows that are open. On GNOME, KDE and all others, `open` starts apps on a Sway that nobody sees, which has to be installed for that. Of the windows that the person opened there, only elements can be used behind others.
 

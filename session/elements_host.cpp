@@ -663,8 +663,8 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
               return sorry(number, {});
             }
             const auto found = tools.windowOf(window);
-            const bool hasPlace =
-                what == InWindow::click || what == InWindow::drag || what == InWindow::scroll;
+            const bool hasPlace = what == InWindow::click || what == InWindow::drag ||
+                                  what == InWindow::scroll || what == InWindow::point;
             if (hasPlace) {
               const auto& [left, top, width, height] = found.place;
               tools.show(window, elements::Place{.left = left + static_cast<int>(at.x * width),
@@ -684,6 +684,9 @@ bool ElementsHost::on(const net::ByteView message, net::Link& link) {
               break;
             case InWindow::scroll:
               hands.scroll(found, at, right, down);
+              break;
+            case InWindow::point:
+              hands.point(found, at);
               break;
             case InWindow::press:
               hands.press(found, keys);

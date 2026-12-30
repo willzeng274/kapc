@@ -202,6 +202,12 @@ message Type = 15 {
   down: bool               # Again while it is down to repeat it.
 }
 
+# Whether Caps Lock and Num Lock are on, before the first key. From then on each side follows Type.
+message Locks = 116 {
+  caps: bool
+  num: bool
+}
+
 # Letters as they should appear, whatever keyboard the other computer has.
 message Write = 67 {
   text: string<10000>
@@ -655,6 +661,7 @@ enum InWindow : u8 {
   write = 5
   front = 6                # Brings it there, for what only works there.
   open = 7                 # Starts the app in text, or opens `with` in it. In no window.
+  point = 8                # What only shows under the mouse shows then.
 }
 
 struct Stroke {

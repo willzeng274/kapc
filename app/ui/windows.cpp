@@ -71,6 +71,9 @@ QPoint FloatingWindow::origin() const {
             above >= room.top() ? above : beside_.bottom() + kFromEdge};
   }
   const auto room = ownScreen()->availableGeometry();
+  if (place_ == Corner) {
+    return {room.right() - width() - kFromEdge, room.top() + kFromEdge};
+  }
   const int fromEdge = kFromEdge + row_ * (height() + kBetweenRows);
   return {room.center().x() - width() / 2,
           place_ == Top ? room.top() + fromEdge : room.bottom() - height() - fromEdge};

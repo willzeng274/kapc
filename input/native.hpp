@@ -15,6 +15,7 @@ struct Injector::Native {
   virtual void button(Button button, bool down, int clicks) = 0;
   virtual void scroll(int right, int down, bool smooth) = 0;
   virtual void key(int code, Key key, bool down, bool repeats) = 0;
+  virtual void setLocks(const Locks&) {}
   // Neither lines nor tabs, and never empty.
   virtual void write(const std::string&) {}
   // A key between two of these, so it must not overtake any letters.

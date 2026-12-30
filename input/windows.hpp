@@ -13,12 +13,12 @@ inline constexpr int kExtended = 0xE000;
 // they are pressed: right Shift is extended there, and Num Lock is, but not Pause.
 [[nodiscard]] constexpr int codeOfHook(const DWORD scan, const DWORD key, const bool isExtended) {
   constexpr int kPause = kExtended | 0x45;
-  constexpr int kNumLock = 0x45;
+  constexpr int kSharedCode = 0x45;
   switch (key) {
   case VK_PAUSE:
     return kPause;
   case VK_NUMLOCK:
-    return kNumLock;
+    return kSharedCode;
   case VK_RSHIFT:
     return static_cast<int>(scan);
   default:

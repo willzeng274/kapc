@@ -61,9 +61,9 @@ class FloatingWindow : public QQuickWindow {
   Q_PROPERTY(bool floating READ isFloating WRITE setFloating NOTIFY floatingChanged)
 
 public:
-  // Beside is for a hint. With At, its corner is there, right above another window and below what
-  // is above that. The mouse goes through both.
-  enum Place { Top, Bottom, Beside, At };
+  // Corner is at the top right, for a question. Beside is for a hint. With At, its corner is there,
+  // right above another window and below what is above that. The mouse goes through both.
+  enum Place { Top, Bottom, Corner, Beside, At };
   Q_ENUM(Place)
 
   explicit FloatingWindow(QWindow* parent = nullptr);

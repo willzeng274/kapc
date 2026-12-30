@@ -145,6 +145,9 @@ public:
     log_.add("behind click " + std::to_string(std::lround(at.x * 1000)) + " " +
              std::to_string(std::lround(at.y * 1000)));
   }
+  void point(const elements::Window&, const behind::Place& at) override {
+    log_.add("behind point " + std::to_string(std::lround(at.x * 1000)));
+  }
   void drag(const elements::Window&, const behind::Place&, const behind::Place&) override {
     log_.add("behind drag");
   }
@@ -540,7 +543,8 @@ TEST_CASE("an agent uses a window behind others without the mouse of the person"
   CHECK(log.has("open Notes "));
   CHECK(log.has("open Notes a.txt"));
   CHECK(use(json::array({{{"open", json::object()}}}))["isError"] == true);
-  CHECK(use(json::array({{{"move", {{"x", 1}, {"y", 1}}}}}))["isError"] == true);
+  CHECK(!use(json::array({{{"move", {{"x", 100}, {"y", 1}}}}})).contains("isError"));
+  CHECK(log.has("behind point 503"));
   CHECK(use(json::array({{{"click", {{"x", 200}, {"y", 1}}}}}))["isError"] == true);
   // The screen has a picture of its own.
   CHECK(pair.call("click", {{"device", "Laptop"}, {"x", 1}, {"y", 1}})["isError"] == true);

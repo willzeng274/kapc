@@ -125,6 +125,11 @@ void Injector::key(const Key key, const bool down) {
   }
 }
 
+void Injector::setLocks(const Locks& locks) {
+  const std::scoped_lock lock{hands_->mutex};
+  hands_->native->setLocks(locks);
+}
+
 void Injector::write(const std::string& text) {
   constexpr Key kReturn = 0x70028;
   constexpr Key kTab = 0x7002B;
