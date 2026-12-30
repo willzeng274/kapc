@@ -16,8 +16,9 @@ constexpr double perSecond(const double megabits) {
 }
 
 // 4K at 60 fps looks good at a tenth of the most. The least still carries input
-// and a slow picture.
-constexpr double kFirst = perSecond(20);
+// and a slow picture. The first is little enough for a slow network, where too much
+// takes seconds to get rid of, and a fast one is found out in less than a second.
+constexpr double kFirst = perSecond(5);
 constexpr double kLeast = perSecond(0.5);
 constexpr double kMost = perSecond(500);
 
