@@ -110,6 +110,9 @@ private:
   // The shortest trip, over this and the previous period.
   std::chrono::microseconds shortest_{std::chrono::microseconds::max()};
   std::chrono::microseconds shortestBefore_{std::chrono::microseconds::max()};
+  // How long most of them take without a queue, over the same.
+  std::chrono::microseconds usual_{std::chrono::microseconds::max()};
+  std::chrono::microseconds usualBefore_{std::chrono::microseconds::max()};
   std::chrono::microseconds roundTrip_{};
   std::chrono::microseconds shortestRoundTrip_{std::chrono::microseconds::max()};
   Time periodStart_;

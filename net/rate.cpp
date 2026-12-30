@@ -34,10 +34,13 @@ constexpr auto kStanding = 10ms;
 // Busy Wi-Fi pauses again and again. A queue that no packet escaped for this long, over
 // several pauses, is not only one of them.
 constexpr auto kLongStandingFor = 400ms;
-// Or some packets escape it, but most wait for this long. Without a queue they took 7 ms
-// more than the fastest, see tests/wifi.hpp. Much less than this takes the Wi-Fi itself for
-// a queue, and more than twice as much carries little more while the mouse gets slow.
+// Or some packets escape it, but most wait for this much longer than they usually do. How long
+// that is differs, on a busy Wi-Fi it can be 30 ms more than the fastest. Much less than this takes
+// the Wi-Fi itself for a queue, and more than twice as much carries little more while the mouse
+// gets slow.
 constexpr auto kMostlyStanding = 16ms;
+// Of fewer packets nobody knows what is usual.
+constexpr std::size_t kEnoughForUsual = 10;
 constexpr auto kSuddenFor = 30ms;
 constexpr auto kSudden = 40ms;
 // When nothing arrived for this long the network paused, as Wi-Fi does. What was
@@ -155,6 +158,7 @@ void Rate::forgetOld(const Time now) {
     shortestBefore_ = shortest_;
     shortest_ = microseconds::max();
     shortestRoundTrip_ = microseconds::max();
+    usualBefore_ = std::exchange(usual_, microseconds::max());
   }
 }
 
@@ -300,13 +304,18 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     tryLess(roundTrip, now);
   }
 
+  const auto usually = arrivals_.empty() ? base : usualTrip();
+  if (arrivals_.size() >= kEnoughForUsual) {
+    usual_ = std::min(usual_, usually);
+  }
+  const bool isMostlyStanding = usually - std::min(usual_, usualBefore_) >= kMostlyStanding;
+
   const auto since = now - std::max(changedAt_, resumedAt_);
   const bool measured = since >= std::max<microseconds>(roundTrip, kStandingFor);
   const bool isSudden = waiting_ >= kSudden && since >= roundTrip + kSuddenFor;
   const bool isLongStanding =
       now - slowedAt_ >= std::max<microseconds>(roundTrip, kLongStandingFor) &&
-      (shortestTrip(now - kLongStandingFor) - base >= kStanding ||
-       usualTrip() - base >= kMostlyStanding);
+      (shortestTrip(now - kLongStandingFor) - base >= kStanding || isMostlyStanding);
   // When little is sent, the queue is someone else's, or the network froze.
   if (!isShared_ && isUsed(now) &&
       ((measured && standing >= kStanding) || isSudden || isLongStanding)) {
@@ -354,14 +363,14 @@ void Rate::update(const microseconds roundTrip, const Time now) {
       return;
     }
     if (!isFull) {
-      rate_ = std::min(rate_ * kStepAbove, kMost);
+      rate_ = std::min(rate_ * kStepBelow, kMost);
     } else if (now - slowedAt_ >= std::max<microseconds>(roundTrip, kDrainWindow)) {
       slowTo(std::max(carried() * kAfterFull, rate_ * kMostAtOnce), now);
     }
     changedAt_ = now;
     return;
   }
-  if (waiting_ >= kStanding) {
+  if (standing >= kStanding) { // Of the last few packets alone, all may be late by chance.
     return;
   }
   const double place = limit_ == 0 ? 0 : rate_ / limit_;

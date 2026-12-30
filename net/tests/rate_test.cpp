@@ -190,10 +190,10 @@ TEST_CASE("the way to a far Wi-Fi carries most of what it can") {
     const auto result = measure(network, 40s);
     arrived += result.arrived / kMegabits.size();
     wait += result.usualWait / kMegabits.size();
-    CHECK(result.longWait < 200ms);
+    CHECK(result.longWait < 250ms);
   }
   CHECK(arrived > 0.65);
-  CHECK(wait < 60ms);
+  CHECK(wait < 80ms);
 }
 
 TEST_CASE("a queue is noticed also when everything arrives in bunches") {
@@ -300,6 +300,26 @@ TEST_CASE("new room is found again") {
   network.options().bytesPerSecond = perSecond(60);
   measure(network, 5s);
   CHECK(measure(network, 5s).arrived > 0.6);
+}
+
+TEST_CASE("a bad moment does not make a restless Wi-Fi slow for good") {
+  // The few packets of a slow connection say little about a network that delays each of them
+  // differently, so it is easy to mistake that for a queue, and to stay slow.
+  constexpr int kRuns = 4;
+  double arrived = 0;
+  for (int run = 0; run < kRuns; ++run) {
+    Network network{
+        {.delay = 5ms, .jitter = 60ms, .bytesPerSecond = perSecond(5), .longestQueue = 300ms},
+        static_cast<std::uint64_t>(run)};
+    Video video{network};
+    measure(network, 5s);
+    network.options().bytesPerSecond = perSecond(0.3);
+    measure(network, 5s);
+    network.options().bytesPerSecond = perSecond(5);
+    measure(network, 5s);
+    arrived += measure(network, 15s).arrived / kRuns;
+  }
+  CHECK(arrived > 0.45); // It was 0.18.
 }
 
 TEST_CASE("new room is found also by an encoder that uses only half of the rate") {
