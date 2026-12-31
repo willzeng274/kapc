@@ -56,8 +56,8 @@ bool isIn(const json& given, const char* const name, const bool otherwise) {
 }
 
 std::uint16_t portIn(const json& given, const char* const name) {
-  constexpr int kFirst = 1024; // The ones before that belong to the system.
-  constexpr int kLast = 65'535;
+  constexpr int kFirst = 1024;  // The ones before that belong to the system.
+  constexpr int kLast = 65'535; // The largest there is.
   const auto port = numberIn(given, name, 0);
   if (port < kFirst || port > kLast) {
     throw Problem{std::string{name} + " has to be a port from 1024 to 65535."};

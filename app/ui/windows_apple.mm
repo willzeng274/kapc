@@ -22,6 +22,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
+// macOS does not say it, and it is only for a hint.
 constexpr auto kLookEvery = 500ms;
 
 NSRect toNative(const QRect& place) {

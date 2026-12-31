@@ -172,6 +172,7 @@ void captureFromPortal(const std::uint32_t screen, const int mostPerSecond,
         formats, 1);
   }
   pw_thread_loop_unlock(loop);
+  // Only to end. Pictures come on another thread.
   constexpr auto kLookEvery = std::chrono::milliseconds{20};
   while (core != nullptr && wanted && !stream.ended) {
     std::this_thread::sleep_for(kLookEvery);

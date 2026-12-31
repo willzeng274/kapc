@@ -1,4 +1,4 @@
-#include "platform.hpp"
+#include "raw.hpp"
 
 #include <net/address.hpp>
 
@@ -13,7 +13,6 @@ std::string toString(const Address& address) {
   std::memcpy(&ip, address.ip.data(), sizeof(ip));
   std::array<char, INET6_ADDRSTRLEN> text{};
   if (IN6_IS_ADDR_V4MAPPED(&ip)) {
-    constexpr std::size_t kIpv4At = 12;
     inet_ntop(AF_INET, address.ip.data() + kIpv4At, text.data(),
               static_cast<socklen_t>(text.size()));
     return std::string{text.data()} + ":" + std::to_string(address.port);
@@ -25,8 +24,7 @@ std::string toString(const Address& address) {
 bool isLoopback(const Address& address) {
   in6_addr ip;
   std::memcpy(&ip, address.ip.data(), sizeof(ip));
-  constexpr std::size_t kIpv4At = 12;
-  constexpr std::byte kIpv4Loopback{127};
+  constexpr std::byte kIpv4Loopback{127}; // All of 127.0.0.0/8.
   return IN6_IS_ADDR_LOOPBACK(&ip) ||
          (IN6_IS_ADDR_V4MAPPED(&ip) && address.ip[kIpv4At] == kIpv4Loopback);
 }

@@ -16,7 +16,7 @@
 namespace image {
 namespace {
 
-constexpr int kColours = 3;
+constexpr int kColours = 3;      // Red, green and blue.
 constexpr int kJpegQuality = 80; // Of 100. Small letters can still be read.
 
 // Claude looks at squares of this many pixels, and pays for each. Its usual models take no more

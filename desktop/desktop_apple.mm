@@ -75,11 +75,13 @@ struct Mode {
   unsigned int width;
   unsigned int height;
 };
+// What monitors and MacBooks have most often.
 constexpr std::array kModes{Mode{1920, 1080}, Mode{2560, 1440}, Mode{1728, 1117}, Mode{1512, 982},
                             Mode{1280, 720}};
-constexpr unsigned int kMostWide = 2 * 2560;
-constexpr unsigned int kMostHigh = 2 * 1440;
-constexpr double kRefreshRate = 60;
+// Each point has twice as many pixels in both directions.
+constexpr unsigned int kMostWide = 2 * std::ranges::max(kModes, {}, &Mode::width).width;
+constexpr unsigned int kMostHigh = 2 * std::ranges::max(kModes, {}, &Mode::height).height;
+constexpr double kRefreshRate = 60;               // As most monitors.
 const CGSize kMillimeters = CGSizeMake(597, 336); // 27 inches
 
 // macOS remembers the size and place of a screen by these. "KC", and numbers that
@@ -159,7 +161,7 @@ public:
     if (!saysHidden) {
       typedAt_.reset();
     } else if (!wasHidden_) {
-      constexpr double kJustNow = 0.5;
+      constexpr double kJustNow = 0.5; // Apps hide the pointer right after a key.
       const double sinceKey = CGEventSourceSecondsSinceLastEventType(
           kCGEventSourceStateCombinedSessionState, kCGEventKeyDown);
       typedAt_ = sinceKey < kJustNow ? std::optional{place} : std::nullopt;

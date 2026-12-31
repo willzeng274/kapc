@@ -15,6 +15,7 @@ public:
   void sent() { since_.reset(); }
   void hadNoRoom(const Time now) { since_ = since_.value_or(now); }
   [[nodiscard]] bool is(const Time now) const {
+    // One that is only full has room again after some milliseconds.
     constexpr std::chrono::seconds kLongerThanAnyBurst{2};
     return since_ && now - *since_ >= kLongerThanAnyBurst;
   }

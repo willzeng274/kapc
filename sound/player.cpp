@@ -12,8 +12,8 @@ namespace {
 // How many packets wait, so that one that takes longer is still in time. Goes up
 // when one was late, and down again after some time without that.
 constexpr std::size_t kLeast = 2;
-constexpr std::size_t kMost = 20;
-constexpr int kDownAfter = 1000; // 10 seconds.
+constexpr std::size_t kMost = 20; // 0.2 s. With more people talk over each other.
+constexpr int kDownAfter = 1000;  // 10 seconds.
 // When more than that were waiting for this long, the clock of the other computer
 // is faster, or the network paused.
 constexpr int kTooManyFor = 50;

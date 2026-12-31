@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "raw.hpp"
 
 #include <net/tailnet_wire.hpp>
 
@@ -17,8 +18,8 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto kLookAgainAfter = 5s;
-constexpr auto kPatience = 2s; // It is on this computer.
+constexpr auto kLookAgainAfter = 5s; // It does nothing but ask on this computer.
+constexpr auto kPatience = 2s;       // It is on this computer.
 
 // RFC 1928.
 constexpr std::byte kVersion{5};
@@ -28,9 +29,6 @@ constexpr std::byte kSucceeded{0};
 constexpr std::byte kIpv4{1};
 constexpr std::byte kIpv6{4};
 constexpr std::byte kZero{0};
-constexpr std::size_t kIpv4Size = 4;
-constexpr std::size_t kIpv6Size = 16;
-constexpr std::size_t kIpv4At = kIpv6Size - kIpv4Size; // In an IPv6 address that stands for it.
 constexpr std::size_t kPortSize = 2;
 constexpr std::size_t kBeforeAddress = 4; // Three bytes and the kind of address.
 

@@ -87,6 +87,7 @@ Secrets::Get Secrets::from(const std::string& command) {
     while (!(ended = running->ended()) && std::chrono::steady_clock::now() < end) {
       secret += running->take();
       std::unique_lock lock{mutex};
+      // Also when it writes nothing, to see that it ended.
       changed.wait_for(lock, 100ms, [&] { return std::exchange(isNew, false); });
     }
     while (secret.ends_with('\n') || secret.ends_with('\r')) {

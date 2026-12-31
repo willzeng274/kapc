@@ -143,13 +143,12 @@ app::Node::Parts Application::parts() {
 }
 
 void Application::invite() {
-  constexpr std::chrono::hours kGoodFor{1};
-  constexpr std::chrono::seconds kPatience{10};
+  constexpr std::chrono::seconds kPatience{10}; // The relay mostly answers in less than one.
   if (inviteTimer_.isActive()) {
     return;
   }
   inviteTimer_.start(kPatience);
-  node_->inviteAnyone(kGoodFor, [this](session::Invitation invitation) {
+  node_->inviteAnyone(session::kInvitationIsGoodFor, [this](session::Invitation invitation) {
     invitation.relay = app::relayForOthers(program_.preferences()->settings().relay);
     QMetaObject::invokeMethod(this, [this, text = session::toText(invitation)] {
       inviteTimer_.stop();
@@ -192,6 +191,7 @@ void Application::look() {
   if (stopKey_.wasPressed() && program_.used() == nullptr) {
     program_.toggleInput();
   }
+  // Whoever presses the key that stops everything should not have to wait for it.
   constexpr std::chrono::milliseconds kLookAtKeysEvery{250};
   lookTimer_.start(std::min(desk_->look(), kLookAtKeysEvery));
 }

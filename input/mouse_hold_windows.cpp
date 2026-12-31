@@ -29,6 +29,7 @@ struct MouseHold::State {
   }
 
   void listen(const DWORD how, const HWND target) const {
+    // From the tables of USB for devices that people use.
     constexpr USHORT kGeneric = 1;
     constexpr USHORT kMouse = 2;
     const RAWINPUTDEVICE mouse{

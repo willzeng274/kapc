@@ -16,12 +16,14 @@ constexpr double kEnough = perSecond(5);
 // How much faster, and with how many packets. Two could be together by chance.
 constexpr double kFaster = 4;
 constexpr std::size_t kPackets = 8;
-constexpr std::size_t kMayBeLost = 1;
+constexpr std::size_t kMayBeLost = 1; // Poor Wi-Fi loses one of so many at any speed.
 // They hardly ever arrive exactly as they were sent.
 constexpr double kCarried = 0.6;
 constexpr double kOfWhatArrived = 0.85;
 
+// Half and twice as long are about as good.
 constexpr Clock::duration kFirstWait = 1s;
+// So few packets in this time are less than 3 kbit/s, which nobody notices.
 constexpr Clock::duration kLongestWait = 30s;
 // Everything that still arrives did so by then.
 constexpr auto kGiveUp = 2s;

@@ -21,6 +21,7 @@ namespace {
 using namespace std::chrono_literals;
 
 constexpr auto kFirstLook = 1min; // Once everything else has started.
+// The question is small, and nobody waits for the answer.
 constexpr auto kLookEvery = 1h;
 // Someone may be using this computer, so it waits for them.
 constexpr auto kTryAgainAfter = 1min;

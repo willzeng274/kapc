@@ -13,7 +13,7 @@ namespace sound {
 // which have a sample for each side.
 class Loop {
 public:
-  static constexpr std::size_t kChannels = 2;
+  static constexpr std::size_t kChannels = 2; // Left and right.
   // Both sides run on the same clock, but not at the same moment. 10 ms.
   static constexpr std::int64_t kDelay = 480;
   // With more than that something went wrong. 100 ms.

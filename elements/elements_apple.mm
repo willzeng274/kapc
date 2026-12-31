@@ -99,8 +99,8 @@ bool isYes(const id value) {
 
 // False if it did not happen in time.
 bool waitUntil(const std::function<bool()>& happened) {
-  constexpr std::chrono::seconds kMost{1};
-  constexpr std::chrono::milliseconds kLookEvery{5};
+  constexpr std::chrono::seconds kMost{1};           // Menus open and windows come in less.
+  constexpr std::chrono::milliseconds kLookEvery{5}; // Costs little, and is no wait of its own.
   for (const auto end = std::chrono::steady_clock::now() + kMost; !happened();) {
     if (std::chrono::steady_clock::now() >= end) {
       return false;
@@ -153,8 +153,8 @@ private:
   using Clock = std::chrono::steady_clock;
   // Shorter than a screen shows one picture.
   static constexpr std::chrono::milliseconds kLookEvery{1};
-  static constexpr std::chrono::milliseconds kAfter{1000};
-  static constexpr std::chrono::milliseconds kOpening{150};
+  static constexpr std::chrono::milliseconds kAfter{1000};  // An app can come to the front late.
+  static constexpr std::chrono::milliseconds kOpening{150}; // Until its window is on the screen.
 
   // The program with the first ordinary window. The pointer that shows where a program works is one
   // of ours, and right above its window.
@@ -338,8 +338,8 @@ public:
       fail(kAXErrorInvalidUIElement);
     }
     const auto perform = [&](NSString* const action) {
-      constexpr int kTries = 4; // An app can be busy for a moment.
-      constexpr std::chrono::milliseconds kPause{100};
+      constexpr int kTries = 4;                        // An app can be busy for a moment.
+      constexpr std::chrono::milliseconds kPause{100}; // It is mostly done with that by then.
       auto error = kAXErrorSuccess;
       for (int tries = 0; tries < kTries; ++tries) {
         const auto start = Clock::now();
@@ -627,8 +627,8 @@ private:
   // Window managers switch this off for a moment whenever another app comes to the front. Chrome
   // needs two seconds after that until anything can be pressed again.
   static bool canSoon(const Node& node, NSString* const action) {
-    constexpr std::chrono::seconds kMost{4};
-    constexpr std::chrono::milliseconds kPause{50};
+    constexpr std::chrono::seconds kMost{4};        // Twice that.
+    constexpr std::chrono::milliseconds kPause{50}; // Each question makes the app work.
     for (const auto end = Clock::now() + kMost; !can(node, action);) {
       if (Clock::now() >= end) {
         return false;

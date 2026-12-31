@@ -14,11 +14,13 @@ using namespace std::chrono_literals;
 constexpr auto kFirstWait = 100ms;
 // Routers forget a way that is quiet for 30 seconds (RFC 4787), so one that works is kept.
 constexpr auto kKeepEvery = 20s;
-constexpr auto kTryAgainEvery = 60s;
+constexpr auto kTryAgainEvery = 60s; // What does not work rarely starts to.
 // Another connection sends at least this often while something happens.
 constexpr auto kSilence = 1s;
-// An answer takes a round trip, and Wi-Fi may stop for a moment.
+// An answer takes a round trip, and Wi-Fi may stop for a moment. With this the way never changed on
+// Wi-Fi that stops, and with half of it up to once in a minute.
 constexpr auto kSlowest = 400ms;
+// Two computers have fewer. Whoever says otherwise only makes this one send more.
 constexpr std::size_t kMostPaths = 16;
 constexpr std::size_t kMostAsked = 8;
 

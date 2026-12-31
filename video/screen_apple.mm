@@ -46,6 +46,7 @@ std::vector<Screen> screens() {
 }
 
 std::optional<Picture> pictureOfWindow(const std::uint32_t window) {
+  // ScreenCaptureKit sometimes never answers.
   constexpr std::int64_t kPatience = 3 * NSEC_PER_SEC;
   struct Result {
     std::optional<Picture> picture;

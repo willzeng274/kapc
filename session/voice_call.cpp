@@ -15,13 +15,16 @@ namespace {
 
 using namespace std::chrono_literals;
 
+// About as long as phones do.
 constexpr auto kRingsFor = 40s;
+// Longer than it takes to change to another Wi-Fi, or to start kapc again.
 constexpr auto kComesBackIn = 30s;
 // Often enough for who speaks.
 constexpr auto kTellEvery = 50ms;
-constexpr std::size_t kLongestName = 100;
-constexpr std::size_t kMostPeople = 64;
+constexpr std::size_t kLongestName = 100; // A line.
+constexpr std::size_t kMostPeople = 64;   // Nobody understands anyone long before.
 
+// Bits.
 constexpr std::uint8_t kMuted = 1;
 constexpr std::uint8_t kSpeaks = 2;
 
@@ -321,8 +324,9 @@ void VoiceCall::onLost(const net::Key& key, const net::Time now) {
 // When several join each other at the same moment, sound could go around forever. One of them has
 // to end one connection. They all know who is there, and the first of these does it.
 net::Time VoiceCall::openCircle(const net::Time now) {
+  // Long enough for the others to hear about it, also through a relay.
   constexpr auto kFirstAfter = 300ms;
-  constexpr auto kEachAfter = 300ms; // Long enough for the others to hear that it is done.
+  constexpr auto kEachAfter = 300ms;
   std::vector<Speaker> all{{.id = own_}};
   std::optional<net::Key> twice;
   for (const auto& [key, other] : others_) {
@@ -352,7 +356,7 @@ net::Time VoiceCall::openCircle(const net::Time now) {
 
 // To find out later why someone was not heard.
 void VoiceCall::note(const net::Time now) {
-  constexpr auto kNoteEvery = 1s;
+  constexpr auto kNoteEvery = 1s; // Enough to see later when it was bad.
   if (now < noteAt_ || !journal::isDetailed()) {
     return;
   }

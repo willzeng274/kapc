@@ -59,6 +59,7 @@ constexpr std::size_t kRepeatedInput = 400;
 // something leaves every 8 ms, and the report goes along with that. More packets of their
 // own would only take the Wi-Fi from the mouse, and a repeat is hardly later.
 constexpr auto kReportDelay = 10ms;
+// From 30 Mbit/s on so many arrive in that time.
 constexpr std::size_t kPacketsPerReport = 32;
 
 // Reports are not reported themselves. But one in so many asks for it, so that
@@ -69,7 +70,7 @@ constexpr std::size_t kReportsPerPing = 8;
 // routers do not forget it. UDP is forgotten after 30 s at the earliest (RFC 4787
 // recommends more).
 constexpr auto kQuiet = 5s;
-constexpr auto kSilentTooLong = 15s;
+constexpr auto kSilentTooLong = 15s; // Several questions had no answer.
 // While nothing is answered, ask less and less often, but not less than this. It costs next to
 // nothing, and everyone waits for the first answer.
 constexpr auto kAskAtLeast = 200ms;

@@ -22,6 +22,7 @@ inline constexpr std::uint16_t kArrivedLongAgo = 0xFFFE;
 // Remembers which packets arrived, to refuse copies and to write reports.
 class Arrivals {
 public:
+  // About as many as one packet has room for.
   static constexpr std::size_t kMostInReport = 512;
   // Packets can overtake each other. At 200 Mbps so many arrive in a fifth of a second.
   static constexpr std::size_t kRemembered = 4096;

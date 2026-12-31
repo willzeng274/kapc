@@ -24,22 +24,24 @@ using namespace std::chrono_literals;
 
 // Routers forget a port that is quiet for 30 seconds (RFC 4787).
 constexpr auto kAskEvery = 20s;
-constexpr auto kRepeatAfter = 500ms;
-constexpr int kMostRepeats = 5;
+constexpr auto kRepeatAfter = 500ms; // As RFC 8489 suggests.
+constexpr int kMostRepeats = 5;      // Then the server does not answer here.
 // A computer that moved to another network should not wait for long.
 constexpr auto kLookEvery = 3s;
-constexpr auto kLookUpEvery = 10min;
+constexpr auto kLookUpEvery = 10min; // Servers seldom move.
 
 // ---- STUN, RFC 8489 ----
 
 constexpr std::array kRequest{std::byte{0x00}, std::byte{0x01}};
 constexpr std::array kSuccess{std::byte{0x01}, std::byte{0x01}};
 constexpr std::array kCookie{std::byte{0x21}, std::byte{0x12}, std::byte{0xA4}, std::byte{0x42}};
+// After the kind and the length.
 constexpr std::size_t kCookieAt = 4;
 constexpr std::size_t kNumberAt = 8;
 constexpr std::size_t kNumberSize = 12;
 constexpr std::size_t kHeaderSize = kNumberAt + kNumberSize;
 constexpr unsigned kAddressAttribute = 0x0020; // XOR-MAPPED-ADDRESS
+// Kinds of addresses in STUN.
 constexpr unsigned kIpv4 = 1;
 constexpr unsigned kIpv6 = 2;
 
@@ -66,10 +68,7 @@ unsigned twoBytes(const ByteView bytes, const std::size_t at) {
 // The address that the server saw. It is mixed with the cookie and the number, because some
 // routers change every address that they find in a packet.
 std::optional<Address> addressIn(const ByteView packet) {
-  constexpr std::size_t kIpAt = 4;
-  constexpr std::size_t kIpv4Size = 4;
-  constexpr std::size_t kIpv6Size = 16;
-  constexpr std::size_t kIpv4At = kIpv6Size - kIpv4Size;
+  constexpr std::size_t kIpAt = 4; // After its kind and the port.
   for (std::size_t at = kHeaderSize; at + 4 <= packet.size();) {
     const auto size = twoBytes(packet, at + 2);
     const auto value = packet.subspan(at + 4);
@@ -182,7 +181,7 @@ private:
         servers.emplace();
         for (const auto& name : names_) {
           const auto [host, port] = split(name);
-          constexpr std::uint16_t kUsualPort = 3478;
+          constexpr std::uint16_t kUsualPort = 3478; // Of STUN.
           for (const auto& address : lookUp(host, port.value_or(kUsualPort))) {
             addOnce(*servers, address);
           }

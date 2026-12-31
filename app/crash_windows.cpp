@@ -30,6 +30,7 @@ void writePlace(const HANDLE file, const DWORD64 address) {
 }
 
 LONG WINAPI onCrash(EXCEPTION_POINTERS* const crash) {
+  // What crashed can be a function that calls itself forever.
   constexpr int kMostFrames = 64;
   const auto file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);

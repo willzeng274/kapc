@@ -11,6 +11,7 @@ namespace {
 using namespace std::chrono_literals;
 using desktop::Permission;
 
+// Systems do not say when someone allows it. This is only while the window is open.
 constexpr auto kLookEvery = 1s;
 
 } // namespace

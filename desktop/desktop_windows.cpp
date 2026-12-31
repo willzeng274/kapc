@@ -164,10 +164,11 @@ std::vector<Need> needs() {
            "Lets other devices use windows of programs that run as administrator",
            "Without it, other devices see those windows and can do nothing in them.", true}};
 }
+constexpr DWORD kLongestPath = 32768; // Of Windows, with the zero at the end.
+
 bool startAsAdministrator() {
-  constexpr DWORD kLongest = 32768;
-  std::wstring path(kLongest, L'\0');
-  path.resize(GetModuleFileNameW(nullptr, path.data(), kLongest));
+  std::wstring path(kLongestPath, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), kLongestPath));
   // What comes after the name of the program, as it was given.
   const std::wstring line{GetCommandLineW()};
   const auto end = line.starts_with(L'"') ? line.find(L'"', 1) + 1 : line.find(L' ');
@@ -211,9 +212,8 @@ bool setStartsAtLogin(const bool starts) {
   if (!starts) {
     return RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, kName) == ERROR_SUCCESS;
   }
-  constexpr DWORD kLongest = 32768;
-  std::wstring path(kLongest, L'\0');
-  path.resize(GetModuleFileNameW(nullptr, path.data(), kLongest));
+  std::wstring path(kLongestPath, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), kLongestPath));
   const std::wstring command = L"\"" + path + L"\"";
   return RegSetKeyValueW(HKEY_CURRENT_USER, kRun, kName, REG_SZ, command.c_str(),
                          static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) ==
@@ -274,7 +274,7 @@ std::optional<Wifi> currentWifi() {
 
   constexpr IPAddr kSomewhere = 0x08080808; // Nothing is sent there.
   DWORD used = 0;
-  constexpr DWORD kVersion = 2;
+  constexpr DWORD kVersion = 2; // Since Windows Vista.
   DWORD version = 0;
   HANDLE handle = nullptr;
   if (GetBestInterface(kSomewhere, &used) != NO_ERROR ||
@@ -321,8 +321,8 @@ Status currentStatus() {
   static const auto system = systemName();
   Status status{.system = system, .isLocked = isLocked()};
   SYSTEM_POWER_STATUS power{};
-  constexpr BYTE kNoBattery = 128;
-  constexpr BYTE kMost = 100; // 255 is for unknown.
+  constexpr BYTE kNoBattery = 128; // A bit.
+  constexpr BYTE kMost = 100;      // 255 is for unknown.
   if (GetSystemPowerStatus(&power) != 0 && (power.BatteryFlag & kNoBattery) == 0 &&
       power.BatteryLifePercent <= kMost) {
     status.battery = power.BatteryLifePercent;

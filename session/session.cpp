@@ -11,7 +11,7 @@ namespace session {
 
 namespace {
 
-constexpr int kNoBattery = 255;
+constexpr int kNoBattery = 255; // Others are from 0 to 100.
 // The year 5138, which every clock can count to.
 constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
@@ -125,7 +125,7 @@ void Session::tellAbout(const About& about, net::Link& link) {
     return;
   }
   told_ = about;
-  constexpr std::size_t kLongest = 100;
+  constexpr std::size_t kLongest = 100; // A line on the other screen.
   const auto& status = about.status;
   send(Report{.system = status.system.substr(0, kLongest),
               .screen = static_cast<Reported>(about.screen),

@@ -91,7 +91,7 @@ std::uint32_t ElementsGuest::askPicture(const std::uint32_t window, net::Link& l
 std::uint32_t ElementsGuest::use(const std::uint32_t window, const Use& what, net::Link& link) {
   UseWindow message{.number = ++number_, .window = window};
   const auto scaled = [](const double part) {
-    constexpr double kWhole = 65536;
+    constexpr double kWhole = 65536; // As places are sent.
     return static_cast<std::uint32_t>(std::lround(std::clamp(part, 0.0, 1.0) * kWhole));
   };
   const auto place = [&](const behind::Place& at) {

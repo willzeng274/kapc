@@ -11,7 +11,7 @@ namespace {
 constexpr std::size_t kPart = 1'000'000; // As in CopiedPart.
 // More than anyone copies at once.
 constexpr std::size_t kMostItems = 1000;
-constexpr std::size_t kMostForms = 100;
+constexpr std::size_t kMostForms = 100; // Apps give a few.
 
 } // namespace
 

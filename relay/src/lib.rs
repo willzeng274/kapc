@@ -32,13 +32,16 @@ use visitors::{Visit, Visitors};
 type Address = [u8; 16];
 
 const NEAR: HeaderName = HeaderName::from_static("kapc-near");
+/// A key of X25519.
 const SECRET: usize = 32;
 /// Unique local IPv6 addresses (RFC 4193), so that they look like any other address and are never
 /// sent anywhere.
 const PREFIX: [u8; 4] = [0xfd, b'k', b'a', b'p'];
+/// No packet is larger than the 1500 bytes of Ethernet.
 const LARGEST: usize = 2048;
 /// Packets for one computer. More are dropped, as on any network, and the senders slow down.
 const WAITING: usize = 256;
+/// Whoever does not say who it is until then only takes up room.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Cloudflare closes what is silent for 100 seconds.
 const PING_EVERY: Duration = Duration::from_secs(30);

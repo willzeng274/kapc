@@ -44,6 +44,7 @@ using OpenTunnel = std::function<std::unique_ptr<Tunnel>(const std::string& url,
                                                  const std::string& near = {});
 // Of an answer over HTTP that is not a WebSocket.
 [[nodiscard]] constexpr TunnelEnd toEnd(const int status) {
+  // From the list of answers of HTTP.
   constexpr int kTooMany = 429;
   constexpr int kNoRoom = 503;
   return status == kTooMany  ? TunnelEnd::crowded
@@ -51,6 +52,7 @@ using OpenTunnel = std::function<std::unique_ptr<Tunnel>(const std::string& url,
                              : TunnelEnd::unreachable;
 }
 
+// What waits for the network. At 10 Mbit/s that takes 0.1 s, and what is older is of no use.
 inline constexpr std::size_t kMostInTunnel = 128 * 1024;
 
 } // namespace net

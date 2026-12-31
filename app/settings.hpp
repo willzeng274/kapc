@@ -25,9 +25,11 @@ struct Stream {
   bool operator==(const Stream&) const = default;
 };
 
+// What screens can show.
 inline constexpr std::array kPerSecond{30, 60, 120};
+// With fewer it is no longer clear where things went.
 inline constexpr int kFewestPerSecond = 5;
-inline constexpr int kMostLeastPerSecond = 60;
+inline constexpr int kMostLeastPerSecond = 60; // What every screen can show.
 
 // How to reach another computer. Either prefers the local network.
 enum class Route : std::uint8_t { either = 1, local, tailnet };

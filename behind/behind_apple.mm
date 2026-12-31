@@ -1,5 +1,7 @@
 #include <behind/behind.hpp>
 
+#include "timing.hpp"
+
 #include <apple.hpp>
 #include <desktop/permission.hpp>
 #include <video/screen.hpp>
@@ -198,9 +200,9 @@ public:
       throw Problem{"this app only sees the real mouse, so move without a window if the person can "
                     "spare it"};
     }
-    constexpr double kFromCorner = 3;
-    constexpr double kFrom = 6; // Pages can want to see it move.
-    constexpr int kSteps = 3;
+    constexpr double kFromCorner = 3; // Still in the window, where nothing is to be clicked.
+    constexpr double kFrom = 6;       // Pages can want to see it move.
+    constexpr int kSteps = 3;         // Each is seen as a move of its own.
     const auto& [corner, size] = target.place;
     const auto place = on(target, at);
     const How how{.clicks = 1, .phase = 3};
@@ -233,7 +235,6 @@ public:
   }
 
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
-    constexpr int kSteps = 20;
     const auto target = begin(window.id);
     // Chromium asks the real mouse whether a button is down.
     if (isChromium(target.program)) {
@@ -252,8 +253,8 @@ public:
     mouse(target, kCGEventLeftMouseDown, Button::left, on(target, from), {.clicks = 1, .phase = 3});
     std::this_thread::sleep_for(kHold);
     bool isCarried = false;
-    for (int step = 1; step <= kSteps && !isCarried; ++step) {
-      const double part = static_cast<double>(step) / kSteps;
+    for (int step = 1; step <= kDragSteps && !isCarried; ++step) {
+      const double part = static_cast<double>(step) / kDragSteps;
       moveTo({std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)});
       isCarried = waitFor(kFrame, carries);
     }
@@ -381,10 +382,11 @@ public:
   }
 
 private:
-  static constexpr auto kHold = 30ms;
-  static constexpr auto kFrame = 16ms;
+  // Apps drop letters that come faster than they can draw them.
   static constexpr auto kLetter = 4ms;
+  // Several times for each picture, so that waiting adds nothing that anyone notices.
   static constexpr auto kLook = 4ms;
+  // Longer than macOS takes to see that no button of the real mouse is down.
   static constexpr auto kUntilDropped = 1500ms;
 
   struct How {
@@ -434,6 +436,7 @@ private:
     mouse(target, kCGEventMouseMoved, Button::left, place, {.phase = 2});
     std::this_thread::sleep_for(kFrame);
     if (button == Button::left) {
+      // Further than any screen.
       constexpr CGPoint kOutside{-10'000, -10'000};
       mouse(target, kCGEventLeftMouseDown, Button::left, kOutside, {.clicks = 1, .phase = 1});
       mouse(target, kCGEventLeftMouseUp, Button::left, kOutside, {.clicks = 1, .phase = 2});

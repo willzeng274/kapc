@@ -1,3 +1,5 @@
+#include "timing.hpp"
+
 #include <behind/behind.hpp>
 
 #include <algorithm>
@@ -16,9 +18,6 @@ namespace {
 using namespace std::chrono_literals;
 using elements::Problem;
 using input::Button;
-
-constexpr auto kHold = 30ms;
-constexpr auto kFrame = 16ms;
 
 void check(const BOOL worked) {
   if (worked == FALSE) {
@@ -111,13 +110,12 @@ public:
   }
 
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
-    constexpr int kSteps = 20;
     auto target = find(window.id, from);
     send(target, WM_MOUSEMOVE, 0);
     send(target, WM_LBUTTONDOWN, MK_LBUTTON);
-    for (int step = 1; step <= kSteps; ++step) {
+    for (int step = 1; step <= kDragSteps; ++step) {
       std::this_thread::sleep_for(kFrame);
-      const double part = static_cast<double>(step) / kSteps;
+      const double part = static_cast<double>(step) / kDragSteps;
       // The one where it began gets all of it, as with a real mouse.
       target.place = placeIn(target.handle, window.id,
                              {std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)});
@@ -152,6 +150,7 @@ public:
     if (key == 0) {
       throw Problem{"this key is not for a window"};
     }
+    // Pressed once, and the code of the key in the third byte.
     const LPARAM about = 1 | static_cast<LPARAM>(*code & 0xFF) << 16;
     constexpr LPARAM kUp = 0xC0000000;
     check(PostMessageW(handle, WM_KEYDOWN, key, about));

@@ -12,8 +12,8 @@ void noteCrashesIn(const std::filesystem::path&) {}
 
 std::vector<std::filesystem::path> crashesOfSystem() {
   namespace fs = std::filesystem;
-  constexpr std::size_t kMost = 3;
-  constexpr std::chrono::days kLately{7};
+  constexpr std::size_t kMost = 3;        // More are mostly the same crash again.
+  constexpr std::chrono::days kLately{7}; // Older ones are mostly of an older version.
   std::vector<fs::path> found;
   const auto* const home = std::getenv("HOME");
   std::error_code error;

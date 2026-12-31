@@ -280,8 +280,9 @@ net::Time ScreenHost::update(net::Link& link, const net::Time now) {
 }
 
 void ScreenHost::tellRoom(const double bytesPerSecond, net::Link& link, const net::Time now) {
+  // People read it, and it says something about a whole second.
   constexpr auto kTellEvery = std::chrono::seconds{1};
-  constexpr double kMuch = 0.2;
+  constexpr double kMuch = 0.2; // The other one only shows it, in steps of about that.
   auto& told = watched_->room;
   if (now < told.at + kTellEvery ||
       std::abs(bytesPerSecond - told.bytesPerSecond) < kMuch * told.bytesPerSecond) {

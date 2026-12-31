@@ -47,7 +47,7 @@ public:
   [[nodiscard]] const Hash& transcript() const { return transcript_; }
 
 private:
-  static constexpr int kSteps = 3;
+  static constexpr int kSteps = 3; // The messages of XX.
 
   void mix(ByteView bytes);
   void mixSecret(const Key& secret, const Key& open);

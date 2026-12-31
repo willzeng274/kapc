@@ -11,8 +11,12 @@ namespace {
 
 using namespace std::chrono_literals;
 
+// Such as screens, the battery and the lock. Someone sees them change, but does not wait for it.
 constexpr auto kLookAfterDesktop = 1000ms;
+// Nobody goes to the other computer and pastes faster than this. macOS does not say that something
+// was copied, so it has to be asked.
 constexpr auto kLookAfterClipboard = 200ms;
+// People walk around with a computer, but rarely. It is only for a hint, and asking can take long.
 constexpr auto kLookAfterWifi = 30s;
 
 } // namespace
@@ -74,7 +78,7 @@ std::chrono::milliseconds Desk::look() {
 void Desk::lookAtWifi(const net::Time now) {
   if (wifi_.valid() && wifi_.wait_for(0s) == std::future_status::ready) {
     const auto wifi = wifi_.get();
-    constexpr int kSlow = 2;
+    constexpr int kSlow = 2; // 2.4 GHz, which everything else at home uses as well.
     node_.tell(
         [isSlow = wifi && wifi->gigahertz == kSlow](Node& node) { node.setSlowWifi(isSlow); });
     if (wifi && journal::isDetailed()) {

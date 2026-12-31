@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr UInt32 kRate = 48'000;
+constexpr UInt32 kRate = 48'000; // As Opus and most devices.
 constexpr UInt32 kFrameSize = sound::Loop::kChannels * sizeof(float);
 
 // kapc writes to one device, and other programs read from another. With a single

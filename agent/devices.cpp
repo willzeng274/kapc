@@ -19,15 +19,14 @@ using session::Access;
 constexpr std::string_view kWhenItGoesOn = "Wait with {\"wait\": {\"person\": true}}, which ends "
                                            "when they are away or give it back. If they "
                                            "tell you to go on, use go_on.";
-constexpr auto kInvitedFor = std::chrono::hours{1};
 // Programs do not notice a click that is over at once.
 constexpr auto kHold = 30ms;
-constexpr int kDragSteps = 12;
+constexpr int kDragSteps = 12; // Programs see where it goes on its way.
 // Devices that are there connect well within this time after the start.
 constexpr auto kFirstLook = 1s;
 // Only just after the start is there no connection to the relay yet.
 constexpr auto kRelayPatience = 5s;
-constexpr auto kLookAtRelayEvery = 50ms;
+constexpr auto kLookAtRelayEvery = 50ms; // Nobody notices this much.
 
 std::string lower(std::string text) {
   std::ranges::transform(text, text.begin(), [](const unsigned char each) {
@@ -184,7 +183,7 @@ session::Invitation Devices::invite(std::vector<std::string> addresses) {
   }
   std::optional<session::Invitation> invitation;
   node_.tell([&, addresses = std::move(addresses)](app::Node& node) {
-    node.invite(addresses, kInvitedFor, [&](const auto& made) {
+    node.invite(addresses, session::kInvitationIsGoodFor, [&](const auto& made) {
       const std::scoped_lock lock{mutex_};
       invitation = made;
       changed_.notify_all();

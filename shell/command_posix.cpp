@@ -38,7 +38,7 @@ using namespace std::chrono_literals;
 
 // Enough to save something.
 constexpr auto kPatience = 3s;
-constexpr auto kLookEvery = 50ms;
+constexpr auto kLookEvery = 50ms;       // Nobody notices this much.
 constexpr std::size_t kInPipe = 65'536; // What fits, on macOS and Linux.
 
 struct Person {
@@ -48,6 +48,7 @@ struct Person {
 
 // Whoever this program runs as. What the environment says can be from someone else.
 Person person() {
+  // What Linux and macOS suggest is less.
   constexpr std::size_t kRoom = 16'384;
   std::array<char, kRoom> room;
   passwd entry{};

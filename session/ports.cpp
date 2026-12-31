@@ -12,12 +12,12 @@ using net::Loopback;
 // What may be on its way for one connection. More would only wait somewhere, and make the
 // others wait too.
 constexpr std::size_t kWindow = 256 * 1024;
-constexpr std::size_t kMostConnections = 128;
-constexpr std::size_t kMostPorts = 16;
+constexpr std::size_t kMostConnections = 128; // A page opens some dozens.
+constexpr std::size_t kMostPorts = 16;        // Each was allowed by someone.
 // The ones before that belong to the system.
 constexpr std::uint16_t kFirstPort = 1024;
-constexpr std::size_t kLongestWhat = 200;
-constexpr std::chrono::seconds kShortestIdle{10};
+constexpr std::size_t kLongestWhat = 200;         // Someone reads it before they allow it.
+constexpr std::chrono::seconds kShortestIdle{10}; // Less closes it between two uses.
 
 } // namespace
 

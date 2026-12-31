@@ -52,8 +52,8 @@ public:
   [[nodiscard]] bool isReached(const std::size_t elements, const int depth) const {
     // More would take longer than anyone waits, and nobody reads it.
     constexpr std::size_t kMostElements = 3000;
-    constexpr int kDeepest = 60; // Of the stack, in case an app is in itself.
-    constexpr std::chrono::seconds kLongest{3};
+    constexpr int kDeepest = 60;                // Of the stack, in case an app is in itself.
+    constexpr std::chrono::seconds kLongest{3}; // An app can be slow, and the agent waits.
     return elements >= kMostElements || depth > kDeepest || Clock::now() - start_ > kLongest;
   }
 

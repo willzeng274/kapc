@@ -49,7 +49,7 @@ std::optional<input::Key> toKey(const std::string_view name) {
       }
       number = number * 10 + digit - '0';
     }
-    constexpr int kLast = 12;
+    constexpr int kLast = 12; // The codes after that are for other keys.
     return number >= 1 && number <= kLast ? std::optional{key(0x3A + number - 1)} : std::nullopt;
   }
   for (const auto& each : kNames) {

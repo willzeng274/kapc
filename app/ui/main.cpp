@@ -31,6 +31,7 @@
 namespace {
 
 volatile std::sig_atomic_t isAskedToEnd = 0;
+// A signal cannot wake Qt. Systems give a program some seconds to end.
 constexpr std::chrono::milliseconds kLookEvery{250};
 // Nobody sees that it started again after an update, if its window was closed before.
 constexpr const char* kStaysHidden = "KAPC_STAYS_HIDDEN";

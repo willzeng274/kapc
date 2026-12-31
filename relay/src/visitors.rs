@@ -9,6 +9,7 @@ use tokio::time::Instant;
 
 use crate::Limits;
 
+/// The limits are for each minute.
 const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(Default)]

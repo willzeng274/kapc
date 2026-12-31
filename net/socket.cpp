@@ -218,6 +218,7 @@ struct Socket::State {
 
 private:
   void look() {
+    // Asking for all addresses is not free, and a new network takes seconds to be of use.
     constexpr auto kLookEvery = std::chrono::seconds{1};
     const auto time = Clock::now();
     if (time < lookAgainAt) {
@@ -277,6 +278,7 @@ void Socket::restartIfSilent() {
   if (!isStuck && (!state.unheardSince || now() - *state.unheardSince < state.wait)) {
     return;
   }
+  // It has not helped many times by then. The other computer is probably just off.
   constexpr auto kLongestWait = std::chrono::minutes{5};
   state.closeNetwork();
   if (!state.openNetwork(state.port)) {
@@ -338,6 +340,8 @@ bool Socket::wait(const Time until) {
   // Never early, or the caller would spin until the time has come.
   const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
   const auto milliseconds =
+      // For one that waits for nothing. The number for the system is smaller than what times can
+      // be.
       static_cast<int>(std::clamp<std::chrono::milliseconds>(left, 0ms, 1h).count());
   std::array descriptors{pollfd{state_->network, POLLIN, 0}, pollfd{state_->waker, POLLIN, 0},
                          pollfd{state_->local, POLLIN, 0}};

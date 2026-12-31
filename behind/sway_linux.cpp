@@ -32,6 +32,7 @@ using namespace std::chrono_literals;
 using elements::Problem;
 using nlohmann::json;
 
+// For each press and each release. xdotool types as fast.
 constexpr auto kKey = 12ms;
 // Programs read a new keyboard layout at their own pace.
 constexpr auto kLayout = 40ms;
@@ -210,6 +211,7 @@ std::vector<std::uint32_t> lettersOf(const std::string& text) {
 }
 
 std::uint32_t modifierOf(const input::Key key) {
+  // The bits of modifiers in X11, which Wayland took over.
   constexpr std::uint32_t kShift = 1;
   constexpr std::uint32_t kControl = 4;
   constexpr std::uint32_t kAlt = 8;

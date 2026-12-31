@@ -21,7 +21,7 @@ constexpr auto kKeptFor = std::chrono::days{1};
 constexpr std::size_t kPart = 32'768; // As in CommandOutput.
 // Little enough that everything else gets through at once.
 constexpr std::size_t kMostUnsent = 256 * 1024;
-constexpr std::size_t kLongestWhy = 500;
+constexpr std::size_t kLongestWhy = 500; // Some sentences.
 
 // Forgets the start if it is too much. Returns how much.
 std::size_t shorten(std::string& text) {

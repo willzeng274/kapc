@@ -56,7 +56,7 @@ QSGMaterialShader* Material::createShader(QSGRendererInterface::RenderMode) cons
   return new Shader;
 }
 
-constexpr int kCorners = 4;
+constexpr int kCorners = 4; // Of the picture.
 
 } // namespace
 

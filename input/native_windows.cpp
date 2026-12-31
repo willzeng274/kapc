@@ -28,7 +28,7 @@ public:
   void move(const double x, const double y, const std::set<Button>&) override {
     // The whole desktop, with all its screens, is 65536 wide and high.
     const auto scaled = [](const double at, const int start, const int size) {
-      constexpr double kWhole = 65536;
+      constexpr double kWhole = 65536; // As Windows counts.
       const double middle = (std::floor(at) - start + 0.5) * kWhole / std::max(size, 1);
       return static_cast<LONG>(std::clamp(middle, 0.0, kWhole - 1));
     };

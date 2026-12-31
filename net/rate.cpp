@@ -28,7 +28,8 @@ constexpr auto kWindow = 150ms;
 constexpr auto kArrivingWindow = 50ms;
 
 // A queue that is still there after a while is ours. One that already takes long is not worth
-// waiting for. In between is what Wi-Fi does by itself.
+// waiting for. In between is what Wi-Fi does by itself. With 80 ms the mouse is a bit faster, but a
+// far Wi-Fi carries a fifth less, and a sudden drop is noticed later.
 constexpr auto kStandingFor = 120ms;
 constexpr auto kStanding = 10ms;
 constexpr auto kLongWait = 60ms;

@@ -105,6 +105,7 @@ bool ReceiveStream::receive(Repair repair) {
   if (repair.offset + repair.size <= next_) {
     return true; // Nothing of it was lost.
   }
+  // Someone who sends nonsense could fill the memory otherwise.
   constexpr std::size_t kMostGroups = 64;
   if (repairs_.size() >= kMostGroups && !repairs_.contains(repair.offset)) {
     repairs_.erase(repairs_.begin()); // Then it has to come again.

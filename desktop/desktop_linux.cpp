@@ -312,7 +312,7 @@ std::optional<Wifi> currentWifi() {
     return {};
   }
   const double gigahertz = request.u.freq.m * std::pow(10.0, request.u.freq.e) / 1e9;
-  constexpr double kFromSix = 5.925;
+  constexpr double kFromSix = 5.925; // Where the band of 6 GHz begins.
   return Wifi{.gigahertz = gigahertz >= kFromSix ? 6 : static_cast<int>(gigahertz)};
 }
 
@@ -356,9 +356,10 @@ std::optional<LastInput> lastInput() {
   }
   const std::chrono::milliseconds idle{info->idle};
   const auto sinceMove = std::chrono::duration_cast<std::chrono::milliseconds>(now - seen.moved);
+  // Both are asked one after the other, and the server can be busy.
   constexpr std::chrono::milliseconds kSame{200};
   // What was no move was a key or a button, or it was us who woke the screen.
-  static auto pressed = now - std::chrono::hours{1};
+  static auto pressed = now - std::chrono::hours{1}; // Long ago.
   const bool wasUs = std::chrono::abs(now - idle - wokenAt.load()) < kSame;
   if ((idle + kSame < sinceMove && !wasUs) || buttons != 0) {
     pressed = now - idle;

@@ -2,6 +2,7 @@
 
 #include "own_desktop_linux.hpp"
 #include "sway_linux.hpp"
+#include "timing.hpp"
 
 #include <chrono>
 #include <cmath>
@@ -17,9 +18,6 @@ namespace {
 using namespace std::chrono_literals;
 using elements::Problem;
 using input::Button;
-
-constexpr auto kHold = 30ms;
-constexpr auto kFrame = 16ms;
 
 std::optional<SwayAddress> swayOfPerson() {
   const char* const display = std::getenv("WAYLAND_DISPLAY");
@@ -53,15 +51,14 @@ public:
   void point(const elements::Window& window, const Place& at) override { moveTo(find(window), at); }
 
   void drag(const elements::Window& window, const Place& from, const Place& to) override {
-    constexpr int kSteps = 20;
     const auto target = find(window);
     moveTo(target, from);
     std::this_thread::sleep_for(kHold);
     target.sway.button(Button::left, true);
     try {
-      for (int step = 1; step <= kSteps; ++step) {
+      for (int step = 1; step <= kDragSteps; ++step) {
         std::this_thread::sleep_for(kFrame);
-        const double part = static_cast<double>(step) / kSteps;
+        const double part = static_cast<double>(step) / kDragSteps;
         moveTo(target, {std::lerp(from.x, to.x, part), std::lerp(from.y, to.y, part)});
       }
     } catch (const Problem&) {
@@ -155,6 +152,7 @@ private:
     return target.sway;
   }
 
+  // Until the program knows that it has the keyboard now.
   static constexpr auto kSettle = 100ms;
   std::unique_ptr<Sway> persons_;
   std::unique_ptr<Sway> own_;

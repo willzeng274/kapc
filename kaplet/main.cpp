@@ -63,8 +63,7 @@ private:
   std::vector<std::function<void()>> tasks_;
 };
 
-// Long enough to send the invitation to someone.
-constexpr auto kInvitedFor = std::chrono::hours{1};
+// Systems do not say when someone allows something.
 constexpr auto kLookAtPermissionsEvery = std::chrono::seconds{1};
 
 // macOS asks for the local network by itself, as soon as a program uses it. Whether to be
@@ -157,8 +156,8 @@ bool run(const Wish& wish) {
       }
     }
     if (wish.invites) {
-      each.invite({wish.address.empty() ? name + ".local" : wish.address}, kInvitedFor,
-                  [&](const auto& invitation) {
+      each.invite({wish.address.empty() ? name + ".local" : wish.address},
+                  session::kInvitationIsGoodFor, [&](const auto& invitation) {
                     write("For one computer, and for an hour. Whoever has it can pair:\n\n"
                           "kaplet join " +
                           session::toText(invitation) + "\n");

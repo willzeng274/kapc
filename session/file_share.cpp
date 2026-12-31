@@ -22,7 +22,7 @@ constexpr std::size_t kPart = 262'144; // As in FilePart.
 // Enough waits to be sent that the disk is never too late, and not so much that
 // stopping takes long.
 constexpr std::chrono::duration<double> kReadAhead = 100ms;
-constexpr auto kLookAgainAfter = 1ms;
+constexpr auto kLookAgainAfter = 1ms; // Much less than kReadAhead.
 
 // More that nobody answered are only there to annoy.
 constexpr std::ptrdiff_t kMostOffers = 100;
@@ -63,6 +63,7 @@ std::int64_t changedAt(const fs::path& path) {
 
 // Nothing if it cannot be read, or nobody needs it any more.
 std::optional<net::Hash> hashOf(const fs::path& path, const std::atomic<bool>& isOver) {
+  // A few milliseconds of work, so that it ends soon when nobody needs it any more.
   constexpr std::size_t kAtOnce = 4'000'000;
   std::ifstream file{path, std::ios::binary};
   net::Hasher hasher;
@@ -457,6 +458,7 @@ void FileShare::sendHash(Transfer& transfer, net::Link& link) {
 }
 
 net::Time FileShare::update(net::Link& link, const net::Time now) {
+  // Nobody notices that a file is done so much later.
   constexpr auto kLookAtHashEvery = 20ms;
   auto next = net::Time::max();
   for (const auto& transfer : transfers_) {

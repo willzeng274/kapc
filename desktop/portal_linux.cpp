@@ -28,6 +28,7 @@ constexpr const char* kObject = "/org/freedesktop/portal/desktop";
 constexpr const char* kRemote = "org.freedesktop.portal.RemoteDesktop";
 constexpr const char* kCast = "org.freedesktop.portal.ScreenCast";
 
+// Bits and numbers of the portals.
 constexpr std::uint32_t kKeyboardAndPointer = 1 | 2;
 constexpr std::uint32_t kMonitors = 1;
 constexpr std::uint32_t kPointerInPicture = 2;
@@ -460,7 +461,7 @@ void Portal::scroll(const int right, const int down) {
   constexpr std::uint32_t kHorizontal = 1;
   for (const auto& [axis, steps] : {std::pair{kVertical, down}, std::pair{kHorizontal, right}}) {
     if (steps != 0) {
-      constexpr int kTenths = 10;
+      constexpr int kTenths = 10; // Some portals count in these.
       connection_->tell("NotifyPointerAxisDiscrete", [&](auto* const message) {
         sd_bus_message_append(message, "ui", axis,
                               connection_->scrollsWrong ? kTenths * steps : steps);

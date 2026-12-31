@@ -32,6 +32,7 @@ constexpr auto kAskAfter = 3s;
 constexpr auto kAnswerWithin = 5s;
 
 enum class Kind : std::uint8_t { more = 0, text = 1, binary = 2, close = 8, ping = 9, pong = 10 };
+// RFC 6455, 5.2.
 constexpr unsigned kLast = 0x80;
 constexpr unsigned kMasked = 0x80;
 constexpr std::size_t kMaskSize = 4;
@@ -226,6 +227,7 @@ private:
     if (now < lookAgainAt_) {
       return true;
     }
+    // As in Socket. This is asked for each packet.
     lookAgainAt_ = now + 1s;
     return std::ranges::any_of(ownAddresses(),
                                [&](const auto& raw) { return fromRaw(raw).ip == address.ip; });

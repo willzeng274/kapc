@@ -22,12 +22,12 @@ constexpr auto kWho = static_cast<CGEventField>(73);
 constexpr std::int64_t kTaken = 0x4000;
 constexpr std::int64_t kReturned = 0x8000;
 
-constexpr CGEventMask kWanted = CGEventMaskBit(21) | CGEventMaskBit(kCGEventKeyDown) |
+constexpr CGEventMask kWanted = CGEventMaskBit(kNews) | CGEventMaskBit(kCGEventKeyDown) |
                                 CGEventMaskBit(kCGEventKeyUp) |
                                 CGEventMaskBit(kCGEventFlagsChanged);
 // An app can take a moment until it opens a menu.
 constexpr std::chrono::seconds kAfter{2};
-constexpr CFTimeInterval kLookEvery = 0.5;
+constexpr CFTimeInterval kLookEvery = 0.5; // In seconds. Some times within kAfter.
 
 } // namespace
 

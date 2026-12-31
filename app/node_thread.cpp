@@ -17,8 +17,11 @@
 namespace app {
 namespace {
 
+// After an update the old one can still have it for a moment.
 constexpr auto kWaitForPort = std::chrono::seconds{3};
+// An error of the network that stays would keep a core busy.
 constexpr auto kAfterError = std::chrono::milliseconds{100};
+// Nobody notices that it starts so much later.
 constexpr auto kTryPortEvery = std::chrono::milliseconds{100};
 
 std::unique_ptr<net::Wire> open(const std::uint16_t port) {

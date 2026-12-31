@@ -2,6 +2,7 @@
 
 #include <net/crypto.hpp>
 
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,6 +20,9 @@ struct Invitation {
   std::string relay{}; // Its URL, or empty for the usual one.
   bool operator==(const Invitation&) const = default;
 };
+
+// Enough to send it to someone who has to install kapc first.
+inline constexpr std::chrono::hours kInvitationIsGoodFor{1};
 
 // Every text of one starts with this, also as a link.
 inline constexpr std::string_view kInvitationStart = "kaplet:";

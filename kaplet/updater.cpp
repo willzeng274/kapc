@@ -11,7 +11,9 @@ namespace kaplet {
 
 bool Updater::look(const bool isQuiet, const net::Time now) {
   using namespace std::chrono_literals;
+  // The question is small, and nobody waits for the answer.
   constexpr auto kLookEvery = 1h;
+  // This only looks at a file here.
   constexpr auto kLookIfReplacedEvery = 1min;
   if (looking_.valid() && looking_.wait_for(0s) == std::future_status::ready) {
     try {

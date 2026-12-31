@@ -141,7 +141,7 @@ std::string toPlain(const std::string_view output) {
 std::string describe(const session::Order& order, const std::optional<std::uint64_t> from) {
   // A long output is shown from both ends, because the reason of a mistake can be at either.
   constexpr std::size_t kEnd = 8'000;
-  constexpr std::size_t kMost = 2 * kEnd;
+  constexpr std::size_t kMost = 2 * kEnd; // Both ends.
   const std::string_view output{order.output};
   const auto end = order.from + output.size();
   auto next = end;

@@ -22,13 +22,14 @@ constexpr std::size_t kAddressSize = sizeof(Address::ip);
 constexpr std::array kPrefix{std::byte{0xFD}, std::byte{'k'}, std::byte{'a'}, std::byte{'p'}};
 // A relay has no ports, but an address needs one.
 constexpr std::uint16_t kPort = 1;
-constexpr std::size_t kMostArrived = 1024;
+constexpr std::size_t kMostArrived = 1024; // Nobody took them for long, and memory is not endless.
 
 // A way that is not clearly faster is no shorter one, for example a VPN that has a relay itself.
 constexpr int kFaster = 2;
 // One bad moment of the Wi-Fi says little, so it is tried again, but less and less often.
 constexpr auto kTryNearerAtFirst = 30s;
 constexpr auto kTryNearerAtLeastEvery = 10min;
+// The same for a lost connection to the relay. Someone who uses it does not wait for long.
 constexpr auto kTryAgainAtFirst = 1s;
 constexpr auto kTryAgainAtLeastEvery = 30s;
 constexpr auto kTryAgainWhileUsed = 5s;

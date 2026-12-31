@@ -20,8 +20,8 @@
 namespace session {
 namespace {
 
-constexpr std::size_t kLongestWhy = 500;
-constexpr double kWhole = 65536; // As places are sent.
+constexpr std::size_t kLongestWhy = 500; // Some sentences.
+constexpr double kWhole = 65536;         // As places are sent.
 // More than that only comes from someone who does not wait for answers.
 constexpr std::size_t kMostWaiting = 32;
 
@@ -298,10 +298,13 @@ public:
   }
 
 private:
+  // So little is lost if something else gets the keyboard in the middle.
   static constexpr std::size_t kAtOnce = 20;
+  // An app that is not done by then has hung, or does not do it.
   static constexpr auto kPatience = std::chrono::milliseconds{1000};
+  // An app that is busy says for a moment that nothing has the keyboard.
   static constexpr auto kHesitation = std::chrono::milliseconds{300};
-  static constexpr auto kLookEvery = std::chrono::milliseconds{5};
+  static constexpr auto kLookEvery = std::chrono::milliseconds{5}; // Less than a picture.
 
   // So many letters of UTF-8 further.
   static std::size_t after(const std::string& text, std::size_t at, std::size_t letters) {

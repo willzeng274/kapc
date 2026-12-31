@@ -14,8 +14,9 @@
 namespace net {
 namespace {
 
+// As much as TLS puts into one piece.
 constexpr std::size_t kPart = 16'384;
-constexpr int kBacklog = 16;
+constexpr int kBacklog = 16; // A page in a browser opens six connections at once.
 
 #ifdef _WIN32
 bool isBusy(const int error) {

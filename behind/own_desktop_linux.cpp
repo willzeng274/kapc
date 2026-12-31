@@ -189,6 +189,7 @@ OwnDesktop::OwnDesktop() {
     execlp("sway", "sway", "--unsupported-gpu", "--config", config.c_str(), nullptr);
     _exit(EXIT_FAILURE);
   }
+  // A computer that has just started is slow. Without an answer it would wait forever.
   constexpr auto kPatience = 10s;
   for (const auto end = std::chrono::steady_clock::now() + kPatience;
        process_ > 0 && std::chrono::steady_clock::now() < end;) {
@@ -199,7 +200,7 @@ OwnDesktop::OwnDesktop() {
       process_ = 0;
       break;
     }
-    std::this_thread::sleep_for(20ms);
+    std::this_thread::sleep_for(20ms); // Starting takes longer than that anyway.
   }
   const bool isMissing = process_ == 0;
   if (process_ > 0) {

@@ -23,7 +23,7 @@ constexpr std::byte kDataPacket{2};
 
 // Unanswered handshake messages are repeated, each time after twice as long.
 constexpr auto kFirstRepeat = 250ms;
-constexpr auto kGiveUp = 10s;
+constexpr auto kGiveUp = 10s; // Five repeats. Half and twice as long are as good.
 
 // Anyone can call. More at once than this is not a real user.
 constexpr std::size_t kMostAnswering = 32;

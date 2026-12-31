@@ -16,6 +16,7 @@ video::Size size(const std::uint32_t width, const std::uint32_t height) {
   return {static_cast<int>(width), static_cast<int>(height)};
 }
 
+// They are shown as numbers for each second.
 constexpr auto kMeasured = std::chrono::seconds{1};
 
 } // namespace

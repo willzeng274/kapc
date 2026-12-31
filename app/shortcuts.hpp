@@ -24,7 +24,7 @@ enum class Action : std::uint8_t {
   end,
   clipboard,
 };
-inline constexpr std::size_t kActions = 8;
+inline constexpr std::size_t kActions = static_cast<std::size_t>(Action::clipboard) + 1;
 
 enum class Modifier : std::uint8_t { shift = 1, control = 2, option = 4, command = 8 };
 using Modifiers = std::uint8_t; // Several of them.

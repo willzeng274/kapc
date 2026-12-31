@@ -13,8 +13,8 @@ constexpr auto kQuiet = 1500ms;
 constexpr int kNarrow = 2000;
 // From here on people notice that the mouse is late.
 constexpr auto kLate = 250ms;
-constexpr auto kLasts = 1s;
-constexpr auto kStays = 2s;
+constexpr auto kLasts = 1s; // A short one is over before anyone has read it.
+constexpr auto kStays = 2s; // Long enough to read it.
 
 int rounded(const int number, const int step) {
   return std::max((number + step / 2) / step, 1) * step;

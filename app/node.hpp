@@ -25,6 +25,7 @@
 
 namespace app {
 
+// Nobody has registered it with IANA.
 inline constexpr std::uint16_t kPort = 48650;
 
 enum class Stage : std::uint8_t {

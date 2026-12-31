@@ -34,7 +34,7 @@ constexpr auto kPublishAtMostEvery = 16ms;
 constexpr auto kPublishEvery = 500ms;
 // Nobody watches those of a connection that is not used.
 constexpr auto kPublishIdleEvery = 5s;
-constexpr std::size_t kMostAddresses = 8;
+constexpr std::size_t kMostAddresses = 8; // More than a computer has networks.
 // What routers and servers answer. Both computers should know it at about the same time.
 constexpr auto kLookOutsideEvery = 100ms;
 
@@ -99,7 +99,7 @@ std::string_view nameOf(const Path path) {
 
 std::string idOf(const net::Key& key) {
   constexpr std::string_view kDigits = "0123456789abcdef";
-  constexpr std::size_t kBytes = 4;
+  constexpr std::size_t kBytes = 4; // Enough to tell a few computers apart in the journal.
   std::string id;
   for (std::size_t at = 0; at < kBytes; ++at) {
     const auto byte = std::to_integer<unsigned>(key[at]);
@@ -1787,7 +1787,7 @@ std::vector<Computer> Node::describe() {
 }
 
 Time Node::noteUse(const Time now) {
-  constexpr auto kNoteEvery = 1s;
+  constexpr auto kNoteEvery = 1s; // Enough to see later when it was slow.
   if (now < noteAt_) {
     return noteAt_;
   }

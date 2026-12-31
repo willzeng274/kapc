@@ -33,6 +33,7 @@ public:
 
   // Waits while nobody takes it, and so does the command. False once it should end.
   bool add(const std::string_view text) {
+    // More than what is sent in a second on most networks, so the command seldom waits.
     constexpr std::size_t kMost = 1 << 20;
     {
       std::unique_lock lock{mutex_};

@@ -11,8 +11,8 @@ namespace {
 // Base 64 for addresses, from RFC 4648. Nothing in it has to be escaped anywhere.
 constexpr std::string_view kDigits =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-constexpr unsigned kBitsInDigit = 6;
-constexpr unsigned kBitsInByte = 8;
+constexpr unsigned kBitsInDigit = 6; // 64 digits.
+constexpr unsigned kBitsInByte = 8;  // As everywhere.
 
 // Takes numbers of some bits, and gives numbers of some others.
 template <typename Give> class Regroup {

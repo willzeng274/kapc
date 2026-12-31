@@ -15,7 +15,7 @@ Hash promiseOf(const Nonce& callers) {
 }
 
 std::string pairingCode(const Hash& transcript, const Nonce& callers, const Nonce& answerers) {
-  constexpr std::uint64_t kCodes = 1'000'000;
+  constexpr std::uint64_t kCodes = 1'000'000; // Six digits.
   Bytes nonces{callers.begin(), callers.end()};
   nonces.insert(nonces.end(), answerers.begin(), answerers.end());
   const auto mixed = hash(transcript, nonces);

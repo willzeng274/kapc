@@ -109,7 +109,7 @@ Hash Hasher::finish() {
 }
 
 bool isSignedBy(const Key& signer, const ByteView text, const ByteView signature) {
-  constexpr std::size_t kSignatureSize = 64;
+  constexpr std::size_t kSignatureSize = 64; // Of Ed25519.
   return signature.size() == kSignatureSize &&
          crypto_ed25519_check(raw(signature), raw(signer), raw(text), text.size()) == 0;
 }

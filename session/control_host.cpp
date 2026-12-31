@@ -20,7 +20,7 @@ constexpr auto kCheckInterval = kInputLimit / 4;
 constexpr auto kSettle = std::chrono::milliseconds{30};
 // A person is slower than this before a click, and does not have to wait.
 constexpr double kJump = 10;
-constexpr std::size_t kMostLater = 256;
+constexpr std::size_t kMostLater = 256; // More than anyone types while this waits.
 
 template <typename... Messages> bool isOneOf(const net::ByteView message) {
   return (kapb::decode<Messages>(message).has_value() || ...);
@@ -220,8 +220,8 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
   }
   if (const auto move = kapb::decode<MoveBy>(message)) {
     if (injector_) {
-      constexpr double kPart = 256;
-      place_.reset(); // Only the program that holds it knows.
+      constexpr double kPart = 256; // Of a pixel, as they are sent.
+      place_.reset();               // Only the program that holds it knows.
       movedAt_ = now;
       injector_->moveBy(move->right / kPart, move->down / kPart);
     }

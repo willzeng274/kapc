@@ -21,8 +21,8 @@ constexpr auto kLookEvery = 50ms;
 constexpr auto kFollowEvery = 16ms;
 // The system takes a moment to put it where it should be.
 constexpr auto kSettle = 100ms;
-constexpr double kSamePlace = 2;
-constexpr std::size_t kLongestName = 100;
+constexpr double kSamePlace = 2;          // Pixels. Systems round.
+constexpr std::size_t kLongestName = 100; // A line.
 
 bool isSeeThrough(const desktop::Pointer& pointer) {
   return std::ranges::all_of(pointer.pixels, [](const auto pixel) { return pixel >> 24 == 0; });

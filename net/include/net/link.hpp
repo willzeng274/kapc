@@ -24,7 +24,7 @@ inline constexpr std::size_t kAddressing = 1 + sizeof(std::uint32_t);
 // Messages in one stream arrive in order. Streams do not wait for each other,
 // and the first ones are sent first.
 enum class Stream : std::uint8_t { input, control, video, bulk };
-inline constexpr std::size_t kStreams = 4;
+inline constexpr std::size_t kStreams = static_cast<std::size_t>(Stream::bulk) + 1;
 
 struct MessageReceived {
   Stream stream{};

@@ -18,7 +18,7 @@ using namespace std::chrono_literals;
 using Frame = std::array<float, kSamplesInPacket>;
 using Clock = std::chrono::steady_clock;
 
-constexpr auto kFrameTime = 10ms;
+constexpr auto kFrameTime = 10ms; // The echo filter wants it so.
 // More than that is not worth waiting for. The clocks of two devices are never the same.
 constexpr std::size_t kMostWaiting = 6 * kSamplesInPacket;
 constexpr std::size_t kMostUnsent = 10; // Packets, while the network is busy.
@@ -203,7 +203,7 @@ struct Call::State {
 
   // The speaker says when it is time for more. Without one, this does.
   void onTick() {
-    constexpr auto kLate = 200ms;
+    constexpr auto kLate = 200ms; // More than any speaker asks for at once.
     {
       const std::scoped_lock lock{mutex};
       if (Clock::now() - playedAt > kLate) {
@@ -303,8 +303,8 @@ float Call::loudest() {
 Device ring(const std::function<Device(Fill)>& speaker) {
   static constexpr std::array kNotes{659.3, 880.0}; // In Hz, one after the other.
   constexpr double kNote = 0.35;                    // In seconds.
-  constexpr double kAgainAfter = 2.4;
-  constexpr double kLoud = 0.14;
+  constexpr double kAgainAfter = 2.4;               // Mostly a pause.
+  constexpr double kLoud = 0.14;                    // Of 1, which hurts with headphones.
   return speaker([at = std::size_t{}](const std::span<float> samples) mutable {
     for (std::size_t place = 0; place + 1 < samples.size(); place += kChannels, ++at) {
       const double time = std::fmod(static_cast<double>(at) / kRate, kAgainAfter);

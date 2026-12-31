@@ -17,6 +17,7 @@ struct MouseHold::State {
   std::thread thread{};
 
   void run(const int x, const int y) const {
+    // Several times for each picture, so that nobody sees the pointer move away.
     constexpr std::chrono::milliseconds kLookEvery{4};
     const std::unique_ptr<Display, int (*)(Display*)> display{XOpenDisplay(nullptr),
                                                               &XCloseDisplay};

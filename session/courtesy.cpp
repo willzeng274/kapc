@@ -7,7 +7,7 @@ namespace {
 
 using namespace std::chrono_literals;
 
-constexpr auto kLookEvery = 100ms;
+constexpr auto kLookEvery = 100ms; // Faster than someone moves from the mouse to a key.
 // Someone who is away for so long does not come back to the middle of a word.
 constexpr auto kAway = 60s;
 // Whoever used a window just now still does.

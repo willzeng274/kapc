@@ -10,8 +10,8 @@ namespace {
 
 // Of the edge of the screen, or of whatever the system has there.
 constexpr int kFromEdge = 10;
-constexpr int kBetweenRows = 6;
-constexpr int kAroundPicture = 32;
+constexpr int kBetweenRows = 6;    // A bit less, so that they look like they belong together.
+constexpr int kAroundPicture = 32; // So that it still looks like a window over others.
 
 } // namespace
 
