@@ -297,8 +297,7 @@ void openSettings(NSString* const page) {
   [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:address]];
 }
 
-// There is no function for this. A packet to everyone fails with this error, and with
-// no other while there is a network.
+// There is no function for this. Without the permission a packet to everyone fails with this error.
 bool mayUseNetwork(const ifaddrs& network) {
   const int descriptor = ::socket(AF_INET6, SOCK_DGRAM, 0);
   const unsigned index = if_nametoindex(network.ifa_name);
@@ -317,21 +316,25 @@ bool mayUseNetwork(const ifaddrs& network) {
   return !isBlocked;
 }
 
+// The permission is for all networks, so one that works is enough. A single one can also refuse for
+// a moment, for example while it connects.
 bool mayUseLocalNetwork() {
   ifaddrs* all = nullptr;
   if (getifaddrs(&all) != 0) {
     return true;
   }
   constexpr unsigned kNeeded = IFF_UP | IFF_RUNNING | IFF_BROADCAST | IFF_MULTICAST;
-  bool may = true;
-  for (const auto* each = all; each != nullptr && may; each = each->ifa_next) {
+  bool isAny = false;
+  bool may = false;
+  for (const auto* each = all; each != nullptr && !may; each = each->ifa_next) {
     if (each->ifa_addr != nullptr && each->ifa_addr->sa_family == AF_INET6 &&
         (each->ifa_flags & kNeeded) == kNeeded) {
+      isAny = true;
       may = mayUseNetwork(*each);
     }
   }
   freeifaddrs(all);
-  return may;
+  return may || !isAny;
 }
 
 } // namespace
