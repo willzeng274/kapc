@@ -6,7 +6,8 @@
 It has the same networks as networks.py, made worse in the router by Linux itself. In each of them
 text scrolls on the computer that is used for a while, and someone moves the mouse and types there.
 
-  pictures    each second, the usual one and the worst
+  start       pictures each second while the rate is not known yet, on average
+  pictures    each second after that, the usual one and the worst
   old         how long ago a picture was drawn when it is there, read from the picture itself
   detail      how much of the edges of letters is left while they move. Whole pictures have 100%
   still       how close the last picture is to the real screen 3 seconds after it stopped. Text
@@ -39,7 +40,7 @@ from PIL import Image, ImageChops, ImageStat
 from screen import BITS, SQUARE, WIDTH, milliseconds
 
 MOVES_FOR = 45  # Seconds
-SETTLES_IN = 8  # Until the rate is found. What happens before is not counted.
+SETTLES_IN = 8  # Until the rate is found.
 WORDS = "the quick brown fox jumps over the lazy dog while packets get lost on the way".split()
 
 
@@ -167,6 +168,7 @@ def attempt(case: Case, programs: pathlib.Path, relay: pathlib.Path) -> str:
         go.touch()
         wait(log.exists, 10)
         began = time.monotonic()
+        at_first = len(seconds_in(journal))
         time.sleep(SETTLES_IN)
         before = len(seconds_in(journal))
         change = threading.Timer(4, case.during, [world])
@@ -191,7 +193,9 @@ def attempt(case: Case, programs: pathlib.Path, relay: pathlib.Path) -> str:
                     ages.append(late)
                 details.append(edges(picture))
                 widths.append(width)
-        seconds = seconds_in(journal)[before:]
+        all_seconds = seconds_in(journal)
+        start = statistics.fmean(each["pictures"] for each in all_seconds[at_first:before])
+        seconds = all_seconds[before:]
         change.join()
         time.sleep(max(began + MOVES_FOR + 3 - time.monotonic(), 0))
         last = see(world, device)
@@ -216,7 +220,7 @@ def attempt(case: Case, programs: pathlib.Path, relay: pathlib.Path) -> str:
                       for x, y, _ in sent)
         pictures = [each["pictures"] for each in seconds]
         rate = usual([each["picture_kbps"] for each in seconds]) / 1000
-        return (f"pictures {usual(pictures):2.0f} (worst {min(pictures, default=0):2.0f})  "
+        return (f"start {start:2.0f}  pictures {usual(pictures):2.0f} (worst {min(pictures, default=0):2.0f})  "
                 f"old {usual(ages):4.0f} ms (90% {most(ages):4.0f})  "
                 f"detail {100 * usual(details) / edges(real):3.0f}%  still {still:2.0f} dB  "
                 f"input {usual(inputs):3.0f} ms (90% {most(inputs):3.0f})  "
