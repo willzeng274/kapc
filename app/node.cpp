@@ -182,6 +182,7 @@ Node::Node(std::unique_ptr<net::Wire> wire, Settings settings, Talks talks, Part
              .linkTo = [this](const net::Key& key) { return linkTo(key); },
              .onNews = [this](const auto news, const net::Key& key) { tellNews(news, key); },
              .devices = parts_.callDevices}} {
+  std::erase_if(settings_.known, [&](const Known& known) { return known.key == own_; });
   endpoint_.beFoundAs(settings_.name);
   for (auto& [key, talk] : talks) {
     chats_.emplace(key, session::Chat{std::move(talk)});
@@ -326,6 +327,10 @@ void Node::offer(const Peer& peer) {
 }
 
 void Node::join(const session::Invitation& invitation) {
+  if (invitation.key == own_) { // It stays good for whoever it is meant for.
+    parts_.onNotice({Notice::What::itself, own_});
+    return;
+  }
   callHosts({}, invitation.key, invitation.addresses, true);
   calls_.back()->secret = invitation.secret;
 }
@@ -1239,6 +1244,13 @@ void Node::onConnected(const net::Connected& connected) {
     introduced = (*call)->introduced;
     hosts = (*call)->hosts;
     calls_.erase(call);
+  }
+  if (connected.other == own_) { // Such as someone who typed the address of this computer.
+    endpoint_.close(connected.id);
+    if (connected.weCalled) {
+      parts_.onNotice({Notice::What::itself, own_});
+    }
+    return;
   }
   auto* const link = endpoint_.link(connected.id);
   if (link == nullptr) {

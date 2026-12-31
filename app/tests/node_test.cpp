@@ -1049,6 +1049,25 @@ TEST_CASE("an invitation pairs without a code, and allows nothing yet") {
   CHECK(!two.laptop.controlled);
 }
 
+TEST_CASE("a computer never pairs with itself") {
+  Two two;
+  session::Invitation invitation;
+  two.desk.node().invite({two.desk.address()}, 60s, [&](const auto& made) { invitation = made; });
+  SUBCASE("with its own invitation, which is still good for another one") {
+    two.desk.node().join(invitation);
+    CHECK(two.desk.wasTold(Notice::What::itself));
+    static_cast<void>(two.world.runUntil([] { return false; }, 5s));
+    CHECK(two.desk.settings.known.empty());
+    two.laptop.node().join(invitation);
+    CHECK(two.eventually([&] { return two.areConnected(); }));
+  }
+  SUBCASE("at its own address") {
+    two.desk.node().pair(two.desk.address());
+    CHECK(two.eventually([&] { return two.desk.wasTold(Notice::What::itself); }));
+    CHECK(two.desk.settings.known.empty());
+  }
+}
+
 TEST_CASE("an invitation ends, and only works for who made it") {
   Two two;
   session::Invitation invitation;

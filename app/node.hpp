@@ -119,6 +119,7 @@ struct Notice {
   enum class What : std::uint8_t {
     noAnswer,
     notPaired, // Another code, or the other person did not want to.
+    itself,    // Someone tried to add this computer on itself.
     forgotten, // By the other computer, so this one did the same.
     refused,   // We may not use the other computer.
     ended,     // We did, until someone ended it there.

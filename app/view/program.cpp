@@ -38,6 +38,8 @@ QString toText(const app::Notice& notice) {
   switch (notice.what) {
   case app::Notice::What::noAnswer:
     return Program::tr("%1 is not answering. Check that kapc is open there.").arg(name);
+  case app::Notice::What::itself:
+    return "That is this computer. Open the invitation on the other one.";
   case app::Notice::What::notPaired:
     return Program::tr("%1 was not paired. The code was wrong, or pairing was cancelled.")
         .arg(name.isEmpty() ? Program::tr("The device") : name);

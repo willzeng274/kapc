@@ -33,6 +33,8 @@ std::string textOf(const Notice::What what) {
     return "does not answer";
   case Notice::What::notPaired:
     return "was not paired";
+  case Notice::What::itself:
+    return "is this computer. Use the invitation on the other one";
   case Notice::What::forgotten:
     return "is not paired with this computer any more";
   case Notice::What::refused:
