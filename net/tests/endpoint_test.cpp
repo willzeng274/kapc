@@ -83,7 +83,8 @@ TEST_CASE("Tailscale may have the port for what this computer sends to itself, b
     ::getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &size);
     return std::pair{works ? descriptor : net::kNoDescriptor, ntohs(address.sin_port)};
   };
-  const auto [before, port] = bindLocal(0);
+  const auto port = net::Socket::open(0)->port(); // Nobody else has this one.
+  const auto before = bindLocal(port).first;
   REQUIRE(before != net::kNoDescriptor);
   CHECK(net::Socket::open(port));
   net::closeDescriptor(before);
@@ -178,8 +179,12 @@ TEST_CASE("computers on the same network find each other") {
   CHECK(!looking.run(Clock::now() + 50ms));
 
   waiting.beFoundAs("Desk");
-  looking.look(waiting.port());
-  const auto found = next<net::Found>(looking, waiting);
+  // A question can get lost, so kapc asks again and again too.
+  std::optional<net::Found> found;
+  for (int time = 0; time < 5 && !found; ++time) {
+    looking.look(waiting.port());
+    found = next<net::Found>(looking, waiting);
+  }
   REQUIRE(found);
   CHECK(found->name == "Desk");
   CHECK(found->key == key.open);
