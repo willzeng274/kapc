@@ -297,8 +297,10 @@ struct Link::State {
     }
     auto sealed = seal(text);
     trial.sent(sealed.size(), now);
-    sent.emplace(nextNumber - 1,
-                 SentPacket{.sent = now, .size = sealed.size(), .isTrial = true, .pieces = {}});
+    sent.emplace(
+        nextNumber - 1,
+        SentPacket{
+            .sent = now, .size = sealed.size(), .isTrial = true, .pieces = {}, .report = {}});
     ++statistics.packetsSent;
     lastSent = now;
     return sealed;
