@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -67,6 +68,20 @@ struct Pair {
   bool shows(const std::vector<std::uint32_t>& expected) {
     const std::scoped_lock lock{mutex};
     return seen && looksLike(*seen, expected);
+  }
+  // In decibels. Text looks clean from about 35.
+  double sharpness(const std::vector<std::uint32_t>& expected) {
+    const std::scoped_lock lock{mutex};
+    const auto actual = seen ? toPixels(*seen) : std::vector<std::uint32_t>{};
+    if (actual.size() != expected.size()) {
+      return 0;
+    }
+    double sum = 0;
+    for (std::size_t at = 0; at < actual.size(); ++at) {
+      const double off = static_cast<double>(actual[at] >> 8 & 0xFF) - (expected[at] >> 8 & 0xFF);
+      sum += off * off;
+    }
+    return 10 * std::log10(255 * 255 / (sum / static_cast<double>(actual.size()) + 0.1));
   }
   Size size() {
     const std::scoped_lock lock{mutex};
@@ -188,6 +203,28 @@ TEST_CASE("what does not move is shown as large as it is, however slow the netwo
     gotSmaller |= pair.size() != large;
   }
   CHECK(!gotSmaller);
+}
+
+TEST_CASE("text stays sharp while someone types on a slow network") {
+  const Size large{1280, 720};
+  std::minstd_rand random{1};
+  std::vector<std::uint32_t> page(static_cast<std::size_t>(large.width) * large.height);
+  std::ranges::generate(page, [&] { return random() % 4 == 0 ? 0xFF202428 : 0xFFFFFFFF; });
+  Pair pair;
+  pair.bytesPerSecond = 0.7e6 / 8;
+  pair.sender.hurry(true);
+  for (int letter = 0; letter < 40; ++letter) {
+    std::fill_n(page.begin() + std::ptrdiff_t{letter} * 9, 6, 0xFF0040C0);
+    pair.sender.show(fromPixels(page, large));
+    pair.run(150ms);
+  }
+  CHECK(pair.size() == large);
+  // Some systems give the same picture again and again.
+  for (int same = 0; same < 200; ++same) {
+    pair.sender.show(fromPixels(page, large));
+    pair.run(33ms);
+  }
+  CHECK(pair.runUntil([&] { return pair.size() == large && pair.sharpness(page) > 30; }));
 }
 
 TEST_CASE("a lost frame is noticed, and a whole one makes up for it") {

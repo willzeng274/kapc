@@ -99,6 +99,7 @@ struct Sender::State {
   Clock::time_point newEncodedAt;
   std::optional<Clock::time_point> firstAt;
   Clock::time_point shownAt;
+  double shownLately{}; // How many until then. Halves in a second.
   Clock::time_point encodedAt;
   Clock::time_point tryAgainAt;
   bool wantsWhole{};
@@ -127,13 +128,21 @@ struct Sender::State {
     return Clock::duration{1s} / quality.perSecond;
   }
 
+  // Lately. An average whose weights halve in a second.
+  [[nodiscard]] double shownPerSecond() const {
+    const std::chrono::duration<double> since = Clock::now() - shownAt;
+    return shownLately * std::exp2(-since.count()) * std::numbers::ln2;
+  }
+
   [[nodiscard]] double scaleFor(const Size size) const {
     const double fits = fit(size);
     if (isStill) {
       return fits;
     }
     const double pixels = static_cast<double>(size.width) * size.height;
-    const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew;
+    // Of a few pictures a second each may take more, for example while someone types.
+    const double share = std::min(shownPerSecond() / quality.leastPerSecond, 1.0);
+    const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew * share;
     const bool mayGrow = Clock::now() >= growsAfter;
     for (const double part : kSizes) {
       const double wanted = part * fits;
@@ -293,8 +302,9 @@ struct Sender::State {
       if (wasNew) {
         spent += bytes;
         moved += frame->whole ? 0 : bytes;
-        isSharp = !frame->whole && spent < rate * kNotSharpFrom;
+        isSharp = spent < rate * kNotSharpFrom;
       }
+      isSharp &= !frame->whole; // Also one of a picture that was shown before, but smaller.
       const double room = rate * kSharpenFaster / quality.perSecond;
       small = wasNew || bytes > room * kNothingLeft ? 0 : small + 1;
       made = Made{std::move(*frame), shown};
@@ -356,7 +366,13 @@ void Sender::show(Picture picture) {
     state_->newSince = Clock::now();
   }
   state_->isNew = true;
-  state_->shownAt = Clock::now();
+  const auto now = Clock::now();
+  const std::chrono::duration<double> since = now - state_->shownAt;
+  // Before the first one nobody knows whether something moves, so it could.
+  state_->shownLately = state_->shownAt == Clock::time_point{}
+                            ? state_->quality.leastPerSecond / std::numbers::ln2
+                            : state_->shownLately * std::exp2(-since.count()) + 1;
+  state_->shownAt = now;
   state_->changed.notify_one();
 }
 
