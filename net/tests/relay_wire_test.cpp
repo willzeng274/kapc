@@ -62,7 +62,7 @@ public:
   std::atomic<bool> hangsUp{};        // On everyone, once.
   std::atomic<bool> forgets{};        // Everyone who is there, without a word to them, once.
   std::atomic<const char*> refusal{}; // For everyone who comes, if any.
-  std::string near{};                 // What it says about a shorter way.
+  std::string nearby{};               // What it says about a shorter way.
   bool isNearFaster{true};
   std::atomic<int> joined{};
 
@@ -127,12 +127,12 @@ private:
       sockaddr_storage from{};
       socklen_t size = sizeof(from);
       ::getpeername(guest.socket, reinterpret_cast<sockaddr*>(&from), &size);
-      if (!near.empty() && isNearFaster && net::isLoopback(net::fromRaw(from))) {
+      if (!nearby.empty() && isNearFaster && net::isLoopback(net::fromRaw(from))) {
         std::this_thread::sleep_for(
             500ms); // As through the internet, and long enough for a busy computer.
       }
       send(guest, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
-                      (near.empty() ? "" : "Kapc-Near: " + near + "\r\n") + "\r\n");
+                      (nearby.empty() ? "" : "Kapc-Near: " + nearby + "\r\n") + "\r\n");
     }
     while (guest.isOpen && guest.arrived.size() >= 2) {
       const auto at = [&](const std::size_t place) {
@@ -182,18 +182,6 @@ private:
   std::atomic<bool> stopping_{};
   std::thread thread_;
 };
-
-// Only addresses of a private network are tried, and this computer has one if it is in any.
-std::optional<std::string> ownAddress(const std::uint16_t port) {
-  for (const auto& raw : net::ownAddresses()) {
-    auto address = net::fromRaw(raw);
-    if (raw.ss_family == AF_INET && net::isPrivate(address)) {
-      address.port = port;
-      return net::toString(address);
-    }
-  }
-  return std::nullopt;
-}
 
 net::RelayWire wireTo(const std::string& url) {
   auto socket = net::Socket::open(0);
@@ -300,6 +288,18 @@ TEST_CASE("a computer can go to another relay") {
 }
 
 #ifndef _WIN32 // Which does not try it.
+// Only addresses of a private network are tried, and this computer has one if it is in any.
+static std::optional<std::string> ownAddress(const std::uint16_t port) {
+  for (const auto& raw : net::ownAddresses()) {
+    auto address = net::fromRaw(raw);
+    if (raw.ss_family == AF_INET && net::isPrivate(address)) {
+      address.port = port;
+      return net::toString(address);
+    }
+  }
+  return std::nullopt;
+}
+
 TEST_CASE("a computer near the relay takes the short way, and the usual one when that ends") {
   Relay relay;
   auto home = wireTo(relay.url);
@@ -323,11 +323,11 @@ TEST_CASE("a computer near the relay takes the short way, and the usual one when
   };
 
   SUBCASE("it is the same relay") {
-    const auto near = ownAddress(relay.port);
-    if (!near) {
+    const auto nearby = ownAddress(relay.port);
+    if (!nearby) {
       return;
     }
-    relay.near = "http://" + *near;
+    relay.nearby = "http://" + *nearby;
     home.beCalled(true);
     CHECK(waitUntil([&] { return relay.joined == 2; }));
     CHECK(passes());
@@ -337,19 +337,19 @@ TEST_CASE("a computer near the relay takes the short way, and the usual one when
   }
   SUBCASE("it is the same relay, but not faster there") {
     relay.isNearFaster = false;
-    relay.near = "http://" + ownAddress(relay.port).value_or("192.168.255.254:9");
+    relay.nearby = "http://" + ownAddress(relay.port).value_or("192.168.255.254:9");
     home.beCalled(true);
     CHECK(passes());
     CHECK(relay.joined == 2);
   }
   SUBCASE("nobody is there") {
-    relay.near = "http://192.168.255.254:9";
+    relay.nearby = "http://192.168.255.254:9";
     home.beCalled(true);
     CHECK(passes());
     CHECK(relay.joined == 2); // One for each computer.
   }
   SUBCASE("it is not in a private network") {
-    relay.near = "http://203.0.113.7:80";
+    relay.nearby = "http://203.0.113.7:80";
     home.beCalled(true);
     CHECK(passes());
     CHECK(relay.joined == 2);
