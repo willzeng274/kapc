@@ -102,7 +102,6 @@ private:
   Time carriedSince_{};
   double lately_{}; // The same, over a longer time.
   double latelyBefore_{};
-  Time latelySince_;
   // From time to time less is sent, to see whether the queue is only ours by now.
   Time tryAt_{};
   std::optional<double> rateBefore_{}; // While that is tried.

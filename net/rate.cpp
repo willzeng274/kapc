@@ -27,10 +27,11 @@ constexpr double kMost = perSecond(500);
 constexpr auto kWindow = 150ms;
 constexpr auto kArrivingWindow = 50ms;
 
-// A queue that is still there after a while is ours. One that builds up fast is
-// not worth waiting for. In between is what Wi-Fi does by itself.
+// A queue that is still there after a while is ours. One that already takes long is not worth
+// waiting for. In between is what Wi-Fi does by itself.
 constexpr auto kStandingFor = 120ms;
 constexpr auto kStanding = 10ms;
+constexpr auto kLongWait = 60ms;
 // Busy Wi-Fi pauses again and again. A queue that no packet escaped for this long, over
 // several pauses, is not only one of them.
 constexpr auto kLongStandingFor = 400ms;
@@ -41,19 +42,14 @@ constexpr auto kLongStandingFor = 400ms;
 constexpr auto kMostlyStanding = 16ms;
 // Of fewer packets nobody knows what is usual.
 constexpr std::size_t kEnoughForUsual = 10;
-constexpr auto kSuddenFor = 30ms;
-constexpr auto kSudden = 40ms;
 // When nothing arrived for this long the network paused, as Wi-Fi does. What was
 // held back then says nothing about how fast it is.
 constexpr auto kPause = 40ms;
 
 // A queue that is still there with this much of the rate is someone else's.
 constexpr double kLess = 0.5;
-// Unless it only takes a moment to empty. Then clearly more arrives than is sent.
-constexpr double kDraining = 1.2;
-constexpr auto kDrainWindow = 400ms;
-// While the queue of someone else grows, nearly all that is sent still arrives. When less than
-// this does, the network itself got slow.
+// While it grows, nearly all that is sent still arrives. When less than this does, the network
+// itself got slow. And when that much less is sent than arrives, the queue is on its way out.
 constexpr double kKeepsUp = 0.8;
 // Then the delay says nothing about what we send. But when as much as may be on its way
 // is, and less than this much of the rate arrives, that is all that the network carries.
@@ -65,15 +61,12 @@ constexpr auto kTryFor = 300ms;
 
 // Google Congestion Control uses the same 0.85.
 constexpr double kAfterQueue = 0.85;
-constexpr double kAfterSomeLost = 0.9;
 // Little arrives during a pause of the network, and that is not how fast it is. If it
 // really got that slow, the next steps down follow soon.
 constexpr double kMostAtOnce = 0.5;
 // What was carried lately is a better sign than some delay, which Wi-Fi has by itself. So a delay
 // alone, if it is not long, does not lead below this share of it.
-constexpr auto kLately = 5s; // Or twice as long.
 constexpr double kOfLately = 0.5;
-constexpr auto kLongWait = 60ms;
 // Wi-Fi loses packets without being full. So only losses count that are this much
 // more than twice the usual ones. With many, only what arrived was not too much.
 constexpr double kSomeLost = 0.02;
@@ -86,20 +79,19 @@ constexpr double kMostUsual = 0.05;
 // than kWindow, because that can be one burst of a fast connection.
 constexpr std::size_t kEnoughToCountLosses = 250;
 
-// Steps up, at most once per kStep. Fast until the limit is known, careful near
-// it, and faster again once it turns out to have moved.
+// Steps up, at most once per kStep. Fast until the limit is known, careful when it is near, which
+// is within this share of it, and a bit faster again once it turns out to have moved.
 constexpr auto kStep = 50ms;
 constexpr double kStepUnknown = 1.25;
 constexpr double kStepBelow = 1.1;
 constexpr double kStepNear = 1.01;
 constexpr double kStepAbove = 1.04;
-constexpr double kNearFrom = 0.9;
-constexpr double kNearTo = 1.1;
+constexpr double kNear = 0.1;
 // Only grow while enough of the rate is used. Otherwise nothing was tested. A video
 // encoder that may use all of it often makes half of that.
 constexpr double kUsed = 0.4;
 
-// Routes change, so the shortest trip is forgotten after one or two of these.
+// Networks change, so what was measured is forgotten after one or two of these.
 constexpr auto kPeriod = 10s;
 
 // How much faster than the rate a frame goes out, so that the end of it is not
@@ -116,8 +108,7 @@ constexpr auto kExtraOnTheWay = 40ms;
 } // namespace
 
 Rate::Rate(const Time now)
-    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, slowedAt_{now}, latelySince_{now},
-      periodStart_{now} {}
+    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, slowedAt_{now}, periodStart_{now} {}
 
 void Rate::sent(const std::size_t size, const Time now) {
   sent_.push_back({now, size});
@@ -149,23 +140,20 @@ void Rate::forgetOld(const Time now) {
     arrivals_.pop_front();
   }
   for (auto* const each : {&sent_, &received_}) {
-    while (!each->empty() && now - each->front().at > kDrainWindow) {
+    while (!each->empty() && now - each->front().at > kLongStandingFor) {
       each->pop_front();
     }
   }
-  carried_ =
-      std::max(carried_, sizeOf(received_) / std::chrono::duration<double>{kDrainWindow}.count());
+  carried_ = std::max(carried_,
+                      sizeOf(received_) / std::chrono::duration<double>{kLongStandingFor}.count());
   if (now - carriedSince_ >= kCarriedPeriod) {
     carriedSince_ = now;
     carriedBefore_ = std::exchange(carried_, 0);
   }
   lately_ = std::max(lately_, carried_);
-  if (now - latelySince_ >= kLately) {
-    latelySince_ = now;
-    latelyBefore_ = std::exchange(lately_, 0);
-  }
   if (now - periodStart_ >= kPeriod) {
     periodStart_ = now;
+    latelyBefore_ = std::exchange(lately_, 0);
     shortestBefore_ = shortest_;
     shortest_ = microseconds::max();
     shortestRoundTrip_ = microseconds::max();
@@ -226,7 +214,7 @@ double Rate::sendingPerSecond() const {
 }
 
 bool Rate::isDraining() const {
-  return sizeOf(received_) > kDraining * sizeOf(sent_);
+  return sizeOf(received_) > sizeOf(sent_) / kKeepsUp;
 }
 
 bool Rate::keepsUp() const {
@@ -280,7 +268,7 @@ void Rate::lookAtQueue(const microseconds standing, const Time now) {
   // A file pauses a little after each lost packet, and goes on.
   emptySince_ = emptySince_.value_or(now);
   // The delay of a far Wi-Fi changes all the time.
-  if (now - *emptySince_ < kDrainWindow) {
+  if (now - *emptySince_ < kLongStandingFor) {
     return;
   }
   rateAtQueue_.reset();
@@ -317,7 +305,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   }
   const auto base = std::min(shortest_, shortestBefore_);
   const auto standing = shortestTrip(now - kStandingFor) - base;
-  const auto sudden = shortestTrip(now - kSuddenFor);
+  const auto sudden = shortestTrip(now - kArrivingWindow);
   waiting_ = sudden == microseconds::max() ? standing : sudden - base;
   if (shortestTrip(now - kStandingFor) != microseconds::max()) {
     lookAtQueue(standing, now);
@@ -334,14 +322,14 @@ void Rate::update(const microseconds roundTrip, const Time now) {
 
   const auto since = now - std::max(changedAt_, resumedAt_);
   const bool measured = since >= std::max<microseconds>(roundTrip, kStandingFor);
-  const bool isSudden = waiting_ >= kSudden && since >= roundTrip + kSuddenFor;
+  const bool isSudden = waiting_ >= kLongWait && since >= roundTrip + kArrivingWindow;
   const bool isLongStanding =
       now - slowedAt_ >= std::max<microseconds>(roundTrip, kLongStandingFor) &&
       (shortestTrip(now - kLongStandingFor) - base >= kStanding || isMostlyStanding);
   // When little is sent, the queue is someone else's, or the network froze.
   if (!isShared_ && isUsed(now) &&
       ((measured && standing >= kStanding) || isSudden || isLongStanding)) {
-    if (notDrainingSince_ && now - *notDrainingSince_ >= kDrainWindow) {
+    if (notDrainingSince_ && now - *notDrainingSince_ >= kLongStandingFor) {
       isShared_ = true;
       tryAt_ = now + kTryEvery;
       return;
@@ -372,7 +360,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     }
     if (unusual >= kSomeLost) {
       limit_ = rate_;
-      slowTo(limit_ * kAfterSomeLost, now);
+      slowTo(limit_ * kAfterQueue, now);
       return;
     }
   }
@@ -391,7 +379,7 @@ void Rate::update(const microseconds roundTrip, const Time now) {
     }
     if (!isFull) {
       rate_ = std::min(rate_ * kStepBelow, kMost);
-    } else if (now - slowedAt_ >= std::max<microseconds>(roundTrip, kDrainWindow)) {
+    } else if (now - slowedAt_ >= std::max<microseconds>(roundTrip, kLongStandingFor)) {
       slowTo(std::max(carried() * kAfterFull, rate_ * kMostAtOnce), now);
     }
     changedAt_ = now;
@@ -402,8 +390,8 @@ void Rate::update(const microseconds roundTrip, const Time now) {
   }
   const double place = limit_ == 0 ? 0 : rate_ / limit_;
   const double step = limit_ == 0         ? kStepUnknown
-                      : place < kNearFrom ? kStepBelow
-                      : place < kNearTo   ? kStepNear
+                      : place < 1 - kNear ? kStepBelow
+                      : place < 1 + kNear ? kStepNear
                                           : kStepAbove;
   rate_ = std::min(rate_ * step, kMost);
   changedAt_ = now;
