@@ -140,7 +140,7 @@ json tools(const bool withPorts) {
             "last 1 MB of output is kept for a day.",
             {device, optional(text("command", "Leave it out to read more of the one with the id")),
              optional(text("folder", "Home if left out")),
-             optional(number("wait", "Seconds, 0 to 60. 30 if left out")),
+             optional(number("wait", "Seconds, 0 to 50. 30 if left out")),
              optional(text("id", "Hexadecimal. The same one never runs twice, so choose one if you "
                                  "may have to send this again")),
              optional(number("from", "Read on from there"))}),

@@ -50,9 +50,12 @@ json success(const json& id, json result) {
   return {{"jsonrpc", "2.0"}, {"id", id}, {"result", std::move(result)}};
 }
 
+// In seconds. Clients of MCP give up on an answer after 60, and need some for everything else.
+constexpr std::int64_t kLongestWait = 50;
+
 // It is the same for as long as this runs.
 json lasting(json result) {
-  constexpr int kHour = 60 * 60 * 1000;
+  constexpr int kHour = 60 * 60 * 1000; // In milliseconds.
   result["ttlMs"] = kHour;
   result["cacheScope"] = "public";
   return result;
@@ -408,14 +411,13 @@ json Server::outlineOf(const std::string& device, const std::uint32_t window, co
 }
 
 Devices::Wanted Server::wantedIn(const std::optional<std::uint32_t> window, const json& element) {
-  constexpr std::int64_t kMost = 60;
   Devices::Wanted wanted{.window = window.value_or(0),
                          .app = element.contains("app") ? textIn(element, "app") : std::string{},
                          .name = element.contains("name") ? textIn(element, "name") : std::string{},
                          .steady = std::chrono::milliseconds{std::clamp<std::int64_t>(
-                             numberIn(element, "steady_ms", 0), 0, kMost * 1000)},
-                         .most = std::chrono::seconds{
-                             std::clamp<std::int64_t>(numberIn(element, "seconds", 5), 0, kMost)}};
+                             numberIn(element, "steady_ms", 0), 0, kLongestWait * 1000)},
+                         .most = std::chrono::seconds{std::clamp<std::int64_t>(
+                             numberIn(element, "seconds", 5), 0, kLongestWait)}};
   if (!wanted.app.empty()) {
     wanted.window = 0;
   }
@@ -468,10 +470,9 @@ bool Server::wait(const std::string& device, std::optional<std::uint32_t>& windo
     }
     return awaited.happened;
   }
-  constexpr std::int64_t kMost = 60;
   const bool isForPerson = isIn(given, "person", false);
-  const std::chrono::seconds most{
-      std::clamp<std::int64_t>(numberIn(given, "seconds", isForPerson ? kMost : 5), 0, kMost)};
+  const std::chrono::seconds most{std::clamp<std::int64_t>(
+      numberIn(given, "seconds", isForPerson ? kLongestWait : 5), 0, kLongestWait)};
   if (isForPerson) {
     return devices_.awaitTurn(device, most);
   }
@@ -611,7 +612,7 @@ json Server::openPort(const std::string& device, const json& given) {
   }
   const auto target = ports_ == Ports::given ? portIn(given, "target") : port;
   const auto there = given.contains("port_there") ? portIn(given, "port_there") : port;
-  constexpr std::int64_t kLongest = 24 * 60;
+  constexpr std::int64_t kLongest = 24 * 60; // A day. It can be opened again.
   const std::chrono::minutes idle{
       std::clamp<std::int64_t>(numberIn(given, "minutes", 10), 1, kLongest)};
   const auto where = "localhost:" + std::to_string(there) + " on " + device;
@@ -654,9 +655,8 @@ json Server::run(const std::string& device, const json& given) {
     const auto folder = textIn(given, "folder");
     wish.folder = std::u8string{folder.begin(), folder.end()};
   }
-  constexpr std::int64_t kLongest = 60;
   const std::chrono::seconds patience{
-      std::clamp<std::int64_t>(numberIn(given, "wait", 30), 0, kLongest)};
+      std::clamp<std::int64_t>(numberIn(given, "wait", 30), 0, kLongestWait)};
   std::optional<std::uint64_t> from;
   if (const auto wanted = numberIn(given, "from", -1); wanted >= 0) {
     from = static_cast<std::uint64_t>(wanted);
@@ -670,6 +670,7 @@ json Server::share(const std::string& device, const json& given) {
     throw Problem{"This is not an invitation."};
   }
   std::optional<std::chrono::hours> time;
+  // A hundred years. Clocks cannot count to every number that fits here.
   constexpr std::int64_t kLongest = 24 * 365 * 100;
   if (const auto hours = numberIn(given, "hours", 0); hours > 0) {
     time = std::chrono::hours{std::min(hours, kLongest)};
