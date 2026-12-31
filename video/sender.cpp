@@ -65,6 +65,8 @@ constexpr auto kSharpenAfter = 50ms;
 constexpr double kSharpenFaster = 8;
 // A whole frame blocks a slow network, so it is a rough one. Those after it make it sharp.
 constexpr double kWholeShare = 0.3;
+// Whoever wants to look at it closely waits for so many of them.
+constexpr int kUntilSharp = 5;
 // Someone notices this.
 constexpr auto kLongWait = 300ms;
 
@@ -89,6 +91,7 @@ struct Sender::State {
   bool isNew{}; // Not encoded yet.
   bool isEncodingNew{};
   bool wasWhole{};            // The last frame.
+  int rough{};                // Frames until it is about as sharp as it gets.
   bool isLate{};              // There was another one before it that was not encoded.
   Clock::time_point newSince; // When nothing new was left to encode any more.
   bool inHurry{};
@@ -286,6 +289,7 @@ struct Sender::State {
       moved *= std::exp2(-since.count());
       const auto bytes = static_cast<double>(frame->bytes.size());
       wasWhole = frame->whole;
+      rough = frame->whole ? kUntilSharp : wasNew ? rough : std::max(rough - 1, 0);
       if (wasNew) {
         spent += bytes;
         moved += frame->whole ? 0 : bytes;
@@ -370,7 +374,8 @@ void Sender::sendWhole() {
 std::optional<std::chrono::steady_clock::time_point> Sender::tookAllSince() const {
   const std::scoped_lock lock{state_->mutex};
   const auto& state = *state_;
-  const bool isBusy = state.isNew || state.isEncodingNew || (state.made && state.made->shown);
+  const bool isBusy =
+      state.isNew || state.isEncodingNew || state.rough > 0 || (state.made && state.made->shown);
   return !state.picture || isBusy ? std::nullopt : std::optional{state.shownAt};
 }
 
