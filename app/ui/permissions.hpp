@@ -49,7 +49,6 @@ private:
 
   view::Rows<Row> list_;
   bool startsAtLogin_{};
-  int refused_{}; // How often in a row.
   bool reachesNetwork_{true};
   QTimer timer_;
 };

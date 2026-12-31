@@ -33,6 +33,10 @@
   <string>${CMAKE_OSX_DEPLOYMENT_TARGET}</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_kapc._udp</string>
+  </array>
   <key>NSLocalNetworkUsageDescription</key>
   <string>To find your other computers and connect to them.</string>
   <key>NSMicrophoneUsageDescription</key>

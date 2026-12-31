@@ -1,7 +1,5 @@
 #include "permissions.hpp"
 
-#include <journal/journal.hpp>
-
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -14,8 +12,6 @@ using namespace std::chrono_literals;
 using desktop::Permission;
 
 constexpr auto kLookEvery = 1s;
-// macOS also refuses for a moment, for example right after the start.
-constexpr int kRefusedInARow = 5;
 
 } // namespace
 
@@ -35,12 +31,7 @@ void Permissions::look() {
   const auto needs = desktop::needs();
   const auto network =
       std::ranges::find(needs, Permission::localNetwork, &desktop::Need::permission);
-  const bool isAllowed = network == needs.end() || network->state == desktop::State::allowed;
-  refused_ = isAllowed ? 0 : refused_ + 1;
-  if (refused_ == 1) {
-    journal::write("local_network_refused", {});
-  }
-  const bool reaches = refused_ < kRefusedInARow;
+  const bool reaches = network == needs.end() || network->state == desktop::State::allowed;
   if (std::exchange(reachesNetwork_, reaches) != reaches) {
     emit changed();
   }

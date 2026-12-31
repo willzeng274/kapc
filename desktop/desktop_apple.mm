@@ -13,9 +13,11 @@
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreWLAN/CoreWLAN.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
+#include <Network/Network.h>
 #include <ServiceManagement/ServiceManagement.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 #include <arpa/inet.h>
+#include <dns_sd.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <sys/socket.h>
@@ -297,7 +299,32 @@ void openSettings(NSString* const page) {
   [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:address]];
 }
 
-// There is no function for this. Without the permission a packet to everyone fails with this error.
+// macOS has no function for this, but it refuses to look for services when someone does not allow
+// the local network. It never says so while it only waits for the answer, or checks a new version.
+class NetworkDenial {
+public:
+  NetworkDenial() {
+    const auto queue = dispatch_queue_create("kapc.local-network", DISPATCH_QUEUE_SERIAL);
+    nw_browser_set_queue(browser_, queue);
+    nw_browser_set_state_changed_handler(
+        browser_, ^(nw_browser_state_t, const nw_error_t _Nullable error) {
+          isDenied_ = error != nil && nw_error_get_error_code(error) == kDNSServiceErr_PolicyDenied;
+        });
+    nw_browser_start(browser_);
+  }
+  [[nodiscard]] explicit operator bool() const { return isDenied_; }
+
+private:
+  // Nobody offers this, and the name has to be in Info.plist.
+  nw_browser_t browser_{
+      nw_browser_create(nw_browse_descriptor_create_bonjour_service("_kapc._udp", nullptr),
+                        nw_parameters_create_secure_udp(NW_PARAMETERS_DISABLE_PROTOCOL,
+                                                        NW_PARAMETERS_DEFAULT_CONFIGURATION))};
+  std::atomic<bool> isDenied_{};
+};
+
+// Without the permission a packet to everyone fails with this error. That is also so for a moment
+// when a new version starts.
 bool mayUseNetwork(const ifaddrs& network) {
   const int descriptor = ::socket(AF_INET6, SOCK_DGRAM, 0);
   const unsigned index = if_nametoindex(network.ifa_name);
@@ -316,9 +343,12 @@ bool mayUseNetwork(const ifaddrs& network) {
   return !isBlocked;
 }
 
-// The permission is for all networks, so one that works is enough. A single one can also refuse for
-// a moment, for example while it connects.
+// Someone can allow it later, and then a packet passes at once.
 bool mayUseLocalNetwork() {
+  static const NetworkDenial denial;
+  if (!denial) {
+    return true;
+  }
   ifaddrs* all = nullptr;
   if (getifaddrs(&all) != 0) {
     return true;
