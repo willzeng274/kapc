@@ -1267,6 +1267,33 @@ TEST_CASE("a session goes on over the relay when the local network ends, and com
   CHECK(!wasLost);
 }
 
+TEST_CASE("a session returns to the local network where the other computer has a new address") {
+  using app::Path;
+  Two two;
+  two.pair();
+  two.laptop.waitAtRelay();
+  two.desk.waitAtRelay();
+  two.world.run(5s);
+  two.use();
+  // The desk moves to a Wi-Fi extender. At first the others at home only reach it through the
+  // router.
+  for (auto* const each : {&two.laptop, &two.desk}) {
+    two.world.moveIn(each->host(), 1);
+  }
+  two.world.leaveLocalNetwork(two.desk.host(), true);
+  REQUIRE(two.eventually([&] { return two.laptop.sees(two.desk).path == Path::direct; }));
+  two.world.run(10s);
+  // The connection to the relay is a new one there, a little later.
+  for (auto* const each : {&two.laptop, &two.desk}) {
+    each->node().setMeetingPlace({});
+    each->waitAtRelay();
+  }
+  two.world.run(10s);
+  two.world.leaveLocalNetwork(two.desk.host(), false);
+  CHECK(two.world.runUntil([&] { return two.laptop.sees(two.desk).path == Path::local; }, 90s));
+  CHECK(two.isUsed());
+}
+
 TEST_CASE("paired computers find each other again from anywhere, without an invitation") {
   using app::Path;
   Two two;

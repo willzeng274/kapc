@@ -328,7 +328,7 @@ private:
   void startSession(Peer& peer);
   [[nodiscard]] bool mayMeet(const Known& known) const;
   void rememberMeeting(const Peer& peer);
-  void offer(const Peer& peer, std::vector<net::Address> ways = {});
+  void offer(const Peer& peer);
   void remember(const Peer& peer);
   // Pairs with whom it brought, if it may do that.
   void followIntroduction(Peer& peer);

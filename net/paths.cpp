@@ -24,6 +24,8 @@ constexpr std::size_t kMostAsked = 8;
 
 // A relay is far away from both, slow, and paid for by someone. So anything else is better.
 constexpr auto kCostOfRelay = std::chrono::microseconds{10s};
+// Everything that leaves the home also takes from its connection to the internet.
+constexpr auto kCostOfInternet = std::chrono::microseconds{10ms};
 // Small differences are chance, and each change costs a moment.
 constexpr auto kWorthIt = std::chrono::microseconds{5ms};
 
@@ -114,7 +116,9 @@ bool Paths::works(const Path& path, const Time now) const {
 }
 
 std::chrono::microseconds Paths::costOf(const Path& path) {
-  return path.roundTrip + (isAtRelay(path.address) ? kCostOfRelay : 0us);
+  return path.roundTrip + (isAtRelay(path.address)   ? kCostOfRelay
+                           : isPrivate(path.address) ? 0us
+                                                     : kCostOfInternet);
 }
 
 void Paths::choose(const Time now) {

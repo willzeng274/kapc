@@ -132,6 +132,7 @@ struct Node::Peer {
   std::optional<Introduced> introduced{};
   std::vector<std::string> hosts{}; // Of the invitation.
   std::optional<std::vector<net::Address>> toldReach{};
+  std::vector<net::Address> reach{}; // Where it said it can be reached.
   std::unique_ptr<session::Session> session;
   // What the other computer was told about how we use it.
   struct Applied {
@@ -298,7 +299,8 @@ void Node::rememberMeeting(const Peer& peer) {
 
 // Other ways are ready before they are needed, so that one that ends does not end the session, and
 // the local network is used again once it works.
-void Node::offer(const Peer& peer, std::vector<net::Address> ways) {
+void Node::offer(const Peer& peer) {
+  auto ways = peer.reach;
   const auto* const known = settings_.find(peer.key);
   if (known != nullptr) {
     for (const auto& written : known->addresses) {
@@ -1157,7 +1159,8 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
   }
   followIntroduction(peer);
   if (const auto reach = session.reach()) {
-    offer(peer, *reach);
+    peer.reach = *reach;
+    offer(peer);
   }
   auto* const known = settings_.find(peer.key);
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
