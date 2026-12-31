@@ -61,6 +61,8 @@ constexpr int kMostSmall = 30;
 // So that a moving picture does not wait for this.
 constexpr auto kSharpenAfter = 50ms;
 constexpr double kSharpenFaster = 8;
+// A whole frame blocks a slow network, so it is a rough one. Those after it make it sharp.
+constexpr double kWholeShare = 0.3;
 // Someone notices this.
 constexpr auto kLongWait = 300ms;
 
@@ -105,6 +107,7 @@ struct Sender::State {
 
   // Only used by the thread.
   std::optional<Encoder> encoder;
+  bool isBegun{}; // It made a frame.
   Size encoderFor;
   double scale{1};
   Clock::time_point grewAt;
@@ -294,6 +297,7 @@ struct Sender::State {
   }
 
   void makeEncoder(const Size size) {
+    isBegun = false;
     encoder = Encoder::make(Codec::hevc, size, {quality.perSecond, quality.leastPerSecond});
     if (!encoder) {
       encoder = Encoder::make(Codec::h264, size, {quality.perSecond, quality.leastPerSecond});
@@ -307,7 +311,10 @@ struct Sender::State {
       encoderFor = current.size();
       makeEncoder({even(encoderFor.width * scale), even(encoderFor.height * scale)});
     }
-    auto frame = encoder ? encoder->encode(current, rate, whole) : std::nullopt;
+    const bool isWhole = whole || !isBegun;
+    isBegun = true;
+    auto frame = encoder ? encoder->encode(current, isWhole ? rate * kWholeShare : rate, whole)
+                         : std::nullopt;
     if (!frame) {
       encoder.reset();
     }
