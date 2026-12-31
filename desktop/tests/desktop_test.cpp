@@ -1,3 +1,5 @@
+#include "../hidden_pointer.hpp"
+
 #include <desktop/permission.hpp>
 #include <desktop/pointer.hpp>
 #include <desktop/power.hpp>
@@ -55,4 +57,13 @@ TEST_CASE("Wi-Fi has a band that exists, or there is none") {
   }
   CHECK((wifi->gigahertz == 2 || wifi->gigahertz == 5 || wifi->gigahertz == 6));
   CHECK(wifi->signal <= 0);
+}
+
+TEST_CASE("a pointer that typing hid is not hidden any more once it moved") {
+  desktop::HiddenPointer pointer;
+  CHECK(pointer.isHidden(true, 5, 5)); // Also if someone typed long before anyone looked.
+  CHECK(!pointer.isHidden(true, 6, 5));
+  CHECK(!pointer.isHidden(true, 7, 5));
+  CHECK(!pointer.isHidden(false, 7, 5));
+  CHECK(pointer.isHidden(true, 7, 5));
 }

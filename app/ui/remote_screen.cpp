@@ -248,8 +248,9 @@ void RemoteScreen::setLocks(const input::Locks& locks) {
   }
 }
 
-// There is always exactly one: that of this computer, which looks like the other one, or the other
-// one, wherever that is.
+// With the mouse there is exactly one: that of this computer, which looks like the other one, or
+// the other one, wherever that is. Without it, both can be seen, because this one is still used
+// here.
 void RemoteScreen::showPointer() {
   const bool isShown =
       device_ && shown_ && device_->state() == view::Device::State::Shown && isVisible();
@@ -269,8 +270,9 @@ void RemoteScreen::showPointer() {
   otherPointer_ = isOurs || !there || there->isHidden || there->screen != computer.watched
                       ? std::nullopt
                       : there;
-  // An older computer has it in the pictures while we do not have the mouse.
-  setPointer(!isOurs || (there && there->isHidden) ? Cursor::none : Cursor::ofOther);
+  setPointer(!hasMouse && !hold_                     ? Cursor::ofSystem
+             : !isOurs || (there && there->isHidden) ? Cursor::none
+                                                     : Cursor::ofOther);
   emit pointerChanged();
 }
 

@@ -42,6 +42,7 @@ void PointerHost::stop() {
 void PointerHost::startAgain() {
   shape_.reset();
   told_.reset();
+  hidAfter_.reset();
   lookAt_ = {};
 }
 
@@ -105,6 +106,12 @@ net::Time PointerHost::update(const Now& state, net::Link& link, const net::Time
     }
     next.who = isAt(state.others, *place) ? state.who.substr(0, kLongestName) : "";
   }
+  if (!next.isHidden) {
+    hidAfter_.reset();
+  } else if (!hidAfter_) {
+    hidAfter_ = state.moves;
+  }
+  next.staysHidden = hidAfter_ && state.moves > *hidAfter_ && now - state.movedAt >= kSettle;
   // Only the newest place counts, so none waits behind others.
   if (next != told_ && link.unsent(net::Stream::control) == 0) {
     if (!told_ || told_->isHidden != next.isHidden || told_->isTheirs != next.isTheirs) {
@@ -127,12 +134,16 @@ void PointerGuest::startAgain() {
   shape_.reset();
   seen_.reset();
   moves_ = 0;
+  hidAfter_.reset();
 }
 
 std::optional<SeenPointer> PointerGuest::seen(const std::uint32_t movesSent) const {
   auto result = seen_;
   if (result && movesSent > moves_) {
     result->isOurs = true; // What was told is from before we moved it.
+    // Typing hides it only until then. The answer can take a second on a slow network, and nobody
+    // can use a mouse without seeing it. Unless it stayed hidden when it was moved before.
+    result->isHidden = result->isHidden && moves_ > hidAfter_;
   }
   return result;
 }
@@ -146,6 +157,11 @@ bool PointerGuest::on(const net::ByteView message) {
              .isOurs = at->yours,
              .who = std::string{at->who}};
     moves_ = at->moves;
+    if (!at->hidden) {
+      hidAfter_.reset();
+    } else if (!hidAfter_) {
+      hidAfter_ = at->moves;
+    }
     return true;
   }
   if (const auto pointer = kapb::decode<Pointer>(message)) {

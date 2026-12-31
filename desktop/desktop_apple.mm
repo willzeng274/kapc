@@ -1,3 +1,4 @@
+#include "hidden_pointer.hpp"
 #include "solid.hpp"
 
 #include <desktop/permission.hpp>
@@ -150,34 +151,6 @@ bool VirtualScreen::works() const {
 
 // ---- pointer ----
 
-namespace {
-
-// macOS hides it while someone types, until the mouse moves. It does not count moves that
-// come from a program, such as those of another computer.
-class HiddenPointer {
-public:
-  bool isHidden(const bool saysHidden, const CGPoint place) {
-    const std::scoped_lock lock{mutex_};
-    if (!saysHidden) {
-      typedAt_.reset();
-    } else if (!wasHidden_) {
-      constexpr double kJustNow = 0.5; // Apps hide the pointer right after a key.
-      const double sinceKey = CGEventSourceSecondsSinceLastEventType(
-          kCGEventSourceStateCombinedSessionState, kCGEventKeyDown);
-      typedAt_ = sinceKey < kJustNow ? std::optional{place} : std::nullopt;
-    }
-    wasHidden_ = saysHidden;
-    return saysHidden && (!typedAt_ || CGPointEqualToPoint(*typedAt_, place));
-  }
-
-private:
-  std::mutex mutex_;
-  bool wasHidden_{};
-  std::optional<CGPoint> typedAt_; // Where it was when typing hid it.
-};
-
-} // namespace
-
 std::optional<PointerPlace> pointerPlace() {
   const auto event = CGEventCreate(nullptr);
   if (event == nullptr) {
@@ -190,7 +163,8 @@ std::optional<PointerPlace> pointerPlace() {
   const bool saysHidden = CGCursorIsVisible() == 0;
 #pragma clang diagnostic pop
   static HiddenPointer pointer;
-  return PointerPlace{.x = place.x, .y = place.y, .isHidden = pointer.isHidden(saysHidden, place)};
+  return PointerPlace{
+      .x = place.x, .y = place.y, .isHidden = pointer.isHidden(saysHidden, place.x, place.y)};
 }
 
 std::optional<Pointer> currentPointer() {

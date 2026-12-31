@@ -401,8 +401,17 @@ TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {
   moveTo(0.6, 0.6);
   CHECK(isOurs());
 
+  change([](Hands& hands) { hands.pointer->isHidden = true; });
+  CHECK(waitFor(isHidden));
+  moveTo(0.55, 0.55);
+  CHECK(waitFor(isHidden)); // A program there hides it, also while it moves.
+  change([](Hands& hands) { hands.pointer->isHidden = false; });
+  CHECK(waitFor(isOurs));
+
+  // Without the mouse there, that of this computer is an ordinary one.
   program.used()->setControls(false);
-  CHECK(waitFor(isOther));
+  CHECK(waitFor(
+      [&] { return screen->showsPointer() && screen->cursor().shape() == Qt::ArrowCursor; }));
   program.used()->setControls(true);
   CHECK(waitFor([&] { return program.used()->mayControl(); }));
   moveTo(0.5, 0.5);

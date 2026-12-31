@@ -58,10 +58,12 @@ private:
     std::uint16_t y{};
     bool isHidden{};
     bool isTheirs{};
+    bool staysHidden{}; // Although the other computer moved it. Only tells it again.
     std::string who;
     bool operator==(const Told&) const = default;
   };
   std::optional<Told> told_;
+  std::optional<std::uint32_t> hidAfter_; // So many moves.
   net::Time lookAt_{};
 };
 
@@ -90,6 +92,7 @@ private:
   std::optional<desktop::Pointer> shape_;
   std::optional<SeenPointer> seen_;
   std::uint32_t moves_{};
+  std::optional<std::uint32_t> hidAfter_; // So many moves.
 };
 
 } // namespace session
