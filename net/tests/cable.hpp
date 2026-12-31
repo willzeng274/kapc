@@ -19,6 +19,7 @@ struct NetworkOptions {
   std::chrono::microseconds freezeFor{0};
   bool likeWifi{}; // As it was measured, see wifi.hpp.
   bool likeFar{};
+  std::chrono::microseconds startsAt{0}; // Where in what was measured, and in the stops.
   bool isShared{}; // With a file that someone copies, which takes all that it can get.
 };
 

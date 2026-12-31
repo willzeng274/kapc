@@ -16,6 +16,12 @@ The tests have a network of their own, on which hours pass in seconds. `tools/ne
 
 `tools/streaming.py` tests how good that is to use. In the same homes, Linux makes the network slow, late and lossy, or someone uploads a file next to it. Text scrolls on one computer while the other moves its mouse and types there. It says how many pictures arrive, how old and how sharp they are, how long input takes, and whether every key and move arrived in order. Real Wi-Fi is not part of it, and `tools/networks.Dockerfile` runs both on any computer with Docker. `net/tests/rate_test.cpp` has delays that were measured on one.
 
+## Numbers
+
+Every fixed number says next to it why it is what it is, or its name does. `tools/constants.py check` lists the ones that do not.
+
+`tools/constants.py try net/rate.cpp` finds out what the numbers in a file are good for. It halves and doubles each one, and runs a benchmark on networks that are not real, or `video/bench/sender.cpp` with the real encoder. It says what gets better or worse by more than chance. The results are in `net/bench/results.md` and `video/bench/results.md`.
+
 ## Packages
 
 To make something to install, a disk image, an archive or a Debian package:

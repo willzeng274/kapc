@@ -13,7 +13,7 @@ net::Time afterFreeze(const net::Time time, const NetworkOptions& options) {
   if (options.freezeEvery == 0us) {
     return time;
   }
-  const auto place = time.time_since_epoch() % options.freezeEvery;
+  const auto place = (time.time_since_epoch() + options.startsAt) % options.freezeEvery;
   return place < options.freezeFor ? time + (options.freezeFor - place) : time;
 }
 
@@ -63,7 +63,8 @@ Cable::Sent Cable::send(const std::size_t size, const net::Time now, const Netwo
         random() % static_cast<std::uint64_t>(options.jitter.count() + 1))};
     auto arrival = freeAt_ + options.delay + extra;
     const auto addMeasured = [&](const auto& late, const auto every, const auto part) {
-      const auto place = static_cast<std::size_t>(freeAt_.time_since_epoch() / every);
+      const auto place =
+          static_cast<std::size_t>((freeAt_.time_since_epoch() + options.startsAt) / every);
       arrival = std::max(arrival + part * late[place % late.size()], lastArrival_);
       lastArrival_ = arrival;
     };
