@@ -26,8 +26,14 @@ struct Frame {
 
 class Encoder {
 public:
+  // How many pictures come in a second. With fewer of them each may take more, but not more than
+  // least leaves for one, or few pictures would become large and even fewer.
+  struct Pace {
+    int most{60};
+    int least{15};
+  };
   // Nothing if this computer cannot do it. Pictures of another size are scaled.
-  [[nodiscard]] static std::optional<Encoder> make(Codec codec, Size size, int framesPerSecond);
+  [[nodiscard]] static std::optional<Encoder> make(Codec codec, Size size, Pace pace);
   ~Encoder();
   Encoder(Encoder&&) noexcept;
   Encoder& operator=(Encoder&&) noexcept;

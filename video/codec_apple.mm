@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 
 namespace video {
 namespace {
 
+using namespace std::chrono_literals;
 using Bytes = std::vector<std::byte>;
 using ByteView = std::span<const std::byte>;
 
@@ -122,7 +124,9 @@ struct Encoder::State {
   Codec codec{};
   Owned<VTCompressionSessionRef> session;
   double bytesPerSecond{};
-  std::int64_t count{};
+  std::chrono::microseconds longest{}; // What one picture may take at most.
+  std::chrono::steady_clock::time_point before;
+  std::chrono::microseconds time{};
   std::optional<Frame> frame;
 
   ~State() {
@@ -147,10 +151,10 @@ Encoder::~Encoder() = default;
 Encoder::Encoder(Encoder&&) noexcept = default;
 Encoder& Encoder::operator=(Encoder&&) noexcept = default;
 
-std::optional<Encoder> Encoder::make(const Codec codec, const Size size,
-                                     const int framesPerSecond) {
+std::optional<Encoder> Encoder::make(const Codec codec, const Size size, const Pace pace) {
   auto state = std::make_unique<State>();
   state->codec = codec;
+  state->longest = std::chrono::microseconds{1s} / pace.least;
   if (VTCompressionSessionCreate(
           nullptr, size.width, size.height,
           codec == Codec::h264 ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC, nullptr, nullptr,
@@ -162,7 +166,7 @@ std::optional<Encoder> Encoder::make(const Codec codec, const Size size,
   // twice as long for a 4K one, which is too slow for 60 of them a second.
   set(session, kVTCompressionPropertyKey_RealTime, @YES);
   set(session, kVTCompressionPropertyKey_AllowFrameReordering, @NO);
-  set(session, kVTCompressionPropertyKey_ExpectedFrameRate, @(framesPerSecond));
+  set(session, kVTCompressionPropertyKey_ExpectedFrameRate, @(pace.most));
   // Whole frames only when asked for.
   set(session, kVTCompressionPropertyKey_MaxKeyFrameInterval, @(INT32_MAX));
   set(session, kVTCompressionPropertyKey_ColorPrimaries,
@@ -186,7 +190,13 @@ std::optional<Frame> Encoder::encode(const Picture& picture, const double bytesP
         @[ @(std::llround(bytesPerSecond * kLimitSeconds)), @(kLimitSeconds) ]);
   }
   NSDictionary* options = @{(__bridge NSString*)kVTEncodeFrameOptionKey_ForceKeyFrame : @(whole)};
-  const auto time = CMTimeMake(state.count++, 60);
+  // An encoder that expects the next picture sooner than it comes saves most of the rate for
+  // pictures that never come, so it has to know the real time.
+  const auto now = std::chrono::steady_clock::now();
+  const auto since =
+      std::chrono::duration_cast<std::chrono::microseconds>(now - std::exchange(state.before, now));
+  state.time += std::clamp(since, 1us, state.longest);
+  const auto time = CMTimeMake(state.time.count(), std::chrono::microseconds::period::den);
   state.frame.reset();
   if (VTCompressionSessionEncodeFrame(session, pixelBuffer(picture), time, kCMTimeInvalid,
                                       (__bridge CFDictionaryRef)options, nullptr,

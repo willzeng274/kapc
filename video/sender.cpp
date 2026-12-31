@@ -294,9 +294,9 @@ struct Sender::State {
   }
 
   void makeEncoder(const Size size) {
-    encoder = Encoder::make(Codec::hevc, size, quality.perSecond);
+    encoder = Encoder::make(Codec::hevc, size, {quality.perSecond, quality.leastPerSecond});
     if (!encoder) {
-      encoder = Encoder::make(Codec::h264, size, quality.perSecond);
+      encoder = Encoder::make(Codec::h264, size, {quality.perSecond, quality.leastPerSecond});
     }
   }
 

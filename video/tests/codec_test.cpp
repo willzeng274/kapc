@@ -5,8 +5,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <random>
+#include <thread>
 #include <vector>
 
 using video::Codec;
@@ -23,10 +25,49 @@ constexpr int kFramesPerSecond = 60;
 // Every computer can encode H.264, and those with the right hardware H.265 too.
 std::vector<Codec> usable() {
   std::vector<Codec> result{Codec::h264};
-  if (Encoder::make(Codec::hevc, {640, 360}, kFramesPerSecond)) {
+  if (Encoder::make(Codec::hevc, {640, 360}, {.most = kFramesPerSecond})) {
     result.push_back(Codec::hevc);
   }
   return result;
+}
+
+// Every picture is different and has many edges.
+std::vector<Picture> makeNoise() {
+  constexpr int kBlock = 8;
+  const Size size{640, 360};
+  std::mt19937 random{1};
+  std::vector<Picture> noise;
+  for (int picture = 0; picture < 10; ++picture) {
+    std::vector<std::uint32_t> blocks(static_cast<std::size_t>(size.width / kBlock));
+    std::vector<std::uint32_t> pixels;
+    for (int y = 0; y < size.height; ++y) {
+      if (y % kBlock == 0) {
+        std::ranges::generate(blocks, [&] { return 0xFF000000 | random(); });
+      }
+      for (int x = 0; x < size.width; ++x) {
+        pixels.push_back(blocks[static_cast<std::size_t>(x / kBlock)]);
+      }
+    }
+    noise.push_back(fromPixels(pixels, size));
+  }
+  return noise;
+}
+
+// How many bytes the pictures of a second take. At their real times, because encoders use them.
+double second(Encoder& encoder, const std::vector<Picture>& pictures, const int perSecond,
+              const double bytesPerSecond) {
+  std::size_t bytes = 0;
+  const auto start = std::chrono::steady_clock::now();
+  for (int number = 0; number < perSecond; ++number) {
+    std::this_thread::sleep_until(start + std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                              std::chrono::duration<double>{number} / perSecond));
+    const auto frame = encoder.encode(pictures[static_cast<std::size_t>(number) % pictures.size()],
+                                      bytesPerSecond, false);
+    REQUIRE(frame);
+    bytes += frame->bytes.size();
+  }
+  std::this_thread::sleep_until(start + std::chrono::seconds{1});
+  return static_cast<double>(bytes);
 }
 
 } // namespace
@@ -42,7 +83,7 @@ TEST_CASE("pictures look the same after encoding and decoding") {
     for (const auto size : {Size{640, 360}, Size{1366, 768}}) {
       CAPTURE(static_cast<int>(codec));
       CAPTURE(size.width);
-      auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+      auto encoder = Encoder::make(codec, size, {.most = kFramesPerSecond});
       REQUIRE(encoder);
       Decoder decoder{codec};
       for (int step = 0; step < 10; ++step) {
@@ -61,7 +102,7 @@ TEST_CASE("pictures look the same after encoding and decoding") {
 TEST_CASE("pictures are scaled to the size of the encoder") {
   const Size size{640, 360};
   for (const auto codec : usable()) {
-    auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+    auto encoder = Encoder::make(codec, size, {.most = kFramesPerSecond});
     REQUIRE(encoder);
     const Size large{1280, 720};
     std::vector<std::uint32_t> original;
@@ -84,7 +125,7 @@ TEST_CASE("a decoder can start at any whole frame, also one of another size") {
   for (const auto codec : usable()) {
     Decoder decoder{codec};
     for (const auto size : {Size{640, 360}, Size{800, 600}}) {
-      auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+      auto encoder = Encoder::make(codec, size, {.most = kFramesPerSecond});
       REQUIRE(encoder);
       static_cast<void>(encoder->encode(fromPixels(pixels(size, 0), size), kBytesPerSecond, false));
       const auto original = pixels(size, 1);
@@ -100,7 +141,7 @@ TEST_CASE("a decoder can start at any whole frame, also one of another size") {
 TEST_CASE("a decoder without a whole frame has nothing to show") {
   const Size size{640, 360};
   for (const auto codec : usable()) {
-    auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+    auto encoder = Encoder::make(codec, size, {.most = kFramesPerSecond});
     REQUIRE(encoder);
     static_cast<void>(encoder->encode(fromPixels(pixels(size, 0), size), kBytesPerSecond, false));
     const auto second = encoder->encode(fromPixels(pixels(size, 1), size), kBytesPerSecond, false);
@@ -110,48 +151,39 @@ TEST_CASE("a decoder without a whole frame has nothing to show") {
 }
 
 TEST_CASE("frames follow the rate they are given") {
-  // Every picture is different and has many edges.
-  constexpr int kBlock = 8;
-  const Size size{640, 360};
-  std::mt19937 random{1};
-  std::vector<Picture> noise;
-  for (int picture = 0; picture < 10; ++picture) {
-    std::vector<std::uint32_t> blocks(static_cast<std::size_t>(size.width / kBlock));
-    std::vector<std::uint32_t> pixels;
-    for (int y = 0; y < size.height; ++y) {
-      if (y % kBlock == 0) {
-        std::ranges::generate(blocks, [&] { return 0xFF000000 | random(); });
-      }
-      for (int x = 0; x < size.width; ++x) {
-        pixels.push_back(blocks[static_cast<std::size_t>(x / kBlock)]);
-      }
-    }
-    noise.push_back(fromPixels(pixels, size));
-  }
+  const auto noise = makeNoise();
   for (const auto codec : usable()) {
     CAPTURE(static_cast<int>(codec));
-    auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+    auto encoder = Encoder::make(codec, noise.front().size(), {.most = kFramesPerSecond});
     REQUIRE(encoder);
-    const auto second = [&](const double bytesPerSecond) {
-      std::size_t bytes = 0;
-      for (std::size_t frame = 0; frame < kFramesPerSecond; ++frame) {
-        const auto encoded = encoder->encode(noise[frame % noise.size()], bytesPerSecond, false);
-        REQUIRE(encoded);
-        bytes += encoded->bytes.size();
-      }
-      return static_cast<double>(bytes);
-    };
     // The first second at a new rate may still be off.
     const double high = 1e6;
     const double low = 4e5;
-    second(high);
-    const auto before = second(high);
+    second(*encoder, noise, kFramesPerSecond, high);
+    const auto before = second(*encoder, noise, kFramesPerSecond, high);
     CHECK(before < high * 1.2);
     CHECK(before > high * 0.5);
-    second(low);
-    CHECK(second(low) < low * 1.2);
-    second(high);
-    CHECK(second(high) > high * 0.5);
+    second(*encoder, noise, kFramesPerSecond, low);
+    CHECK(second(*encoder, noise, kFramesPerSecond, low) < low * 1.2);
+    second(*encoder, noise, kFramesPerSecond, high);
+    CHECK(second(*encoder, noise, kFramesPerSecond, high) > high * 0.5);
+  }
+}
+
+TEST_CASE("a few pictures a second may use as much as many") {
+  // A slow network has no time for more of them. Then each has to look better.
+  constexpr int kFew = 10;
+  const auto noise = makeNoise();
+  for (const auto codec : usable()) {
+    CAPTURE(static_cast<int>(codec));
+    auto encoder = Encoder::make(codec, noise.front().size(), {kFramesPerSecond, kFew});
+    REQUIRE(encoder);
+    const double rate = 2.5e5;
+    second(*encoder, noise, kFew, rate);
+    const auto used =
+        (second(*encoder, noise, kFew, rate) + second(*encoder, noise, kFew, rate)) / 2;
+    CHECK(used < rate * 1.2);
+    CHECK(used > rate * 0.5);
   }
 }
 
@@ -159,7 +191,7 @@ TEST_CASE("damaged frames do no harm") {
   const Size size{640, 360};
   std::mt19937 random{1};
   for (const auto codec : usable()) {
-    auto encoder = Encoder::make(codec, size, kFramesPerSecond);
+    auto encoder = Encoder::make(codec, size, {.most = kFramesPerSecond});
     REQUIRE(encoder);
     const auto original = pixels(size, 1);
     const auto frame = encoder->encode(fromPixels(original, size), kBytesPerSecond, false);

@@ -71,7 +71,7 @@ void measure(const Codec codec, const Size size, const double megabits) {
   for (int index = 0; index < kPictures; ++index) {
     pictures.push_back(page(size, index * 6));
   }
-  auto encoder = video::Encoder::make(codec, size, kFramesPerSecond);
+  auto encoder = video::Encoder::make(codec, size, {.most = kFramesPerSecond});
   video::Decoder decoder{codec};
   std::vector<double> encoding;
   std::vector<double> decoding;

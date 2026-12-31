@@ -3,8 +3,10 @@
 #include <video/codec.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <optional>
 
 namespace video {
 namespace {
@@ -38,10 +40,16 @@ constexpr int kLimitSeconds = 1;
 // The first picture says what it really is.
 constexpr double kFirstRate = 20e6 / 8;
 
-void setRate(AVCodecContext& context, const double bytesPerSecond) {
-  context.bit_rate = std::llround(bytesPerSecond * 8);
+// These encoders share the rate out over as many pictures as were announced. When fewer come, each
+// may take more, or most of the rate would not be used. New rates disturb them, so small changes do
+// not count.
+constexpr double kNewBetween = 0.3;
+constexpr double kOtherRate = 1.15;
+
+void setRate(AVCodecContext& context, const double bytesPerSecond, const double share) {
+  context.bit_rate = std::llround(bytesPerSecond * share * 8);
   context.rc_max_rate = context.bit_rate;
-  context.rc_buffer_size = static_cast<int>(context.bit_rate * kLimitSeconds);
+  context.rc_buffer_size = static_cast<int>(bytesPerSecond * 8 * kLimitSeconds);
 }
 
 AVPixelFormat inputFormat(const AVCodec& codec) {
@@ -57,9 +65,24 @@ struct Encoder::State {
   Converter converter;
   OwnedPacket packet{av_packet_alloc()};
   double bytesPerSecond{kFirstRate};
+  double share{1};  // Of the rate for one picture, in those that were announced.
+  double longest{}; // Seconds that one picture may take at most.
+  double between{}; // Seconds from one picture to the next.
+  std::optional<std::chrono::steady_clock::time_point> before;
   std::int64_t count{};
 
-  bool open(const Choice& choice, const Size size, const int framesPerSecond) {
+  // How many announced pictures one is worth.
+  double shareNow() {
+    const auto now = std::chrono::steady_clock::now();
+    const double announced = av_q2d(context->time_base);
+    const std::chrono::duration<double> since = now - before.value_or(now);
+    before = now;
+    const double last = std::clamp(since.count(), announced, longest);
+    between = between == 0 ? last : between + (last - between) * kNewBetween;
+    return between / announced;
+  }
+
+  bool open(const Choice& choice, const Size size, const Encoder::Pace pace) {
     const auto* const codec = avcodec_find_encoder_by_name(choice.name);
     if (codec == nullptr) {
       return false;
@@ -68,15 +91,16 @@ struct Encoder::State {
     context->width = size.width;
     context->height = size.height;
     context->pix_fmt = inputFormat(*codec);
-    context->time_base = {1, framesPerSecond};
-    context->framerate = {framesPerSecond, 1};
+    context->time_base = {1, pace.most};
+    longest = 1.0 / pace.least;
+    context->framerate = {pace.most, 1};
     context->color_primaries = AVCOL_PRI_BT709;
     context->color_trc = AVCOL_TRC_BT709;
     context->colorspace = AVCOL_SPC_BT709;
     context->color_range = AVCOL_RANGE_MPEG;
     context->max_b_frames = 0;
     context->gop_size = INT32_MAX; // Whole frames only when asked for.
-    setRate(*context, kFirstRate);
+    setRate(*context, kFirstRate, 1);
     for (const auto& [name, value] : choice.options) {
       av_opt_set(context->priv_data, name, value, 0);
     }
@@ -91,12 +115,11 @@ Encoder::~Encoder() = default;
 Encoder::Encoder(Encoder&&) noexcept = default;
 Encoder& Encoder::operator=(Encoder&&) noexcept = default;
 
-std::optional<Encoder> Encoder::make(const Codec codec, const Size size,
-                                     const int framesPerSecond) {
+std::optional<Encoder> Encoder::make(const Codec codec, const Size size, const Pace pace) {
   av_log_set_level(AV_LOG_FATAL); // Trying what does not exist is normal here.
   auto state = std::make_unique<State>();
   for (const auto& choice : kChoices) {
-    if (choice.codec == codec && state->open(choice, size, framesPerSecond)) {
+    if (choice.codec == codec && state->open(choice, size, pace)) {
       return Encoder{std::move(state)};
     }
   }
@@ -107,9 +130,12 @@ std::optional<Frame> Encoder::encode(const Picture& picture, const double bytesP
                                      const bool whole) {
   auto& state = *state_;
   auto& context = *state.context;
-  if (state.bytesPerSecond != bytesPerSecond) {
+  const double share = state.shareNow();
+  const double isOther = share / state.share;
+  if (state.bytesPerSecond != bytesPerSecond || isOther > kOtherRate || isOther < 1 / kOtherRate) {
     state.bytesPerSecond = bytesPerSecond;
-    setRate(context, bytesPerSecond);
+    state.share = share;
+    setRate(context, bytesPerSecond, share);
   }
   const auto input =
       state.converter.convert(*frame(picture), context.pix_fmt, {context.width, context.height});
