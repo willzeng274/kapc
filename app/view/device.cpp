@@ -346,6 +346,20 @@ bool Device::canHoldMouse() const {
   return input::MouseHold::isPossible() && computer_.pointerAt.has_value() && computer_.use &&
          computer_.use->control && mayControl() && hasMouse() && state() == State::Shown;
 }
+void Device::setDriven(const bool on) {
+  if (std::exchange(isDriven_, on) != on) {
+    emit changed();
+  }
+}
+void Device::drive(const bool on) {
+  setHoldsMouse(false);
+  if (on) {
+    emit driveAsked();
+  }
+  if (on != controls()) {
+    setControls(on);
+  }
+}
 void Device::setHoldsMouse(const bool on) {
   if (const bool next = on && canHoldMouse(); next != holdsMouse_) {
     holdsMouse_ = next;

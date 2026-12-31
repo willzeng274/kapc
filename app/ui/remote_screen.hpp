@@ -3,6 +3,7 @@
 #include "../view/program.hpp"
 
 #include <input/injector.hpp>
+#include <input/mouse_fence.hpp>
 #include <input/mouse_hold.hpp>
 
 #include <QCursor>
@@ -22,8 +23,8 @@
 
 namespace ui {
 
-// The screen of the computer that we use. While the mouse is over it, the mouse and
-// the keyboard work there and not here.
+// The screen of the computer that we use. After a click on it the mouse and the keyboard work there
+// and not here, until the shortcut gives both back or another program comes to the front.
 class RemoteScreen : public QQuickItem {
   Q_OBJECT
   QML_ELEMENT
@@ -88,6 +89,9 @@ private:
   void updateSize();
   void showPointer();
   void holdMouse();
+  void drive();
+  void setFence();
+  [[nodiscard]] QString shortcutBack() const;
   enum class Cursor { ofSystem, ofOther, none };
   void setPointer(Cursor next);
   void move(const QPointF& to);
@@ -105,7 +109,11 @@ private:
   std::optional<video::Picture> shown_;
   QSize size_;
   bool isNew_{};
-  bool isOver_{};
+  bool wantsToDrive_{};
+  bool isDriving_{};
+  bool isTold_{}; // How to get both back.
+  std::optional<input::MouseFence::Area> fenced_;
+  std::unique_ptr<input::MouseFence> fence_;
   std::set<input::Button> buttons_;
   int clicks_{};
   QElapsedTimer sinceClick_;

@@ -19,18 +19,21 @@ SessionBar {
 
     place: FloatingWindow.Bottom
     floating: device !== null && device.state !== Device.Asking
+    // Where the mouse and the keyboard of this computer work now.
+    readonly property string whoHasInput: !isShown ? device?.name ?? ""
+        : !device.isDriven ? qsTr("Using this computer")
+        : !device.hasKeys ? qsTr("Controlling %1, only the mouse").arg(device.name)
+        : !device.hasMouse ? qsTr("Controlling %1, only the keyboard").arg(device.name)
+        : qsTr("Controlling %1").arg(device.name)
     readonly property string trouble: isShown ? device.trouble : ""
 
     dotColor: isShown && !trouble ? Theme.color.online : Theme.color.busy
     dotName: isShown ? qsTr("Connected") : qsTr("Not shown now")
     text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
-        : trouble ? trouble
         : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
-        : device?.controls && !device.hasKeys ? qsTr("%1, only the mouse").arg(device.name)
-        : device?.controls && !device.hasMouse ? qsTr("%1, only the keyboard").arg(device.name)
         : device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
         : device?.whoWorks ? qsTr("%1, %2").arg(device.name).arg(device.whoWorks)
-        : device?.name ?? ""
+        : whoHasInput + (trouble ? " · " + trouble : "")
     textColor: isKeyboardKept || trouble || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
 
     BarDivider {}
@@ -64,10 +67,10 @@ SessionBar {
     }
     IconButton {
         iconName: "keyboard"
-        hint: bar.device?.controls ? qsTr("Yield keyboard and pointer") : qsTr("Take keyboard and pointer")
+        hint: bar.device?.isDriven ? qsTr("Use this computer") : qsTr("Control %1").arg(bar.device?.name ?? "")
         shortcut: bar.shortcuts[Preferences.Control]
-        selected: bar.device?.controls ?? false
-        onTriggered: bar.device.controls = !bar.device.controls
+        selected: bar.device?.isDriven ?? false
+        onTriggered: bar.device.drive(!bar.device.isDriven)
     }
     IconButton {
         visible: bar.device?.canHoldMouse ?? false

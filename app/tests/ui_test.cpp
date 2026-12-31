@@ -377,6 +377,11 @@ TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {
                      screen->mapToScene({x * screen->width(), y * screen->height()}).toPoint());
   };
 
+  const auto isUsedHere = [&] {
+    return screen->showsPointer() && screen->cursor().shape() == Qt::ArrowCursor;
+  };
+  window->requestActivate();
+  REQUIRE(waitFor([&] { return program.used()->isDriven(); }));
   CHECK(waitFor(isOther)); // Before we ever moved it.
   CHECK(screen->pointerAt().x() == doctest::Approx(0.5).epsilon(0.01));
   atLaptop.takePicture("pointer of the other one");
@@ -408,14 +413,45 @@ TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {
   change([](Hands& hands) { hands.pointer->isHidden = false; });
   CHECK(waitFor(isOurs));
 
-  // Without the mouse there, that of this computer is an ordinary one.
-  program.used()->setControls(false);
-  CHECK(waitFor(
-      [&] { return screen->showsPointer() && screen->cursor().shape() == Qt::ArrowCursor; }));
-  program.used()->setControls(true);
-  CHECK(waitFor([&] { return program.used()->mayControl(); }));
-  moveTo(0.5, 0.5);
-  CHECK(waitFor(isOurs));
+  // Without the mouse there, that of this computer is an ordinary one, and moves nothing there.
+  program.act(app::Action::control);
+  CHECK(waitFor(isUsedHere));
+  CHECK(waitFor([&] { return !program.used()->controls(); }));
+  const auto placeThere = [&] {
+    double x = 0;
+    change([&](const Hands& hands) { x = hands.pointer->x; });
+    return x;
+  };
+  const double before = placeThere();
+  moveTo(0.2, 0.2);
+  QTest::qWait(200);
+  CHECK(placeThere() == before);
+
+  // A click takes both again.
+  const auto click = [&] {
+    QTest::mouseClick(window, Qt::LeftButton, {},
+                      screen->mapToScene({screen->width() / 2, screen->height() / 2}).toPoint());
+  };
+  click();
+  REQUIRE(waitFor([&] { return program.used()->isDriven(); }));
+  double to = 0.5;
+  CHECK(waitFor([&] { // The other computer has to allow it first.
+    moveTo(to = to == 0.5 ? 0.6 : 0.5, 0.5);
+    return isOurs() && std::abs(placeThere() - to * 640) < 2;
+  }));
+  moveTo(0.3, 0.5);
+  moveTo(0, 0.5); // What is at the edge there can be reached.
+  CHECK(waitFor([&] { return placeThere() < 1; }));
+
+  // Writing a message needs the keyboard here.
+  atLaptop.hold(Qt::Key_A);
+  CHECK(waitFor([&] { return program.used()->isDriven(); }));
+  emit program.talkAsked();
+  atLaptop.type("Write a message", "hello");
+  CHECK(waitFor([&] { return !program.used()->isDriven(); }));
+  emit program.talkAsked();
+  click();
+  CHECK(waitFor([&] { return program.used()->isDriven(); }));
 
   program.used()->setPaused(true);
   CHECK(waitFor([&] { return screen->cursor().shape() == Qt::ArrowCursor; }));
@@ -446,7 +482,7 @@ TEST_CASE("a session does not move or resize anything while it goes on") {
 
   // A hint is beside the bar, so everything in the bar can still be pressed.
   auto atBar = two.laptop.atBar();
-  atBar.hover("Yield keyboard and pointer");
+  atBar.hover("Control Desk");
   ui::FloatingWindow* hint = nullptr;
   CHECK(waitFor([&] {
     for (auto* const each : QGuiApplication::allWindows()) {
@@ -460,8 +496,10 @@ TEST_CASE("a session does not move or resize anything while it goes on") {
   }));
   REQUIRE(hint != nullptr);
   CHECK(!hint->geometry().intersects(atBar.window()->geometry()));
-  atBar.press("Yield keyboard and pointer");
-  CHECK(waitFor([&] { return !program.used()->controls(); }));
+  atBar.press("Control Desk");
+  CHECK(waitFor([&] { return program.used()->isDriven(); }));
+  atBar.press("Use this computer");
+  CHECK(waitFor([&] { return !program.used()->controls() && !program.used()->isDriven(); }));
   CHECK(window->geometry() == place);
 }
 

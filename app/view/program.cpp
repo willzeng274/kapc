@@ -263,7 +263,7 @@ bool Program::act(const app::Action action) {
     if (used_ != nullptr && used_->holdsMouse()) {
       used_->setHoldsMouse(false); // First of all, everyone gets their own mouse back.
     } else if (used_ != nullptr) {
-      used_->setControls(!used_->controls());
+      used_->drive(!used_->isDriven());
     } else {
       return toggleInput();
     }

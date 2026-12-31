@@ -78,12 +78,18 @@ void RemoteScreen::setProgram(view::Program* const program) {
     if (next != device_) {
       if (device_) {
         disconnect(device_, nullptr, this, nullptr);
+        device_->setDriven(false);
       }
-      setHolding(false); // While it still knows where the keys are down.
+      releaseButtons(); // While it still knows where they are down, as the keys.
+      setHolding(false);
+      isDriving_ = false;
+      isTold_ = false;
       device_ = next;
       shown_.reset();
       updateSize();
+      wantsToDrive_ = true; // Whoever begins to use a computer wants to use it.
       if (device_) {
+        connect(device_, &view::Device::driveAsked, this, &RemoteScreen::drive);
         connect(device_, &view::Device::changed, this, &RemoteScreen::follow);
         connect(device_, &view::Device::pictureCame, this, &RemoteScreen::show);
       }
@@ -154,14 +160,21 @@ QSGNode* RemoteScreen::updatePaintNode(QSGNode* const before, UpdatePaintNodeDat
 void RemoteScreen::geometryChange(const QRectF& now, const QRectF& before) {
   QQuickItem::geometryChange(now, before);
   QQuickItem::update();
+  setFence();
 }
 
 void RemoteScreen::itemChange(const ItemChange change, const ItemChangeData& data) {
   QQuickItem::itemChange(change, data);
   if (change == ItemSceneChange && data.window != nullptr) {
     connect(data.window, &QWindow::activeChanged, this, &RemoteScreen::follow);
+    connect(data.window, &QWindow::xChanged, this, &RemoteScreen::follow);
+    connect(data.window, &QWindow::yChanged, this, &RemoteScreen::follow);
   }
-  if (change == ItemSceneChange || change == ItemVisibleHasChanged) {
+  if (change == ItemActiveFocusHasChanged && !data.boolValue && isDriving_) {
+    wantsToDrive_ = false; // Someone wants to write somewhere else, such as a message.
+  }
+  if (change == ItemSceneChange || change == ItemVisibleHasChanged ||
+      change == ItemActiveFocusHasChanged) {
     follow();
   }
 }
@@ -179,8 +192,69 @@ void RemoteScreen::follow() {
     releaseButtons();
   }
   holdMouse();
-  setHolding(canControl() && device_->hasKeys() && (isOver_ || hold_) && window()->isActive());
+  const bool isActive = window() != nullptr && window()->isActive();
+  if (isDriving_ && !isActive) {
+    wantsToDrive_ = false; // Someone went to another program, and needs both there.
+  }
+  if (const bool drives = wantsToDrive_ && canControl() && isActive;
+      std::exchange(isDriving_, drives) != drives) {
+    if (drives) {
+      forceActiveFocus();
+      if (!std::exchange(isTold_, true)) {
+        program_->say(tr("You control %1. %2 gives your mouse and keyboard back.")
+                          .arg(device_->name(), shortcutBack()));
+      }
+    } else {
+      releaseButtons();
+    }
+  }
+  setHolding(isDriving_ && device_->hasKeys());
+  setFence();
   showPointer();
+  if (device_) {
+    device_->setDriven(isDriving_); // Calls this again.
+  }
+}
+
+void RemoteScreen::drive() {
+  wantsToDrive_ = true;
+  if (window() != nullptr && !window()->isActive()) {
+    window()->requestActivate();
+  }
+  follow();
+}
+
+void RemoteScreen::setFence() {
+  std::optional<input::MouseFence::Area> next;
+  if (isDriving_ && device_->hasMouse() && !hold_ && width() >= 1 && height() >= 1) {
+    const auto start = mapToGlobal(QPointF{});
+#ifdef __APPLE__
+    next = {.left = start.x(), .top = start.y(), .width = width(), .height = height()};
+#else
+    // Qt makes everything smaller on a screen with many pixels, but not where that begins.
+    const auto origin = QPointF{window()->screen()->geometry().topLeft()};
+    const auto scale = window()->devicePixelRatio();
+    const auto place = origin + (start - origin) * scale;
+    next = {
+        .left = place.x(), .top = place.y(), .width = width() * scale, .height = height() * scale};
+#endif
+  }
+  if (next == fenced_) {
+    return;
+  }
+  fenced_ = next;
+  fence_.reset();
+  if (next) {
+    fence_ = std::make_unique<input::MouseFence>(
+        *next, [this, area = *next](const double x, const double y) {
+          const QPointF part{(x - area.left) / area.width, (y - area.top) / area.height};
+          QMetaObject::invokeMethod(this, [this, part] {
+            if (fence_) {
+              move({part.x() * width(), part.y() * height()});
+            }
+          });
+        });
+  }
 }
 
 void RemoteScreen::holdMouse() {
@@ -206,10 +280,12 @@ void RemoteScreen::holdMouse() {
       [send = device_->controller()](const double right, const double down) {
         send([right, down](auto& controller, auto& link) { controller.moveBy(right, down, link); });
       });
+  program_->say(tr("The mouse is held for a game. %1 gives it back.").arg(shortcutBack()));
+}
+
+QString RemoteScreen::shortcutBack() const {
   const auto& shortcuts = program_->preferences()->settings().shortcuts;
-  program_->say(tr("The mouse is held for a game. %1 gives it back.")
-                    .arg(QString::fromStdString(
-                        toText(shortcuts[static_cast<std::size_t>(app::Action::control)]))));
+  return QString::fromStdString(toText(shortcuts[static_cast<std::size_t>(app::Action::control)]));
 }
 
 void RemoteScreen::setHolding(const bool on) {
@@ -234,9 +310,7 @@ void RemoteScreen::setHolding(const bool on) {
     program_->say(
         tr("Your system keeps some keys for itself, such as the one that switches apps."));
   }
-  if (on) {
-    forceActiveFocus();
-  } else {
+  if (!on) {
     keyboard_->releaseAll();
     locks_.reset();
   }
@@ -262,7 +336,7 @@ void RemoteScreen::showPointer() {
   }
   const auto& computer = device_->computer();
   const auto& there = computer.pointerAt;
-  const bool hasMouse = canControl() && device_->hasMouse();
+  const bool hasMouse = isDriving_ && device_->hasMouse();
   constexpr std::chrono::milliseconds kUntilTold{100}; // How long it takes to come back to here.
   const bool isOurs = hasMouse && !hold_ &&
                       (!there || there->isOurs ||
@@ -295,11 +369,16 @@ void RemoteScreen::setPointer(const Cursor next) {
 // ---- the mouse ----
 
 void RemoteScreen::move(const QPointF& to) {
-  if (!canControl() || hold_ || width() <= 0 || height() <= 0) {
+  if (!isDriving_ || hold_ || width() <= 1 || height() <= 1) {
     return;
   }
-  const session::Controller::Place place{
-      .screen = device_->computer().watched, .x = to.x() / width(), .y = to.y() / height()};
+  // The last pixel here is the last one there, or nothing at its edge could be reached.
+  const auto part = [](const double at, const double size) {
+    return std::clamp(at / (size - 1), 0.0, 1.0);
+  };
+  const session::Controller::Place place{.screen = device_->computer().watched,
+                                         .x = part(to.x(), width()),
+                                         .y = part(to.y(), height())};
   sinceMove_.start();
   if (otherPointer_) {
     showPointer(); // It is ours from now on, and not only once the other computer says so.
@@ -308,8 +387,6 @@ void RemoteScreen::move(const QPointF& to) {
 }
 
 void RemoteScreen::hoverEnterEvent(QHoverEvent* const event) {
-  isOver_ = true;
-  follow();
   move(event->position());
 }
 void RemoteScreen::hoverMoveEvent(QHoverEvent* const event) {
@@ -320,13 +397,18 @@ void RemoteScreen::hoverMoveEvent(QHoverEvent* const event) {
   }
 }
 void RemoteScreen::hoverLeaveEvent(QHoverEvent*) {
-  isOver_ = false;
-  follow();
+  // The fence says where it was stopped.
 }
 
 void RemoteScreen::press(QMouseEvent* const event, const bool down) {
   const auto button = toButton(event->button());
-  if (!button || !canControl()) {
+  if (!button) {
+    return;
+  }
+  if (down && !isDriving_ && device_) {
+    device_->drive(true); // The click counts there too, unless it has to be asked first.
+  }
+  if (!isDriving_) {
     return;
   }
   if (down) {
@@ -375,7 +457,7 @@ void RemoteScreen::mouseUngrabEvent() {
 }
 
 void RemoteScreen::wheelEvent(QWheelEvent* const event) {
-  if (!canControl()) {
+  if (!isDriving_) {
     return event->ignore();
   }
   const bool smooth = event->hasPixelDelta();
@@ -392,7 +474,7 @@ void RemoteScreen::wheelEvent(QWheelEvent* const event) {
 }
 
 bool RemoteScreen::event(QEvent* const event) {
-  if (event->type() != QEvent::NativeGesture || !canControl()) {
+  if (event->type() != QEvent::NativeGesture || !isDriving_) {
     return QQuickItem::event(event);
   }
   const auto& gesture = *static_cast<QNativeGestureEvent*>(event);
