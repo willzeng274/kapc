@@ -32,6 +32,8 @@ constexpr double kMostInHurry = 1.5;
 constexpr double kTooFew = 1.5;
 constexpr double kInTime = 0.998;
 constexpr double kMostTooFew = 16;
+// Nobody knows at first how fast the network is, so what is late then says nothing.
+constexpr auto kUnknownFor = 3s;
 // The network is full when what moves takes this much of it.
 constexpr double kFull = 0.7;
 // Going back to a larger size takes a whole frame, so do not go back and forth.
@@ -92,6 +94,7 @@ struct Sender::State {
   bool inHurry{};
   double tooFew{1};
   Clock::time_point newEncodedAt;
+  std::optional<Clock::time_point> firstAt;
   Clock::time_point shownAt;
   Clock::time_point encodedAt;
   Clock::time_point tryAgainAt;
@@ -197,7 +200,8 @@ struct Sender::State {
   // A whole frame takes long on a slow network, and each new size begins with one. If that counted,
   // one change would lead to the next.
   void noteNew(const Clock::time_point now) {
-    const bool isTooFew = isLate && !wasWhole &&
+    firstAt = firstAt.value_or(now);
+    const bool isTooFew = isLate && !wasWhole && now - *firstAt > kUnknownFor &&
                           now - newEncodedAt > Clock::duration{1s} / quality.leastPerSecond &&
                           moved * std::numbers::ln2 > bytesPerSecond * kFull;
     tooFew = std::clamp(tooFew * (isTooFew ? kTooFew : kInTime), 1.0, kMostTooFew);
