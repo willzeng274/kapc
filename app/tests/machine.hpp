@@ -80,6 +80,9 @@ public:
   std::optional<desktop::PointerPlace> pointer;
   std::optional<desktop::Pointer> pointerShape;
 
+  // From the next start on, until it waits there again.
+  void leaveRelay() { waitsAtRelay_ = false; }
+
 private:
   bool waitsAtRelay_{};
   class Hands;

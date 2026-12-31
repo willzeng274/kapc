@@ -272,6 +272,11 @@ void Node::setMeetingPlace(session::MeetingPlace place) {
   if (place != meeting_) {
     meeting_ = std::move(place);
     setStatus(status_, seesScreen_, usesInput_);
+    for (const auto& [id, peer] : peers_) {
+      if (peer->session) {
+        offer(*peer);
+      }
+    }
   }
 }
 
@@ -291,9 +296,23 @@ void Node::rememberMeeting(const Peer& peer) {
   }
 }
 
-// The relay is ready before it is needed, so that a way that ends does not end the session.
+// Other ways are ready before they are needed, so that one that ends does not end the session, and
+// the local network is used again once it works.
 void Node::offer(const Peer& peer, std::vector<net::Address> ways) {
   const auto* const known = settings_.find(peer.key);
+  if (known != nullptr) {
+    for (const auto& written : known->addresses) {
+      const auto [host, port] = net::split(written);
+      if (auto address = net::toAddress(host); address && mayUse(*known, *address)) {
+        address->port = port.value_or(parts_.portOfOthers);
+        ways.push_back(*address);
+      }
+    }
+  }
+  if (const auto found = found_.find(peer.key);
+      known != nullptr && found != found_.end() && mayUse(*known, found->second.address)) {
+    ways.push_back(found->second.address);
+  }
   if (known != nullptr && mayMeet(*known) && meeting_ != session::MeetingPlace{}) {
     if (const auto address = net::toAddress(known->meetsAs)) {
       ways.push_back(*address);
@@ -1292,6 +1311,8 @@ void Node::onFound(const net::Found& found, const Time now) {
     const auto before =
         std::ranges::find(calls_, found.key, [](const auto& call) { return call->key; });
     before != calls_.end() ? callAddresses(**before, {found.address}) : call(found.key, false);
+  } else if (peer != nullptr && peer->session && shouldMove(*peer)) {
+    offer(*peer); // Someone uses it, so it moves without a new connection.
   }
 }
 
@@ -1328,22 +1349,27 @@ bool Node::isInUse(const Peer& peer) const {
   return uses_.contains(peer.key) || (peer.session && peer.session->isSharing());
 }
 
-bool Node::mayCall(const net::Key& key, const net::Address& address) {
-  const auto* const known = settings_.find(key);
-  if (known == nullptr) {
+bool Node::mayUse(const Known& known, const net::Address& address) {
+  switch (known.route) {
+  case Route::either:
     return true;
-  }
-  switch (known->route) {
-  case Route::either: { // While it is connected, only something better is worth it.
-    const auto* const peer = find(key);
-    return peer == nullptr || pathTo(address) < pathTo(peer->address);
-  }
   case Route::local:
     return pathTo(address) <= Path::direct;
   case Route::tailnet:
     return pathTo(address) == Path::tailscale;
   }
   return true;
+}
+
+bool Node::mayCall(const net::Key& key, const net::Address& address) {
+  const auto* const known = settings_.find(key);
+  if (known == nullptr) {
+    return true;
+  }
+  // While it is connected, only something better is worth it.
+  const auto* const peer = find(key);
+  return mayUse(*known, address) && (known->route != Route::either || peer == nullptr ||
+                                     pathTo(address) < pathTo(peer->address));
 }
 
 void Node::call(const net::Key& key, const bool pairs) {

@@ -1227,6 +1227,46 @@ TEST_CASE("two computers behind routers leave the relay as soon as they can") {
   }
 }
 
+TEST_CASE("a session goes on over the relay when the local network ends, and comes back") {
+  using app::Path;
+  Two two;
+  two.pair();
+  // Both know the relay of the other, and after a restart it is there a moment later than the
+  // local network.
+  for (auto* const each : {&two.laptop, &two.desk}) {
+    each->waitAtRelay();
+  }
+  two.world.run(5s);
+  for (auto* const each : {&two.laptop, &two.desk}) {
+    each->leaveRelay();
+    each->start();
+  }
+  REQUIRE(two.eventually([&] { return two.areConnected(); }));
+  two.world.run(1s);
+  two.laptop.waitAtRelay();
+  two.desk.waitAtRelay();
+  two.use();
+  REQUIRE(two.laptop.sees(two.desk).path == Path::local);
+
+  bool wasLost = false;
+  const auto comeBy = [&](const Path path, const std::chrono::milliseconds most) {
+    return two.world.runUntil(
+        [&] {
+          wasLost = wasLost || !two.areConnected();
+          return two.areConnected() && two.laptop.sees(two.desk).path == path;
+        },
+        most);
+  };
+  // As with a Wi-Fi extender that keeps its computers apart from the others. The internet works.
+  two.world.leaveLocalNetwork(two.desk.host(), true);
+  CHECK(comeBy(Path::relay, 4s));
+  CHECK(two.isUsed());
+  two.world.leaveLocalNetwork(two.desk.host(), false);
+  CHECK(comeBy(Path::local, 90s));
+  CHECK(two.isUsed());
+  CHECK(!wasLost);
+}
+
 TEST_CASE("paired computers find each other again from anywhere, without an invitation") {
   using app::Path;
   Two two;

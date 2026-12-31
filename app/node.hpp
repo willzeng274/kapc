@@ -318,6 +318,7 @@ private:
   [[nodiscard]] bool shouldMove(const Peer& peer) const;
   // By either of the two. Then nothing should interrupt it.
   [[nodiscard]] bool isInUse(const Peer& peer) const;
+  [[nodiscard]] static bool mayUse(const Known& known, const net::Address& address);
   [[nodiscard]] bool mayCall(const net::Key& key, const net::Address& address);
   void call(const net::Key& key, bool pairs);
   void callHosts(const std::string& name, const std::optional<net::Key>& key,
