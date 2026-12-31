@@ -102,6 +102,7 @@ void Endpoint::moveTo(const LinkId id, const Address& address) {
   if (const auto found = open_.find(id); found != open_.end() && found->second.weCalled) {
     found->second.paths.use(address, now());
     found->second.told = address;
+    found->second.link.changeWay(now());
   }
 }
 
@@ -172,6 +173,7 @@ Time Endpoint::send(const Time now) {
     if (open.paths.current() != open.told) {
       open.told = open.paths.current();
       events_.emplace_back(Moved{id, open.told});
+      open.link.changeWay(now);
       open.link.ask(); // The other side follows what arrives.
     }
     while (const auto packet = open.link.takePacket(now)) {

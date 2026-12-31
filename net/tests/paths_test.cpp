@@ -38,9 +38,10 @@ struct Computer {
     } else if (std::holds_alternative<net::Closed>(*event)) {
       isClosed = true;
     } else if (const auto* const received = std::get_if<net::Received>(&*event)) {
-      ++arrived;
+      if (const auto* const message = std::get_if<net::MessageReceived>(&received->event)) {
+        bytes += message->message.size();
+      }
       lastAt = world.now();
-      static_cast<void>(received);
     }
   }
   void say(const std::size_t size = 100) const {
@@ -56,7 +57,7 @@ struct Computer {
   net::LinkId id{};
   std::optional<net::Address> at;
   int moves{};
-  int arrived{};
+  std::size_t bytes{};
   net::Time lastAt{};
   bool isClosed{};
 };
@@ -177,6 +178,37 @@ TEST_CASE("a direct way stays open while nobody says anything") {
   CHECK(two.areDirect());
   CHECK(two.laptop.moves == moves);
   CHECK(!two.laptop.isClosed);
+}
+
+TEST_CASE("video goes on as fast when the way changes") {
+  // The relay takes longer. That is no queue, so nobody has to slow down for it.
+  Two two;
+  two.connect();
+  two.swap();
+  two.talk(3s);
+  REQUIRE(two.areDirect());
+  const auto stream = [&](const std::chrono::milliseconds time) {
+    constexpr auto kFrameTime = 20ms;
+    const auto before = two.agent.bytes;
+    for (const auto end = two.world.now() + time; two.world.now() < end;
+         two.world.run(kFrameTime)) {
+      const auto& link = *two.laptop.endpoint->link(two.laptop.id);
+      const double most = std::min(link.statistics().bytesPerSecond, 2e6);
+      two.agent.say(); // As someone who types.
+      if (link.unsent(net::Stream::video) == 0) {
+        two.laptop.say(
+            static_cast<std::size_t>(most * std::chrono::duration<double>{kFrameTime}.count()));
+      }
+    }
+    return static_cast<double>(two.agent.bytes - before) /
+           std::chrono::duration<double>{time}.count();
+  };
+  stream(5s);
+  const auto direct = stream(5s);
+  two.world.setRouter(1, {.lets = false});
+  stream(3s); // To find out, and to begin again.
+  REQUIRE(!two.laptop.isDirect());
+  CHECK(stream(5s) > direct * 0.4); // It was a sixtieth.
 }
 
 TEST_CASE("addresses that nobody has do no harm") {

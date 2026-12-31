@@ -75,6 +75,8 @@ public:
   [[nodiscard]] Time wakeAt() const;
   [[nodiscard]] std::optional<Event> takeEvent();
 
+  // Packets take another way from now on, which may be slower or faster.
+  void changeWay(Time now);
   // Sends something soon, also if there is nothing to say.
   void ask();
   // Something that was sent is not confirmed yet.

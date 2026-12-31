@@ -418,7 +418,8 @@ struct Link::State {
       if (ago != kArrivedLongAgo) {
         const auto trip = now - found->second.sent - ArrivalStep{ago};
         sample = std::max(std::chrono::duration_cast<Microseconds>(trip), 0us);
-        if (found->second.needsReport) {
+        // How long one took on another way says nothing about this one.
+        if (found->second.needsReport && found->second.sent >= changedWayAt) {
           loss -= kLossMemory * loss;
           rate.arrived(found->second.size, found->second.sent,
                        Microseconds{report.time} -
@@ -576,6 +577,7 @@ struct Link::State {
   Time maySend;
   std::size_t onTheWay{};
   Rate rate;
+  Time changedWayAt{};
   int asked{};
   bool ping{};
   bool closing{};
@@ -625,6 +627,10 @@ Bytes Link::probe(const std::uint64_t number) {
 }
 Bytes Link::answerProbe(const std::uint64_t number) {
   return state_->alone(wire::ProbeAnswer{.number = number});
+}
+void Link::changeWay(const Time now) {
+  state_->rate = Rate{now};
+  state_->changedWayAt = now;
 }
 void Link::ask() {
   state_->ping = true;
