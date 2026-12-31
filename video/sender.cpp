@@ -19,11 +19,8 @@ using Clock = std::chrono::steady_clock;
 
 // Text that moves stays readable from about this many bits for each pixel in a
 // second. With less, a smaller picture looks better. See bench/results.md.
-constexpr double kBitsPerPixel = 1;
-// With more than that text is sharp sooner, and with less it only is after a moment.
-constexpr double kInHurry = 1;
-constexpr double kInNoHurry = 0.5;
-// Never more than this in a hurry, however fast the network is. On Wi-Fi everything takes
+constexpr double kBitsPerPixel = 0.5;
+// Never more bits than this in a hurry, however fast the network is. On Wi-Fi everything takes
 // turns, so the mouse waits for the video. It took 16 ms up to here, as without any video,
 // and 31 ms with three times as much, which looks the same while something moves.
 constexpr double kMostInHurry = 1.5;
@@ -142,7 +139,7 @@ struct Sender::State {
     const double pixels = static_cast<double>(size.width) * size.height;
     // Of a few pictures a second each may take more, for example while someone types.
     const double share = std::min(shownPerSecond() / quality.leastPerSecond, 1.0);
-    const double bits = kBitsPerPixel * (inHurry ? kInHurry : kInNoHurry) * tooFew * share;
+    const double bits = kBitsPerPixel * tooFew * share;
     const bool mayGrow = Clock::now() >= growsAfter;
     for (const double part : kSizes) {
       const double wanted = part * fits;
@@ -167,8 +164,7 @@ struct Sender::State {
   // sent that nobody finds out when the network has room for the largest again.
   [[nodiscard]] double rateFor(const Size size) const {
     const double pixels = fit(size) * size.width * fit(size) * size.height;
-    return inHurry ? std::min(bytesPerSecond, pixels * kBitsPerPixel * kMostInHurry / 8)
-                   : bytesPerSecond;
+    return inHurry ? std::min(bytesPerSecond, pixels * kMostInHurry / 8) : bytesPerSecond;
   }
 
   // Whoever looks sees an old screen for as long.
