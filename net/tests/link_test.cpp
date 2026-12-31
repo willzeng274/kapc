@@ -107,6 +107,32 @@ TEST_CASE("a single lost message is repeated soon") {
       network.runUntil([&] { return messages(network.b(), Stream::control).size() == 2; }, 100ms));
 }
 
+TEST_CASE("everything goes on soon after a network that carried nothing") {
+  // How soon depends on when it ends, so on the worst of several.
+  auto longest = 0us;
+  for (auto gone = 1000ms; gone <= 2000ms; gone += 100ms) {
+    Network network{{.delay = 10ms}};
+    auto& a = network.a().link;
+    auto& arrived = network.b().events;
+    const auto send = [&] { a.send(net::Stream::video, net::Bytes(5000)); };
+    network.onStep = [&] {
+      if (a.unsent(net::Stream::video) == 0) {
+        send();
+      }
+    };
+    network.run(1s);
+    network.options().loss = 1;
+    network.run(gone);
+    network.options().loss = 0;
+    arrived.clear();
+    const auto before = network.now();
+    REQUIRE(network.runUntil([&] { return !arrived.empty(); }, 5s));
+    longest = std::max(
+        longest, std::chrono::duration_cast<std::chrono::microseconds>(network.now() - before));
+  }
+  CHECK(longest < 300ms);
+}
+
 TEST_CASE("an idle link stays open and costs almost nothing") {
   Network network{{}};
   network.run(1s);

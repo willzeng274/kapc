@@ -69,6 +69,9 @@ constexpr std::size_t kReportsPerPing = 8;
 // recommends more).
 constexpr auto kQuiet = 5s;
 constexpr auto kSilentTooLong = 15s;
+// While nothing is answered, ask less and less often, but not less than this. It costs next to
+// nothing, and everyone waits for the first answer.
+constexpr auto kAskAtLeast = 200ms;
 
 // Timers are not exact, so packets may be this much too early.
 constexpr auto kBurst = 2ms;
@@ -324,7 +327,9 @@ struct Link::State {
     if (onTheWay == 0) {
       return std::nullopt;
     }
-    return lastAsked + (longestTrip() + kReportDelay) * (1 << std::min(asked, 6));
+    const Microseconds answered = longestTrip() + kReportDelay;
+    return lastAsked + std::max(answered, std::min<Microseconds>(
+                                              answered * (1 << std::min(asked, 6)), kAskAtLeast));
   }
 
   void askAgain() {
