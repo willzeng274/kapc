@@ -24,6 +24,7 @@ struct Injector::Native {
     this->key(code, key, false, false);
   }
   virtual void pinch(Phase, double) {}
+  virtual void swipe(const SwipeMove&) {}
   [[nodiscard]] virtual bool isAllowed() const { return true; }
 
   static std::unique_ptr<Native> make();

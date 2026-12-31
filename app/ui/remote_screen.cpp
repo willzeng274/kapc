@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 #include <utility>
 
 namespace ui {
@@ -300,9 +301,38 @@ void RemoteScreen::setHolding(const bool on) {
     }
   }
 #if defined(__APPLE__) || defined(_WIN32)
-  grab_ = on ? std::make_unique<input::KeyGrab>(
-                   [this](const input::Key key, const bool down) { keyboard_->press(key, down); })
-             : nullptr;
+  grab_.reset();
+  if (const auto swipe = std::exchange(swiping_, std::nullopt)) { // Not left half done there.
+    keysTo_([isVertical = swipe->isVertical](auto& controller, auto& link) {
+      controller.swipe({.phase = input::SwipeMove::Phase::end, .isVertical = isVertical}, link);
+    });
+  }
+  if (on) {
+    const auto status =
+        device_->computer().about ? device_->computer().about->status : desktop::Status{};
+    const auto follow = [this](const input::SwipeMove& move) {
+      swiping_ = move.phase == input::SwipeMove::Phase::end ? std::nullopt : std::optional{move};
+      keysTo_([move](auto& controller, auto& link) { controller.swipe(move, link); });
+    };
+    const auto press = [this, system = status.system,
+                        reader = input::SwipeReader{}](const input::SwipeMove& move) mutable {
+      const auto swipe = reader.read(move);
+      const auto keys = swipe ? input::shortcutFor(*swipe, system) : std::vector<input::Key>{};
+      for (const auto key : keys) {
+        keyboard_->press(key, true);
+      }
+      for (const auto key : keys | std::views::reverse) {
+        keyboard_->press(key, false);
+      }
+    };
+    // Where neither is possible, swipes work here.
+    const bool hasShortcut = !input::shortcutFor(input::Swipe::up, status.system).empty();
+    grab_ = std::make_unique<input::KeyGrab>(
+        [this](const input::Key key, const bool down) { keyboard_->press(key, down); },
+        status.followsSwipes ? input::KeyGrab::OnSwipe{follow}
+        : hasShortcut        ? input::KeyGrab::OnSwipe{press}
+                             : nullptr);
+  }
 #else
   grab_ = on && window() != nullptr ? std::make_unique<KeyGrab>(*window()) : nullptr;
 #endif

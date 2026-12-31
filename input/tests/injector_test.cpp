@@ -37,6 +37,9 @@ public:
     log_.push_back(std::to_string(key & 0xFF) + (repeats ? " again" : down ? " down" : " up"));
   }
   void write(const std::string& text) override { log_.push_back("write " + text); }
+  void swipe(const input::SwipeMove& move) override {
+    log_.push_back("swipe " + std::to_string(static_cast<int>(move.phase)));
+  }
   void pinch(const Phase phase, double) override {
     log_.push_back("pinch " + std::to_string(static_cast<int>(phase)));
   }
@@ -58,9 +61,10 @@ TEST_CASE("nothing stays down after the injector is gone") {
     injector.key(kA, true);
     injector.button(Button::left, true, 1);
     injector.pinch(Phase::begin, 0);
+    injector.swipe({.phase = input::SwipeMove::Phase::begin, .isVertical = true});
     log.clear();
   }
-  CHECK(log == Log{"4 up", "225 up", "button 1 up 1", "pinch 3"});
+  CHECK(log == Log{"4 up", "225 up", "button 1 up 1", "pinch 3", "swipe 3"});
 }
 
 TEST_CASE("presses and releases that change nothing are left out") {
@@ -69,6 +73,7 @@ TEST_CASE("presses and releases that change nothing are left out") {
   injector.key(kA, false);
   injector.button(Button::right, false, 1);
   injector.pinch(Phase::change, 0.1);
+  injector.swipe({.phase = input::SwipeMove::Phase::change, .way = 0.1});
   CHECK(log.empty());
   injector.key(kShift, true);
   injector.key(kShift, true);

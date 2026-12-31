@@ -37,6 +37,7 @@ Injector& Injector::operator=(Injector&& other) noexcept {
   keys_ = std::move(other.keys_);
   buttons_ = std::move(other.buttons_);
   pinching_ = std::exchange(other.pinching_, false);
+  swiping_ = std::exchange(other.swiping_, std::nullopt);
   return *this;
 }
 
@@ -166,6 +167,22 @@ void Injector::pinch(const Phase phase, const double larger) {
   hands_->native->pinch(phase, larger);
 }
 
+void Injector::swipe(const SwipeMove& move) {
+  const std::scoped_lock lock{hands_->mutex};
+  if (move.phase == SwipeMove::Phase::begin) {
+    if (swiping_) { // It lost its end. Back to where it was, so that nothing stays half open.
+      hands_->native->swipe({.phase = SwipeMove::Phase::end, .isVertical = swiping_->isVertical});
+    }
+    swiping_ = move;
+  } else if (!swiping_ || swiping_->isVertical != move.isVertical) {
+    return;
+  }
+  hands_->native->swipe(move);
+  if (move.phase == SwipeMove::Phase::end) {
+    swiping_.reset();
+  }
+}
+
 std::vector<Key> Injector::modifiersDown() const {
   std::vector<Key> down;
   std::ranges::copy_if(keys_, std::back_inserter(down), isModifier);
@@ -180,6 +197,9 @@ void Injector::releaseAll() {
     button(*buttons_.begin(), false, 1);
   }
   pinch(Phase::end, 0);
+  if (swiping_) {
+    swipe({.phase = SwipeMove::Phase::end, .isVertical = swiping_->isVertical});
+  }
 }
 
 } // namespace input

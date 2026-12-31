@@ -174,7 +174,46 @@ public:
     post(event);
   }
 
+  void swipe(const SwipeMove& move) override {
+    if (move.phase == SwipeMove::Phase::begin) {
+      opens_.reset();
+      if (!move.isVertical) {
+        postSwipe(move, DockSwipe::kBegin);
+      }
+      return;
+    }
+    // The start has to say already whether it goes up or down.
+    if (move.isVertical && !opens_) {
+      if (move.way == 0) {
+        return;
+      }
+      opens_ = move.way > 0;
+      postSwipe({.phase = SwipeMove::Phase::begin, .isVertical = true}, DockSwipe::kBegin);
+    }
+    postSwipe(move, move.phase == SwipeMove::Phase::change ? DockSwipe::kChange
+                    : move.isMeant()                       ? DockSwipe::kEnd
+                                                           : DockSwipe::kCancel);
+  }
+
 private:
+  void postSwipe(const SwipeMove& move, const std::int64_t phase) const {
+    const auto event = CGEventCreate(nullptr);
+    if (event == nullptr) {
+      return;
+    }
+    const bool opens = move.isVertical && opens_.value_or(false);
+    CGEventSetType(event, DockSwipe::kType);
+    CGEventSetIntegerValueField(event, DockSwipe::kKind, DockSwipe::kOfDock);
+    CGEventSetIntegerValueField(event, DockSwipe::kDirection,
+                                move.isVertical ? DockSwipe::kVertical : DockSwipe::kHorizontal);
+    CGEventSetIntegerValueField(event, DockSwipe::kPhase, phase);
+    CGEventSetIntegerValueField(event, DockSwipe::kPhaseAgain, phase);
+    CGEventSetIntegerValueField(event, DockSwipe::kOpens, opens ? 1 : 0);
+    CGEventSetDoubleValueField(event, DockSwipe::kFar, opens ? -move.way : move.way);
+    CGEventPost(kCGSessionEventTap, event); // The Dock does not take it from further below.
+    CFRelease(event);
+  }
+
   [[nodiscard]] IOOptionBits flags() const {
     IOOptionBits result = currentLocks()->caps ? NX_ALPHASHIFTMASK : 0;
     for (const auto& modifier : kModifierFlags) {
@@ -229,6 +268,7 @@ private:
 
   io_connect_t connection_;
   std::set<Key> modifiers_;
+  std::optional<bool> opens_; // Mission Control, by the swipe that goes on.
 };
 
 } // namespace

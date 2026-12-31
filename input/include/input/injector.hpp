@@ -1,6 +1,7 @@
 #pragma once
 
 #include <input/keys.hpp>
+#include <input/swipe.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -61,6 +62,8 @@ public:
   void write(const std::string& text);
   // Two fingers moving apart, by a part of the size. Only on macOS.
   void pinch(Phase phase, double larger);
+  // Several fingers, for all windows or the next desktop. Only on macOS before 27.
+  void swipe(const SwipeMove& move);
   void releaseAll();
   [[nodiscard]] std::vector<Key> modifiersDown() const;
 
@@ -72,6 +75,7 @@ private:
   std::set<Key> keys_; // Only what this one holds down.
   std::set<Button> buttons_;
   bool pinching_{};
+  std::optional<SwipeMove> swiping_{};
 };
 
 } // namespace input

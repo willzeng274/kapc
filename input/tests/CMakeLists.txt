@@ -1,4 +1,4 @@
-add_executable(input_tests main.cpp injector_test.cpp keys_test.cpp)
+add_executable(input_tests main.cpp injector_test.cpp keys_test.cpp swipe_test.cpp)
 if(APPLE)
   target_sources(input_tests PRIVATE key_reader_test.cpp)
 elseif(WIN32)

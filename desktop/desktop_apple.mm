@@ -579,6 +579,8 @@ Status currentStatus() {
     if (version.patchVersion > 0) {
       status.system += "." + std::to_string(version.patchVersion);
     }
+    constexpr NSInteger kFirstWithout = 27; // It ignores them, tried with 27.3.
+    status.followsSwipes = version.majorVersion < kFirstWithout;
     addBattery(status);
     return status;
   }

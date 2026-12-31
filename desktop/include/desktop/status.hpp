@@ -11,6 +11,7 @@ struct Status {
   bool isLocked{};
   std::optional<int> battery{}; // From 0 to 100. Nothing if there is none.
   bool isCharging{};
+  bool followsSwipes{}; // Those of a trackpad that a program makes.
   bool operator==(const Status&) const = default;
 };
 [[nodiscard]] Status currentStatus();

@@ -40,6 +40,11 @@ public:
   void setLocks(const input::Locks& locks) override {
     log_.push_back(std::string{"locks"} + (locks.caps ? " caps" : "") + (locks.num ? " num" : ""));
   }
+  void swipe(const input::SwipeMove& move) override {
+    log_.push_back("swipe " + std::to_string(static_cast<int>(move.phase)) + " " +
+                   std::to_string(std::lround(move.way * 100)) + " " +
+                   std::to_string(std::lround(move.speed * 100)));
+  }
   void pinch(input::Phase, const double larger) override {
     log_.push_back("pinch " + std::to_string(std::lround(larger * 100)));
   }
@@ -98,9 +103,12 @@ TEST_CASE("the mouse and keyboard work in the right order and place") {
   controller.scroll(-3, 240, true, link);
   controller.pinch(input::Phase::begin, 0, link);
   controller.pinch(input::Phase::end, 0.25, link);
-  CHECK(test.both.runUntil([&] { return test.log.size() == 9; }));
+  controller.swipe({.phase = input::SwipeMove::Phase::begin, .isVertical = true}, link);
+  controller.swipe({input::SwipeMove::Phase::end, true, 0.5, -2}, link);
+  CHECK(test.both.runUntil([&] { return test.log.size() == 11; }));
   CHECK(test.log == Log{"move -400 320", "button 1 down 2", "button 1 up 2", "locks caps",
-                        "key 4 down", "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25"});
+                        "key 4 down", "key 4 up", "scroll -3 240 smooth", "pinch 0", "pinch 25",
+                        "swipe 1 0 0", "swipe 3 50 -200"});
 }
 
 TEST_CASE("a click takes its time, although all of it comes at once") {

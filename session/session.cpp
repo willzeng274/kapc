@@ -141,7 +141,8 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .waits = about.waits,
               .slow_wifi = about.isOnSlowWifi,
               .meets_as = about.meeting.address,
-              .meets_at = about.meeting.relay},
+              .meets_at = about.meeting.relay,
+              .follows_swipes = status.followsSwipes},
        net::Stream::control, link);
 }
 
@@ -231,7 +232,8 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
                          .battery = about->battery == kNoBattery
                                         ? std::nullopt
                                         : std::optional<int>{about->battery},
-                         .isCharging = about->charging},
+                         .isCharging = about->charging,
+                         .followsSwipes = about->follows_swipes.value_or(false)},
               .screen = static_cast<Allows>(about->screen),
               .input = static_cast<Allows>(about->input),
               .clipboard = static_cast<Allows>(about->clipboard),

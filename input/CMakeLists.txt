@@ -1,4 +1,4 @@
-add_library(input STATIC injector.cpp keys.cpp)
+add_library(input STATIC injector.cpp keys.cpp swipe.cpp)
 target_include_directories(input PUBLIC include)
 target_link_libraries(input PRIVATE warnings)
 if(APPLE)

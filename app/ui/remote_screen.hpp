@@ -127,7 +127,8 @@ private:
   // Where the keys go. Only changes while there is no grab, which uses another thread.
   view::Device::Controller keysTo_;
   std::unique_ptr<app::Keyboard> keyboard_;
-  std::optional<input::Locks> locks_; // As they should be there.
+  std::optional<input::SwipeMove> swiping_; // Only by the thread of the grab, while there is one.
+  std::optional<input::Locks> locks_;       // As they should be there.
 #if defined(__APPLE__) || defined(_WIN32)
   std::unique_ptr<input::KeyGrab> grab_;
 #else

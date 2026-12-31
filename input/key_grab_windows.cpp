@@ -56,7 +56,8 @@ struct KeyGrab::State {
 
 thread_local KeyGrab::State* KeyGrab::State::here{};
 
-KeyGrab::KeyGrab(OnKey onKey) : state_{std::make_unique<State>(State{.onKey = std::move(onKey)})} {
+KeyGrab::KeyGrab(OnKey onKey, OnSwipe)
+    : state_{std::make_unique<State>(State{.onKey = std::move(onKey)})} {
   std::promise<bool> works;
   auto result = works.get_future();
   state_->thread = std::thread{[state = state_.get(), works = std::move(works)]() mutable {

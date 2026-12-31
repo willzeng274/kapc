@@ -119,6 +119,18 @@ void Controller::pinch(const input::Phase phase, const double larger, net::Link&
        net::Stream::input, link);
 }
 
+void Controller::swipe(const input::SwipeMove& move, net::Link& link) {
+  constexpr double kMostSpeed = 1000; // Nobody is that fast, and it still fits.
+  sendMove(link);
+  send(Swipe{.phase = static_cast<Phase>(move.phase),
+             .vertical = move.isVertical,
+             .way = static_cast<std::int32_t>(
+                 std::lround(std::clamp(move.way, -kMostSpeed, kMostSpeed) * kMillion)),
+             .speed = static_cast<std::int32_t>(
+                 std::lround(std::clamp(move.speed, -kMostSpeed, kMostSpeed) * kMillion))},
+       net::Stream::input, link);
+}
+
 bool Controller::on(const net::ByteView message, net::Link& link) {
   if (const auto check = kapb::decode<CheckInput>(message)) {
     // A coalesced move also belongs before the reply.

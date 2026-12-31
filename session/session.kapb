@@ -230,6 +230,15 @@ message Pinch = 17 {
   larger: i32              # In millionths of the size.
 }
 
+# Several fingers that open Mission Control or the next desktop. Only to a computer whose Report says
+# that it follows them. Others get the shortcut for it.
+message Swipe = 115 {
+  phase: Phase
+  vertical: bool
+  way: i32                 # In millionths of all of the way. Up and right are positive.
+  speed: i32               # At the end, in a second.
+}
+
 # What the pointer looks like, while the mouse is used from the other computer.
 message Pointer = 18 {
   width: u16
@@ -421,6 +430,7 @@ message Report = 68 {
   added slow_wifi: bool    # It is on 2.4 GHz.
   added meets_as: string<64>  # Its address at a relay, where it waits for others. Empty if it does not.
   added meets_at: string<255> # Which relay. Empty for the usual one.
+  added follows_swipes: bool
 }
 
 # ---- commands ----

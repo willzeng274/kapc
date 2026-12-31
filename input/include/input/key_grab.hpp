@@ -1,6 +1,7 @@
 #pragma once
 
 #include <input/keys.hpp>
+#include <input/swipe.hpp>
 
 #include <functional>
 #include <memory>
@@ -14,7 +15,10 @@ public:
   // Called on another thread. A key that stays down is pressed again and again.
   using OnKey = std::function<void(Key key, bool down)>;
 
-  explicit KeyGrab(OnKey onKey);
+  // The same for swipes that the system would use itself, on macOS. Without it they stay here.
+  using OnSwipe = std::function<void(const SwipeMove& move)>;
+
+  explicit KeyGrab(OnKey onKey, OnSwipe onSwipe = {});
   ~KeyGrab();
   // False if this program may not do it.
   [[nodiscard]] bool works() const;

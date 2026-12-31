@@ -51,6 +51,7 @@ public:
   void write(const std::string& text, net::Link& link);
   void scroll(int right, int down, bool smooth, net::Link& link);
   void pinch(input::Phase phase, double larger, net::Link& link);
+  void swipe(const input::SwipeMove& move, net::Link& link);
 
   // False if the message is about something else.
   bool on(net::ByteView message, net::Link& link);

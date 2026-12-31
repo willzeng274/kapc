@@ -37,6 +37,8 @@ A file goes on where it stopped, also after either computer started again. At th
 
 While you control another computer, your mouse and keyboard only work there, and the pointer stays inside its picture. Press Control, Option, Command and Escape to get both back, and click the picture to go on. The bar says where they work. In a Wayland session, the pointer can still leave the picture.
 
+From a Mac, swipes with three or four fingers work there too, such as for Mission Control or the next desktop. A Mac with macOS 26 or older follows your fingers. macOS 27 and Windows get their shortcut for it.
+
 Some games hold the mouse and want to know how far it moves. While you use the other computer, press the mouse in the bar. Your pointer then stays where it is, until you press Control, Option, Command and Escape or go to another window. It does not work from a computer with Wayland.
 
 ## Stopping

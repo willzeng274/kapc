@@ -150,7 +150,7 @@ bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
     lately_.clicksLeftOut += press->down ? 1 : 0;
     return true;
   }
-  if (isOneOf<Scroll, Pinch, MoveBy>(message)) {
+  if (isOneOf<Scroll, Pinch, Swipe, MoveBy>(message)) {
     return true;
   }
   if (!isUse(message)) {
@@ -168,7 +168,7 @@ bool ControlHost::useLate(const net::ByteView message, const net::Time now) {
 }
 
 bool ControlHost::isUse(const net::ByteView message) {
-  return isOneOf<Move, MoveBy, Press, Type, Locks, Write, Scroll, Pinch>(message);
+  return isOneOf<Move, MoveBy, Press, Type, Locks, Write, Scroll, Pinch, Swipe>(message);
 }
 
 void ControlHost::letGoOfKeys() {
@@ -264,6 +264,15 @@ ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Ti
   if (const auto pinch = kapb::decode<Pinch>(message)) {
     if (injector_) {
       injector_->pinch(static_cast<input::Phase>(pinch->phase), pinch->larger / kMillion);
+    }
+    return Used::yes;
+  }
+  if (const auto swipe = kapb::decode<Swipe>(message)) {
+    if (injector_) {
+      injector_->swipe({.phase = static_cast<input::SwipeMove::Phase>(swipe->phase),
+                        .isVertical = swipe->vertical,
+                        .way = swipe->way / kMillion,
+                        .speed = swipe->speed / kMillion});
     }
     return Used::yes;
   }

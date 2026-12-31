@@ -14,6 +14,29 @@ inline constexpr auto kSystemSubtype = static_cast<CGEventField>(83);
 inline constexpr auto kSystemData1 = static_cast<CGEventField>(149);
 inline constexpr auto kSystemData2 = static_cast<CGEventField>(150);
 
+// How macOS tells the Dock about swipes of several fingers, also undocumented.
+struct DockSwipe {
+  // The numbers of real ones, which made the Dock of macOS 26 follow.
+  static constexpr auto kType = static_cast<CGEventType>(30);
+  static constexpr auto kKind = static_cast<CGEventField>(110);
+  static constexpr std::int64_t kOfDock = 23;
+  static constexpr auto kDirection = static_cast<CGEventField>(123);
+  static constexpr std::int64_t kHorizontal = 1;
+  static constexpr std::int64_t kVertical = 2;
+  static constexpr auto kFar = static_cast<CGEventField>(124);
+  static constexpr auto kSpeedAcross = static_cast<CGEventField>(129);
+  static constexpr auto kSpeedUp = static_cast<CGEventField>(130);
+  static constexpr auto kPhase = static_cast<CGEventField>(132);
+  static constexpr std::int64_t kBegin = 1;
+  static constexpr std::int64_t kChange = 2;
+  static constexpr std::int64_t kEnd = 4;
+  static constexpr std::int64_t kCancel = 8;
+  // Whether it opens Mission Control. Otherwise it closes it, and the Dock ignores the wrong one.
+  static constexpr auto kOpens = static_cast<CGEventField>(136);
+  // The Dock only looks at these too.
+  static constexpr auto kPhaseAgain = static_cast<CGEventField>(134);
+};
+
 // The first bit is the same for left and right, and the second tells them apart.
 struct ModifierFlags {
   Key key;
