@@ -22,6 +22,7 @@ add_library(
   relay_wire.cpp
   repair.cpp
   rate.cpp
+  trial.cpp
   socket.cpp
   stream.cpp
   tailnet_wire.cpp

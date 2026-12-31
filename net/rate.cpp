@@ -69,6 +69,11 @@ constexpr double kAfterSomeLost = 0.9;
 // Little arrives during a pause of the network, and that is not how fast it is. If it
 // really got that slow, the next steps down follow soon.
 constexpr double kMostAtOnce = 0.5;
+// What was carried lately is a better sign than some delay, which Wi-Fi has by itself. So a delay
+// alone, if it is not long, does not lead below this share of it.
+constexpr auto kLately = 5s; // Or twice as long.
+constexpr double kOfLately = 0.5;
+constexpr auto kLongWait = 60ms;
 // Wi-Fi loses packets without being full. So only losses count that are this much
 // more than twice the usual ones. With many, only what arrived was not too much.
 constexpr double kSomeLost = 0.02;
@@ -111,7 +116,8 @@ constexpr auto kExtraOnTheWay = 40ms;
 } // namespace
 
 Rate::Rate(const Time now)
-    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, slowedAt_{now}, periodStart_{now} {}
+    : rate_{kFirst}, burst_{kMostBurst}, changedAt_{now}, slowedAt_{now}, latelySince_{now},
+      periodStart_{now} {}
 
 void Rate::sent(const std::size_t size, const Time now) {
   sent_.push_back({now, size});
@@ -152,6 +158,11 @@ void Rate::forgetOld(const Time now) {
   if (now - carriedSince_ >= kCarriedPeriod) {
     carriedSince_ = now;
     carriedBefore_ = std::exchange(carried_, 0);
+  }
+  lately_ = std::max(lately_, carried_);
+  if (now - latelySince_ >= kLately) {
+    latelySince_ = now;
+    latelyBefore_ = std::exchange(lately_, 0);
   }
   if (now - periodStart_ >= kPeriod) {
     periodStart_ = now;
@@ -232,6 +243,17 @@ void Rate::slowTo(const double rate, const Time now) {
   slowedAt_ = now;
   // What is measured from now on belongs to the new rate.
   arrivals_.clear();
+}
+
+void Rate::proven(const double bytesPerSecond, const Time now) {
+  if (bytesPerSecond <= rate_) {
+    return;
+  }
+  const auto usual = shortestTrip(now - kLongStandingFor);
+  *this = Rate{now};
+  rate_ = std::min(bytesPerSecond, kMost);
+  lately_ = rate_;
+  shortest_ = usual;
 }
 
 void Rate::lookAtQueue(const microseconds standing, const Time now) {
@@ -325,7 +347,12 @@ void Rate::update(const microseconds roundTrip, const Time now) {
       return;
     }
     limit_ = std::max(arrivingPerSecond(), rate_ * kMostAtOnce);
-    slowTo(std::min(rate_, limit_) * kAfterQueue, now);
+    if (waiting_ >= kLongWait) { // Something changed.
+      lately_ = 0;
+      latelyBefore_ = 0;
+    }
+    const double lately = std::max(lately_, latelyBefore_) * kOfLately;
+    slowTo(std::max(std::min(rate_, limit_) * kAfterQueue, std::min(rate_, lately)), now);
     return;
   }
 

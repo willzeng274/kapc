@@ -39,6 +39,11 @@ public:
   // Call after a group of the above.
   void update(std::chrono::microseconds roundTrip, Time now);
 
+  // The network carried this much for a moment, so what looked like a queue was not ours.
+  void proven(double bytesPerSecond, Time now);
+  // Whether enough of the rate is used to say something about it.
+  [[nodiscard]] bool isUsed(Time now) const;
+
   [[nodiscard]] double bytesPerSecond() const { return rate_; }
   // How much faster than that a video frame may go out.
   [[nodiscard]] double burst() const { return burst_; }
@@ -70,7 +75,6 @@ private:
   [[nodiscard]] bool isDraining() const;
   // About as much arrives as is sent.
   [[nodiscard]] bool keepsUp() const;
-  [[nodiscard]] bool isUsed(Time now) const;
   void slowTo(double rate, Time now);
   // Whether the queue is someone else's.
   void lookAtQueue(std::chrono::microseconds standing, Time now);
@@ -96,6 +100,9 @@ private:
   double carried_{};       // The most bytes a second, over this and the previous period.
   double carriedBefore_{};
   Time carriedSince_{};
+  double lately_{}; // The same, over a longer time.
+  double latelyBefore_{};
+  Time latelySince_;
   // From time to time less is sent, to see whether the queue is only ours by now.
   Time tryAt_{};
   std::optional<double> rateBefore_{}; // While that is tried.

@@ -4,6 +4,7 @@
 #include "rate.hpp"
 #include "repair.hpp"
 #include "stream.hpp"
+#include "trial.hpp"
 
 #include <wire.hpp>
 
@@ -91,6 +92,7 @@ struct SentPacket {
   Time sent;
   std::size_t size{};
   bool needsReport{};
+  bool isTrial{}; // Says nothing about what else is sent.
   std::vector<SentPiece> pieces;
   std::optional<Arrivals::Reported> report;
 };
@@ -216,6 +218,9 @@ struct Link::State {
     if (const auto at = askAgainAt(); at && now >= *at) {
       askAgain();
     }
+    if (trial.isDue(rate.bytesPerSecond(), hasRoom() && rate.isUsed(now), now)) {
+      return trialPacket(now);
+    }
     const bool heldBack = hasData() && !hasRoom();
     if (heldBack) {
       rate.heldBack(now);
@@ -282,6 +287,27 @@ struct Link::State {
     sent.emplace(nextNumber - 1, std::move(packet));
     ++statistics.packetsSent;
     return sealed;
+  }
+
+  // Every version answers a ping, and ignores that there are many.
+  Bytes trialPacket(const Time now) {
+    Bytes text;
+    text.reserve(kLargestPacket);
+    while (add(text, wire::Ping{})) {
+    }
+    auto sealed = seal(text);
+    trial.sent(sealed.size(), now);
+    sent.emplace(nextNumber - 1,
+                 SentPacket{.sent = now, .size = sealed.size(), .isTrial = true, .pieces = {}});
+    ++statistics.packetsSent;
+    lastSent = now;
+    return sealed;
+  }
+
+  void learn(const std::optional<double> carries, const Time now) {
+    if (carries) {
+      rate.proven(*carries, now);
+    }
   }
 
   [[nodiscard]] bool hasRoom() const { return static_cast<double>(onTheWay) < rate.mostOnTheWay(); }
@@ -377,6 +403,9 @@ struct Link::State {
         ++at;
         continue;
       }
+      if (at->second.isTrial && at->second.sent >= changedWayAt) {
+        learn(trial.lost(now), now);
+      }
       if (at->second.needsReport) {
         ++statistics.packetsLost;
         rate.lost();
@@ -424,6 +453,12 @@ struct Link::State {
         const auto trip = now - found->second.sent - ArrivalStep{ago};
         sample = std::max(std::chrono::duration_cast<Microseconds>(trip), 0us);
         // How long one took on another way says nothing about this one.
+        if (found->second.isTrial && found->second.sent >= changedWayAt) {
+          learn(trial.arrived(Microseconds{report.time} -
+                                  std::chrono::duration_cast<Microseconds>(ArrivalStep{ago}),
+                              now),
+                now);
+        }
         if (found->second.needsReport && found->second.sent >= changedWayAt) {
           loss -= kLossMemory * loss;
           rate.arrived(found->second.size, found->second.sent,
@@ -545,6 +580,7 @@ struct Link::State {
     if (hasData() && hasRoom()) {
       at = std::min(at, maySend);
     }
+    at = std::min(at, trial.nextAt());
     for (const auto& other : {reportAt, lostAt, askAgainAt()}) {
       if (other) {
         at = std::min(at, *other);
@@ -582,6 +618,7 @@ struct Link::State {
   Time maySend;
   std::size_t onTheWay{};
   Rate rate;
+  Trial trial;
   Time changedWayAt{};
   int asked{};
   bool ping{};
@@ -635,6 +672,7 @@ Bytes Link::answerProbe(const std::uint64_t number) {
 }
 void Link::changeWay(const Time now) {
   state_->rate = Rate{now};
+  state_->trial.reset();
   state_->changedWayAt = now;
 }
 void Link::ask() {

@@ -322,6 +322,23 @@ TEST_CASE("a bad moment does not make a restless Wi-Fi slow for good") {
   CHECK(arrived > 0.45); // It was 0.18.
 }
 
+TEST_CASE("Wi-Fi is fast again within seconds after a bad moment") {
+  constexpr int kRuns = 4;
+  double arrived = 0;
+  for (int run = 0; run < kRuns; ++run) {
+    Network network{
+        {.delay = 15ms, .bytesPerSecond = perSecond(20), .longestQueue = 100ms, .likeWifi = true},
+        static_cast<std::uint64_t>(run)};
+    Video video{network};
+    measure(network, 5s + run * 137ms);
+    network.options().bytesPerSecond = perSecond(0.3);
+    measure(network, 5s);
+    network.options().bytesPerSecond = perSecond(20);
+    arrived += measure(network, 5s).arrived / kRuns;
+  }
+  CHECK(arrived > 0.2); // It was 0.09 before there were trials.
+}
+
 TEST_CASE("new room is found also by an encoder that uses only half of the rate") {
   Network network{{.delay = 10ms, .bytesPerSecond = perSecond(5)}};
   Video video{network};
