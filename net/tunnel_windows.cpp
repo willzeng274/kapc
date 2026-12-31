@@ -223,7 +223,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events) {
+std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events,
+                                   const std::string& /*near*/) { // Nobody is told of one here.
   return std::make_unique<WindowsTunnel>(url, std::move(events));
 }
 

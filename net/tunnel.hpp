@@ -26,6 +26,10 @@ public:
     std::function<void(Bytes)> onMessage;
     // Once, also if it never connected. Nothing comes after it.
     std::function<void(TunnelEnd)> onClosed;
+    // Where a relay can be reached without the way through the internet, if it says so.
+    std::function<void(std::string)> onNear{};
+    // It is open, before anything else arrives. Not on Windows.
+    std::function<void()> onOpen{};
   };
   virtual ~Tunnel() = default;
   // From any thread, also before it is connected. Dropped if too much waits already, because
@@ -35,7 +39,9 @@ public:
 
 using OpenTunnel = std::function<std::unique_ptr<Tunnel>(const std::string& url, Tunnel::Events)>;
 // The address starts with https:// or http://.
-[[nodiscard]] std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events);
+// It goes to near instead if that is not empty, but still asks for the relay at the url.
+[[nodiscard]] std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events,
+                                                 const std::string& near = {});
 // Of an answer over HTTP that is not a WebSocket.
 [[nodiscard]] constexpr TunnelEnd toEnd(const int status) {
   constexpr int kTooMany = 429;

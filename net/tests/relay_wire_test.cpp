@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "raw.hpp"
 
 #include <net/relay_wire.hpp>
 #include <net/socket.hpp>
@@ -9,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <iterator>
 #include <map>
@@ -27,15 +29,19 @@ class Relay {
 public:
   Relay() {
     net::startNetworking();
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN); // It writes to computers that left, as any server.
+#endif
     listener_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in raw{};
     socklen_t size = sizeof(raw);
     raw.sin_family = AF_INET;
-    raw.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    raw.sin_addr.s_addr = htonl(INADDR_ANY);
     REQUIRE(::bind(listener_, reinterpret_cast<const sockaddr*>(&raw), size) == 0);
     REQUIRE(::listen(listener_, 4) == 0);
     ::getsockname(listener_, reinterpret_cast<sockaddr*>(&raw), &size);
-    url = "http://127.0.0.1:" + std::to_string(ntohs(raw.sin_port)) + "/relay";
+    port = ntohs(raw.sin_port);
+    url = "http://127.0.0.1:" + std::to_string(port) + "/relay";
     thread_ = std::thread{[this] {
       while (!stopping_) {
         look();
@@ -52,9 +58,13 @@ public:
   }
 
   std::string url;
+  std::uint16_t port{};
   std::atomic<bool> hangsUp{};        // On everyone, once.
   std::atomic<bool> forgets{};        // Everyone who is there, without a word to them, once.
   std::atomic<const char*> refusal{}; // For everyone who comes, if any.
+  std::string near{};                 // What it says about a shorter way.
+  bool isNearFaster{true};
+  std::atomic<int> joined{};
 
 private:
   struct Guest {
@@ -114,7 +124,15 @@ private:
         return send(guest, std::string{"HTTP/1.1 "} + status + "\r\ncontent-length: 0\r\n\r\n");
       }
       guest.isOpen = true;
-      send(guest, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n");
+      sockaddr_storage from{};
+      socklen_t size = sizeof(from);
+      ::getpeername(guest.socket, reinterpret_cast<sockaddr*>(&from), &size);
+      if (!near.empty() && isNearFaster && net::isLoopback(net::fromRaw(from))) {
+        std::this_thread::sleep_for(
+            500ms); // As through the internet, and long enough for a busy computer.
+      }
+      send(guest, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
+                      (near.empty() ? "" : "Kapc-Near: " + near + "\r\n") + "\r\n");
     }
     while (guest.isOpen && guest.arrived.size() >= 2) {
       const auto at = [&](const std::size_t place) {
@@ -147,6 +165,7 @@ private:
   void on(Guest& guest, const std::string& message) {
     if (guest.address.empty()) {
       guest.address = "\xFDkap" + message.substr(0, kAddress - 4);
+      ++joined;
       sendMessage(guest, guest.address);
       return send(guest, std::string{"\x89\0", 2}); // Asks whether it is there.
     }
@@ -163,6 +182,18 @@ private:
   std::atomic<bool> stopping_{};
   std::thread thread_;
 };
+
+// Only addresses of a private network are tried, and this computer has one if it is in any.
+std::optional<std::string> ownAddress(const std::uint16_t port) {
+  for (const auto& raw : net::ownAddresses()) {
+    auto address = net::fromRaw(raw);
+    if (raw.ss_family == AF_INET && net::isPrivate(address)) {
+      address.port = port;
+      return net::toString(address);
+    }
+  }
+  return std::nullopt;
+}
 
 net::RelayWire wireTo(const std::string& url) {
   auto socket = net::Socket::open(0);
@@ -267,6 +298,64 @@ TEST_CASE("a computer can go to another relay") {
   away.send(address, net::Bytes(8, std::byte{1}));
   CHECK(receive(home));
 }
+
+#ifndef _WIN32 // Which does not try it.
+TEST_CASE("a computer near the relay takes the short way, and the usual one when that ends") {
+  Relay relay;
+  auto home = wireTo(relay.url);
+  auto away = wireTo(relay.url);
+  const net::Bytes packet(8, std::byte{1});
+  const auto passes = [&] {
+    for (const auto end = net::Clock::now() + 10s; net::Clock::now() < end;) {
+      away.send(addressOf(home), packet);
+      home.wait(net::Clock::now() + 50ms);
+      if (const auto arrived = home.receive()) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const auto waitUntil = [&](const auto& happened) {
+    for (const auto end = net::Clock::now() + 10s; !happened() && net::Clock::now() < end;) {
+      home.wait(net::Clock::now() + 50ms);
+    }
+    return happened();
+  };
+
+  SUBCASE("it is the same relay") {
+    const auto near = ownAddress(relay.port);
+    if (!near) {
+      return;
+    }
+    relay.near = "http://" + *near;
+    home.beCalled(true);
+    CHECK(waitUntil([&] { return relay.joined == 2; }));
+    CHECK(passes());
+    relay.hangsUp = true;
+    CHECK(waitUntil([&] { return relay.joined >= 4; }));
+    CHECK(passes());
+  }
+  SUBCASE("it is the same relay, but not faster there") {
+    relay.isNearFaster = false;
+    relay.near = "http://" + ownAddress(relay.port).value_or("192.168.255.254:9");
+    home.beCalled(true);
+    CHECK(passes());
+    CHECK(relay.joined == 2);
+  }
+  SUBCASE("nobody is there") {
+    relay.near = "http://192.168.255.254:9";
+    home.beCalled(true);
+    CHECK(passes());
+    CHECK(relay.joined == 2); // One for each computer.
+  }
+  SUBCASE("it is not in a private network") {
+    relay.near = "http://203.0.113.7:80";
+    home.beCalled(true);
+    CHECK(passes());
+    CHECK(relay.joined == 2);
+  }
+}
+#endif
 
 TEST_CASE("what is not at the relay goes the usual way, and wake ends a wait") {
   Relay relay;

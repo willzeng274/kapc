@@ -113,6 +113,18 @@ async fn packets_arrive_with_the_address_of_whoever_sent_them() {
 }
 
 #[tokio::test]
+async fn whoever_connects_hears_of_the_address_nearby() {
+    let near = "http://192.168.1.5:7072";
+    let relay = Relay::new(Limits::default, |_| {}).also_at(near.parse().unwrap());
+    let router = Router::new().fallback(get(async move |request| relay.join(request, None).await));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    tokio::spawn(axum::serve(listener, router).into_future());
+    let (_, answer) = connect_async(format!("ws://{at}/")).await.unwrap();
+    assert_eq!(answer.headers()["kapc-near"], near);
+}
+
+#[tokio::test]
 async fn one_address_cannot_take_all_places() {
     let server = Server::start(Limits { per_address: 2, computers: 4, ..Limits::default() }).await;
     let first = server.join(HOME, 1).await;

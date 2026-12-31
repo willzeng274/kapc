@@ -54,16 +54,22 @@ public:
 
 private:
   struct Arrivals;
+  std::unique_ptr<Tunnel> open(const std::string& near);
   void connect();
-  void onClosed(TunnelEnd end);
+  // The relay can say that there is a shorter way to it, as at home. That one is tried next to the
+  // usual one, which goes on until it works. The newest connection gets the packets.
+  void comeNearer();
   void look();
 
   std::unique_ptr<Wire> wire_;
   Relay relay_;
   std::unique_ptr<Arrivals> arrivals_;
   std::unique_ptr<Tunnel> tunnel_;
+  std::unique_ptr<Tunnel> nearer_; // Until it works, or does not.
   Time tryAgainAt_{};
   Clock::duration tryAgainAfter_;
+  Time tryNearerAt_{};
+  Clock::duration tryNearerAfter_{};
   Time usedAt_{};
   Time connectedAt_{};
   std::uint64_t network_{};

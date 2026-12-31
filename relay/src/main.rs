@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use axum::Router;
 use axum::extract::{ConnectInfo, Request};
+use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use kapc_relay::{Limits, Relay};
@@ -20,6 +21,8 @@ const USAGE: &str =
   --address ::         on which of the addresses of this computer
   --ip-header NAME     behind a proxy: the header in which that says who connects, for example
                        cf-connecting-ip. Only with a proxy, because anyone can write a header
+  --near URL           where computers in the same network reach it too, for example
+                       http://192.168.1.5:7072
   --computers 2000     that may be connected at once
   --per-address 20     of them from one IP address
   --tries 60           connections a minute from one IP address
@@ -33,6 +36,7 @@ struct Options {
     port: u16,
     address: IpAddr,
     ip_header: Option<String>,
+    near: Option<HeaderValue>,
     limits: Limits,
 }
 
@@ -44,6 +48,7 @@ fn read_options(mut words: impl Iterator<Item = String>) -> Result<Options, Stri
         port: 7072,
         address: Ipv6Addr::UNSPECIFIED.into(),
         ip_header: None,
+        near: None,
         limits: Limits::default(),
     };
     while let Some(name) = words.next() {
@@ -52,6 +57,7 @@ fn read_options(mut words: impl Iterator<Item = String>) -> Result<Options, Stri
             "--port" => options.port = number(&name, &text)?,
             "--address" => options.address = number(&name, &text)?,
             "--ip-header" => options.ip_header = Some(text),
+            "--near" => options.near = Some(number(&name, &text)?),
             "--computers" => options.limits.computers = number(&name, &text)?,
             "--per-address" => options.limits.per_address = number(&name, &text)?,
             "--tries" => options.limits.tries = number(&name, &text)?,
@@ -97,7 +103,10 @@ async fn run(options: Options) -> std::io::Result<()> {
     let listener = TcpListener::bind((options.address, options.port)).await?;
     log(&format!("listens on {}", listener.local_addr()?));
     let limits = options.limits;
-    let relay = Relay::new(move || limits, log);
+    let mut relay = Relay::new(move || limits, log);
+    if let Some(near) = options.near {
+        relay = relay.also_at(near);
+    }
     let header = options.ip_header;
     let router = Router::new().fallback(get(async move |request: Request| {
         answer(relay, header.as_deref(), request).await

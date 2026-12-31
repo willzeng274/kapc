@@ -19,6 +19,16 @@ Everyone who knows the address can use your relay. Put a proxy with HTTPS in fro
 kapc-relay --address 127.0.0.1 --ip-header cf-connecting-ip
 ```
 
+## Computers in the same network
+
+When the relay is at home, computers there would send everything to the internet and back. Tell it where they can reach it instead:
+
+```sh
+kapc-relay --near http://192.168.1.5:7072
+```
+
+kapc on macOS and Linux tries that address next to the usual one, and changes to it if it answers clearly faster. Only addresses of a private network or a tailnet count. On that way the relay sees the same as before, and the packets are encrypted as always.
+
 ## Limits
 
 | Option | Default | What it limits |

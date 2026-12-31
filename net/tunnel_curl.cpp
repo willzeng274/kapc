@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cstring>
@@ -96,6 +97,8 @@ std::optional<Frame> takeFrame(Bytes& bytes, bool& isBroken) {
   return result;
 }
 
+constexpr std::string_view kNearHeader = "kapc-near";
+
 // Wakes a thread that waits for sockets.
 class Bell {
 public:
@@ -123,8 +126,8 @@ private:
 
 class CurlTunnel final : public Tunnel {
 public:
-  CurlTunnel(std::string url, Events events)
-      : url_{std::move(url)}, events_{std::move(events)}, thread_{[this] {
+  CurlTunnel(std::string url, Events events, std::string near)
+      : url_{std::move(url)}, near_{std::move(near)}, events_{std::move(events)}, thread_{[this] {
           run();
           events_.onClosed(end_);
         }} {}
@@ -168,7 +171,7 @@ private:
       return;
     }
     curl_ = curl.get();
-    curl_easy_setopt(curl_, CURLOPT_URL, url_.c_str());
+    curl_easy_setopt(curl_, CURLOPT_URL, near_.empty() ? url_.c_str() : near_.c_str());
     curl_easy_setopt(curl_, CURLOPT_CONNECT_ONLY, 1L); // Also through a proxy, and with TLS.
     curl_easy_setopt(curl_, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
     curl_easy_setopt(curl_, CURLOPT_CONNECTTIMEOUT, kPatience);
@@ -330,8 +333,33 @@ private:
     const auto number = text.substr(std::min(kBeforeStatus, text.size()));
     std::from_chars(number.data(), number.data() + number.size(), status);
     end_ = isOpen_ ? TunnelEnd::lost : toEnd(status);
+    if (isOpen_ && events_.onOpen) {
+      events_.onOpen();
+    }
+    if (auto near = valueOf(kNearHeader, text.substr(0, end)); isOpen_ && !near.empty()) {
+      if (events_.onNear) {
+        events_.onNear(std::move(near));
+      }
+    }
     arrived_.erase(arrived_.begin(),
                    arrived_.begin() + static_cast<std::ptrdiff_t>(end + kEnd.size()));
+  }
+
+  // Of a header, whose name can be written with any letters.
+  static std::string valueOf(const std::string_view name, const std::string_view answer) {
+    const auto isSame = [](const char one, const char other) {
+      return std::tolower(static_cast<unsigned char>(one)) ==
+             std::tolower(static_cast<unsigned char>(other));
+    };
+    const std::string wanted = "\r\n" + std::string{name} + ":";
+    const auto found = std::ranges::search(answer, wanted, isSame);
+    if (found.empty()) {
+      return {};
+    }
+    std::string_view rest{found.end(), answer.end()};
+    rest = rest.substr(0, rest.find("\r\n"));
+    rest.remove_prefix(std::min(rest.find_first_not_of(' '), rest.size()));
+    return std::string{rest};
   }
 
   void on(Frame next) {
@@ -360,6 +388,7 @@ private:
   }
 
   const std::string url_;
+  const std::string near_;
   const Events events_;
   const Bell bell_;
   std::atomic<bool> stopping_{};
@@ -387,10 +416,11 @@ private:
 
 } // namespace
 
-std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events) {
+std::unique_ptr<Tunnel> openTunnel(const std::string& url, Tunnel::Events events,
+                                   const std::string& near) {
   static const auto started = curl_global_init(CURL_GLOBAL_DEFAULT);
   static_cast<void>(started);
-  return std::make_unique<CurlTunnel>(url, std::move(events));
+  return std::make_unique<CurlTunnel>(url, std::move(events), near);
 }
 
 } // namespace net

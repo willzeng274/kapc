@@ -20,7 +20,7 @@ use axum::RequestExt;
 use axum::body::Bytes;
 use axum::extract::Request;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
-use axum::http::StatusCode;
+use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 use sha2::{Digest, Sha256};
@@ -31,6 +31,7 @@ use visitors::{Visit, Visitors};
 
 type Address = [u8; 16];
 
+const NEAR: HeaderName = HeaderName::from_static("kapc-near");
 const SECRET: usize = 32;
 /// Unique local IPv6 addresses (RFC 4193), so that they look like any other address and are never
 /// sent anywhere.
@@ -74,6 +75,7 @@ pub struct Relay {
     visitors: Arc<Visitors>,
     limits: Box<dyn Fn() -> Limits + Send + Sync>,
     log: Box<Log>,
+    near: Option<HeaderValue>,
 }
 
 impl Relay {
@@ -87,7 +89,20 @@ impl Relay {
             visitors: Arc::default(),
             limits: Box::new(limits),
             log: Box::new(log),
+            near: None,
         })
+    }
+
+    /// Tells everyone who connects that this relay is also at that address, for example
+    /// `http://192.168.1.5:7072`. Computers in the same network then come there, without the way
+    /// through the internet and back. The others cannot reach it, and stay.
+    ///
+    /// # Panics
+    /// If someone uses the relay already.
+    #[must_use]
+    pub fn also_at(mut self: Arc<Self>, near: HeaderValue) -> Arc<Self> {
+        Arc::get_mut(&mut self).expect("nobody uses it yet").near = Some(near);
+        self
     }
 
     /// Answers someone who opens a WebSocket. Whoever is refused reads why in the answer. Without an
@@ -111,9 +126,14 @@ impl Relay {
                 return refuse(StatusCode::TOO_MANY_REQUESTS, refusal.why);
             }
         };
-        upgrade.max_message_size(LARGEST).on_upgrade(move |socket| async move {
+        let near = self.near.clone();
+        let mut answer = upgrade.max_message_size(LARGEST).on_upgrade(move |socket| async move {
             self.serve(socket, ip, visit).await;
-        })
+        });
+        if let Some(near) = near {
+            answer.headers_mut().insert(NEAR, near);
+        }
+        answer
     }
 
     async fn serve(&self, mut socket: WebSocket, ip: Option<IpAddr>, visit: Visit) {
