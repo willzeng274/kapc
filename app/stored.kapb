@@ -17,6 +17,7 @@ message Settings = 1 {
   added short_journal: bool
   added relay: string<255> # Empty for the usual one.
   added only_nearby: bool  # Paired computers do not reach this one through a relay.
+  added phones: bool       # Others can use those that are connected to this computer.
 }
 
 message Known = 2 {

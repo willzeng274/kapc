@@ -100,6 +100,13 @@ Flickable {
                 onAsked: on => page.preferences.virtualScreen = on
             }
             ToggleRow {
+                visible: Qt.platform.os === "osx"
+                text: qsTr("Share connected iPhones")
+                hint: qsTr("Devices that can control this Mac can also use iPhones and iPads that trust it, over a cable or the same Wi-Fi")
+                on: page.preferences.phones
+                onAsked: on => page.preferences.phones = on
+            }
+            ToggleRow {
                 visible: page.updates.canBeAutomatic
                 text: qsTr("Download updates automatically")
                 hint: qsTr("A new version only starts when you restart kapc")

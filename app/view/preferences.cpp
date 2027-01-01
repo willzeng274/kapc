@@ -64,6 +64,9 @@ void Preferences::setBackground(const bool on) {
 void Preferences::setFromAnywhere(const bool on) {
   change([on](app::Settings& settings) { settings.fromAnywhere = on; });
 }
+void Preferences::setPhones(const bool on) {
+  change([on](app::Settings& settings) { settings.phones = on; });
+}
 void Preferences::setVirtualScreen(const bool on) {
   change([on](app::Settings& settings) { settings.virtualScreen = on; });
 }

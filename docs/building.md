@@ -1,6 +1,6 @@
 # Building
 
-You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, Wayland, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. Installing [ccache](https://ccache.dev) makes rebuilds faster.
+You need CMake 3.25, Ninja, a C++20 compiler and [Qt](https://www.qt.io) 6.8 with Qt Quick and Qt Shader Tools. On Linux also pkg-config and the development files of AT-SPI, curl, FFmpeg, Wayland, X11 with Xfixes, Xrandr, Xss and Xtst, PipeWire, PulseAudio and libsystemd. On macOS, `brew install rust` adds the part for [iPhones](systems.md#iphones). Installing [ccache](https://ccache.dev) makes rebuilds faster.
 
 ```sh
 cmake --workflow --preset test           # build and test

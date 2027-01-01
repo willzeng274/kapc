@@ -1,0 +1,8 @@
+add_executable(attached_tests main.cpp output_test.cpp)
+target_include_directories(attached_tests PRIVATE ..)
+target_link_libraries(attached_tests PRIVATE attached doctest::doctest warnings)
+if(NOT WIN32)
+  target_sources(attached_tests PRIVATE devices_test.cpp)
+  target_compile_definitions(attached_tests PRIVATE FAKE="${CMAKE_CURRENT_SOURCE_DIR}/fake.sh")
+endif()
+add_test(NAME attached COMMAND attached_tests)

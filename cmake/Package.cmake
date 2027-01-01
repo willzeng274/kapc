@@ -8,6 +8,9 @@ if(APPLE)
     COMPONENT kapc
   )
   install(TARGETS kapc-commands BUNDLE DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
+  if(KAPC_IPHONE_HELPER)
+    install(PROGRAMS "${KAPC_IPHONE_HELPER}" DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
+  endif()
   include(Sparkle)
   # The services are for programs in a sandbox, which kapc is not.
   install(

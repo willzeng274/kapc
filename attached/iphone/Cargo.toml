@@ -1,0 +1,16 @@
+[package]
+name = "kapc-iphone"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+idevice = { version = "=0.1.69", default-features = false, features = ["ring", "usbmuxd", "core_device_proxy", "tunnel_tcp_stack", "display_stream"] }
+plist = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt", "sync", "time"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+lto = true
+strip = true

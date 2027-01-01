@@ -25,6 +25,7 @@ class Preferences final : public QObject {
   Q_PROPERTY(bool sound READ sound WRITE setSound NOTIFY changed)
   Q_PROPERTY(bool background READ background WRITE setBackground NOTIFY changed)
   Q_PROPERTY(bool fromAnywhere READ fromAnywhere WRITE setFromAnywhere NOTIFY changed)
+  Q_PROPERTY(bool phones READ phones WRITE setPhones NOTIFY changed)
   Q_PROPERTY(bool virtualScreen READ virtualScreen WRITE setVirtualScreen NOTIFY changed)
   // One for each action.
   Q_PROPERTY(QStringList shortcuts READ shortcuts NOTIFY changed)
@@ -53,6 +54,7 @@ public:
   [[nodiscard]] bool sound() const { return settings_.sound; }
   [[nodiscard]] bool background() const { return settings_.background; }
   [[nodiscard]] bool fromAnywhere() const { return settings_.fromAnywhere; }
+  [[nodiscard]] bool phones() const { return settings_.phones; }
   [[nodiscard]] bool virtualScreen() const { return settings_.virtualScreen; }
   [[nodiscard]] QStringList shortcuts() const;
 
@@ -67,6 +69,7 @@ public:
   void setSound(bool on);
   void setBackground(bool on);
   void setFromAnywhere(bool on);
+  void setPhones(bool on);
   void setVirtualScreen(bool on);
 
   // False if this action cannot have it.

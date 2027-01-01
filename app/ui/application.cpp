@@ -56,7 +56,7 @@ Application::Application(Options options)
     connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
   }
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
-  desk_ = std::make_unique<app::Desk>(*node_, options_.screens);
+  desk_ = std::make_unique<app::Desk>(*node_, options_.screens, options_.attached);
   connect(&program_, &view::Program::inviteAsked, this, &Application::invite);
   connect(&program_, &view::Program::logAsked, this, &Application::saveLog);
   inviteTimer_.setSingleShot(true);
@@ -138,7 +138,7 @@ app::Node::Parts Application::parts() {
           .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
                              const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,
-          .session = options_.session,
+          .session = [this] { return app::withAttached(options_.session(), options_.attached); },
           .callDevices = options_.callDevices};
 }
 

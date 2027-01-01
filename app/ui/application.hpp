@@ -33,6 +33,7 @@ public:
     std::uint16_t portOfOthers{app::kPort};
     // Replaced in tests.
     std::function<session::Session::Parts()> session = [] { return session::Session::Parts{}; };
+    std::shared_ptr<attached::Devices> attached = std::make_shared<attached::Devices>();
     std::function<std::vector<video::Screen>()> screens = video::screens;
     app::Requests::Needs needs = desktop::needs;
     sound::Call::Devices callDevices{};

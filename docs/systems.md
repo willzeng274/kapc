@@ -10,6 +10,18 @@ While you use another computer, all keys go there, also the Windows key, Command
 
 The settings of kapc show what the system still has to allow. macOS asks again after each update, unless kapc is [signed](building.md#signing).
 
+## iPhones
+
+A Mac can share an iPhone or iPad that it reaches, so you use the phone from wherever you can use that Mac. It is one more display in the bar of the session. The mouse is a finger, the wheel scrolls, the middle button goes to the home screen, and the keyboard is one that is plugged in. Nothing is installed on the phone.
+
+1. Connect the phone to the Mac with a cable, and tap **Trust** on it.
+2. Turn on **Settings > Privacy & Security > Developer Mode** there, and open Xcode once with the phone connected. It needs iOS 27, and an Xcode that knows the phone.
+3. Turn on **Share connected iPhones** in the settings of kapc on the Mac. Whoever may control the Mac may then use the phone too.
+
+It works without a cable on the same Wi-Fi once wireless debugging is on, and takes the cable when there is one, which is faster. iOS shows that its screen is shared. A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
+
+For each kind of device there is a helper, a small program that kapc talks to over its pipes. [`helper.hpp`](../attached/helper.hpp) says how, so that there can be one for Android.
+
 ## Windows
 
 It asks to run as administrator, because it cannot use the windows of administrators otherwise. It has only been tested in Wine there, where the screen cannot be captured.

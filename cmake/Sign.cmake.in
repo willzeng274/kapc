@@ -3,7 +3,7 @@ set(APP "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/@APP@")
 file(GLOB PARTS "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
      "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app")
 file(GLOB OTHERS "${APP}/Contents/Frameworks/*" "${APP}/Contents/Resources/*.driver"
-     "${APP}/Contents/Helpers/*.app")
+     "${APP}/Contents/Helpers/*")
 file(GLOB_RECURSE PLUGINS "${APP}/Contents/PlugIns/*.dylib")
 foreach(PART ${PARTS} ${OTHERS} ${PLUGINS})
   execute_process(COMMAND ${SIGN} "${PART}" COMMAND_ERROR_IS_FATAL ANY)

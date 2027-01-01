@@ -10,7 +10,7 @@ else()
   target_sources(core PRIVATE crash_linux.cpp)
 endif()
 target_include_directories(core PUBLIC .)
-target_link_libraries(core PUBLIC journal session PRIVATE stored_schema warnings)
+target_link_libraries(core PUBLIC attached journal session PRIVATE stored_schema warnings)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 ShaderTools)
 # The graphics interface can change with each version, so kapc comes with its own Qt.

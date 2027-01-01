@@ -62,6 +62,7 @@ struct Settings {
   bool clipboard{true};
   bool sound{true};
   bool virtualScreen{};
+  bool phones{};         // Others can use those that are connected to this computer.
   bool background{true}; // Others can reach this computer while the window is closed.
   bool detailedJournal{true};
   std::string relay{};     // Its address, or empty for the usual one.
