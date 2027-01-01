@@ -401,6 +401,7 @@ TEST_CASE("exactly one mouse pointer can be seen while a computer is used") {
   window->requestActivate();
   REQUIRE(waitFor([&] { return program.used()->isDriven(); }));
   CHECK(waitFor(isOther)); // Before we ever moved it.
+  CHECK(program.message() == "gives your mouse back");
   CHECK(screen->pointerAt().x() == doctest::Approx(0.5).epsilon(0.01));
   atLaptop.takePicture("pointer of the other one");
   moveTo(0.3, 0.3);

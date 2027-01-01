@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import kapc.view
 
-// What just happened, for as long as it takes to read. It stays while the mouse is over it.
+// What just happened, for as long as it takes to read. It stays while the mouse is over it. What a
+// shortcut does is smaller, because it lies on the screen that someone just began to use.
 Rectangle {
     id: toast
 
@@ -13,6 +14,7 @@ Rectangle {
                                     && (program.messageFrom === null || program.messageFrom !== talksWith)
     readonly property bool isProblem: program.messageKind === Program.Problem
     readonly property int widest: 460
+    property bool isHint: false
 
     signal openAsked(Device device)
 
@@ -21,6 +23,9 @@ Rectangle {
         if (!program.message)
             return;
         label.text = program.message;
+        isHint = program.messageKeys !== "";
+        if (isHint)
+            keys.shortcut = program.messageKeys;
         icon.name = isProblem ? "alert" : program.messageKind === Program.File ? "file"
                   : program.messageKind === Program.Talk ? "chat" : "info";
         icon.color = isProblem ? Theme.color.busy : Theme.color.secondary;
@@ -41,11 +46,11 @@ Rectangle {
         onTriggered: toast.program.dismiss()
     }
 
-    width: Math.min(widest, parent.width - 2 * Theme.size.gutter, row.implicitWidth + 22)
-    height: row.implicitHeight + 16
-    radius: Theme.radius.large
-    color: Theme.color.elevated
-    border.color: Theme.color.borderStrong
+    width: Math.min(widest, parent.width - 2 * Theme.size.gutter, row.implicitWidth + row.anchors.leftMargin + row.anchors.rightMargin)
+    height: isHint ? 36 : row.implicitHeight + 16
+    radius: isHint ? height / 2 : Theme.radius.large
+    color: isHint ? Theme.color.floating : Theme.color.elevated
+    border.color: isHint ? Theme.color.borderQuiet : Theme.color.borderStrong
     opacity: isShown ? 1 : 0
     visible: opacity > 0
     enabled: isShown
@@ -66,12 +71,17 @@ Rectangle {
         id: row
         anchors.fill: parent
         anchors.leftMargin: 14
-        anchors.rightMargin: 8
+        anchors.rightMargin: toast.isHint ? 14 : 8
         spacing: 10
 
         Icon {
             id: icon
+            visible: !toast.isHint
             name: "info"
+        }
+        KeyCaps {
+            id: keys
+            visible: toast.isHint
         }
         Words {
             id: label
@@ -81,6 +91,7 @@ Rectangle {
             wrapMode: Text.Wrap
             maximumLineCount: 3
             Accessible.role: Accessible.AlertMessage
+            Accessible.name: toast.isHint ? keys.shortcut + " " + text : text
         }
         ActionButton {
             id: open
@@ -92,6 +103,7 @@ Rectangle {
             }
         }
         IconButton {
+            visible: !toast.isHint
             iconName: "close"
             hint: qsTr("Dismiss")
             showsHint: false

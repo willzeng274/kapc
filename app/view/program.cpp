@@ -215,9 +215,18 @@ void Program::tell(const app::Notice& notice) {
 
 void Program::say(const QString& message, const MessageKind kind, Device* const from) {
   message_ = message;
+  messageKeys_.clear();
   messageKind_ = kind;
   messageFrom_ = from;
   emit messageChanged(); // Also for the same one again, which deserves its full time.
+}
+
+void Program::explain(const app::Action action, const QString& what) {
+  message_ = what;
+  messageKeys_ = preferences_.shortcuts().value(static_cast<int>(action));
+  messageKind_ = MessageKind::Info;
+  messageFrom_ = nullptr;
+  emit messageChanged();
 }
 
 QString Program::whyNotClose() const {

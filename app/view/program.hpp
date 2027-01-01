@@ -40,6 +40,8 @@ class Program final : public QObject {
   Q_PROPERTY(bool stopped READ isStopped WRITE setStopped NOTIFY changed)
   // Something to read for a moment, and the device to open for it, if any.
   Q_PROPERTY(QString message READ message NOTIFY messageChanged)
+  // Before it, if it says what a shortcut does.
+  Q_PROPERTY(QString messageKeys READ messageKeys NOTIFY messageChanged)
   Q_PROPERTY(MessageKind messageKind READ messageKind NOTIFY messageChanged)
   Q_PROPERTY(view::Device* messageFrom READ messageFrom NOTIFY messageChanged)
 
@@ -72,7 +74,7 @@ public:
   [[nodiscard]] Device* asking() const { return asking_; }
   [[nodiscard]] Device* pairing() const { return pairing_; }
   [[nodiscard]] QString message() const { return message_; }
-
+  [[nodiscard]] QString messageKeys() const { return messageKeys_; }
   [[nodiscard]] MessageKind messageKind() const { return messageKind_; }
   [[nodiscard]] Device* messageFrom() const { return messageFrom_; }
 
@@ -84,6 +86,8 @@ public:
 public slots:
   void say(const QString& message, view::Program::MessageKind kind = MessageKind::Info,
            view::Device* from = nullptr);
+  // What the shortcut for an action does now, in a few words.
+  void explain(app::Action action, const QString& what);
   void dismiss() { say({}); }
   void look(bool active = true);
   // An address, or an invitation.
@@ -135,6 +139,7 @@ private:
   Device* asking_{};
   Device* pairing_{};
   QString message_;
+  QString messageKeys_;
   MessageKind messageKind_{};
   QPointer<Device> messageFrom_;
 };

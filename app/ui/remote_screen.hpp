@@ -91,7 +91,6 @@ private:
   void holdMouse();
   void drive();
   void setFence();
-  [[nodiscard]] QString shortcutBack() const;
   enum class Cursor { ofSystem, ofOther, none };
   void setPointer(Cursor next);
   void move(const QPointF& to);

@@ -202,8 +202,7 @@ void RemoteScreen::follow() {
     if (drives) {
       forceActiveFocus();
       if (!std::exchange(isTold_, true)) {
-        program_->say(tr("You control %1. %2 gives your mouse and keyboard back.")
-                          .arg(device_->name(), shortcutBack()));
+        program_->explain(app::Action::control, tr("gives your mouse back"));
       }
     } else {
       releaseButtons();
@@ -281,12 +280,7 @@ void RemoteScreen::holdMouse() {
       [send = device_->controller()](const double right, const double down) {
         send([right, down](auto& controller, auto& link) { controller.moveBy(right, down, link); });
       });
-  program_->say(tr("The mouse is held for a game. %1 gives it back.").arg(shortcutBack()));
-}
-
-QString RemoteScreen::shortcutBack() const {
-  const auto& shortcuts = program_->preferences()->settings().shortcuts;
-  return QString::fromStdString(toText(shortcuts[static_cast<std::size_t>(app::Action::control)]));
+  program_->explain(app::Action::control, tr("lets go of the mouse"));
 }
 
 void RemoteScreen::setHolding(const bool on) {
