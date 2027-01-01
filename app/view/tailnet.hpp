@@ -14,6 +14,7 @@ struct TailnetComputer {
   QString name;
   QStringList addresses; // The first is a name, if it has one.
   bool isOnline{};
+  bool isOwnPhone{}; // Of the same person as this computer. Others can be in the network too.
   bool operator==(const TailnetComputer&) const = default;
 };
 

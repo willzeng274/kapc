@@ -16,6 +16,7 @@ namespace attached {
 struct Found {
   std::string id;
   bool byCable{};
+  bool isElsewhere{}; // On another network.
   video::Size pixels;
   int scale{1};
   std::string system;

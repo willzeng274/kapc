@@ -79,6 +79,23 @@ Application::Application(Options options)
                   .arg(host),
         view::Program::MessageKind::Problem);
   });
+  connect(&tailnet_, &view::Tailnet::found, this, [this](const auto& computers) {
+    std::vector<std::string> phones;
+    for (const auto& each : computers) {
+      if (each.isOwnPhone && each.isOnline) {
+        phones.push_back(each.addresses.constLast().toStdString()); // The first may be a name.
+      }
+    }
+    phones_->lookAt(std::move(phones));
+  });
+  connect(&phonesTimer_, &QTimer::timeout, this, [this] {
+    if (options_.usesTailscale && program_.preferences()->settings().phones) {
+      tailnet_.look();
+    }
+  });
+  // It only asks a program on this computer, and a phone that left home is back in this time.
+  constexpr std::chrono::seconds kLookForPhonesEvery{15};
+  phonesTimer_.start(kLookForPhonesEvery);
   connect(&lookTimer_, &QTimer::timeout, this, &Application::look);
   look();
 

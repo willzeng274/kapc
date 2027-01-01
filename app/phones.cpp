@@ -247,11 +247,17 @@ void Phones::introduce(Phone& phone) {
   }
 }
 
+void Phones::lookAt(std::vector<std::string> addresses) {
+  if (devices_) {
+    devices_->lookAt(std::move(addresses));
+  }
+}
+
 void Phones::look() {
   if (!devices_) {
     return;
   }
-  devices_->look(view_.settings.phones);
+  devices_->look(view_.settings.phones, folder_);
   const auto list = devices_->list();
   std::erase_if(phones_, [&](const auto& entry) {
     return std::ranges::find(list, entry.first, &attached::Device::id) == list.end();

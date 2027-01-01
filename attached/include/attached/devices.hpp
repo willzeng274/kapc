@@ -22,7 +22,8 @@ struct Device {
   bool operator==(const Device&) const = default;
 };
 
-// Phones and tablets that this computer can reach, by cable or on the same network. They do not let
+// Phones and tablets that this computer can reach, by cable, on the same network, or at an address
+// that someone knows. They do not let
 // kapc on them share their screen, so this computer does it. For each kind there is a helper, which
 // is a program of its own that knows how to talk to them. See helper.hpp.
 class Devices {
@@ -34,8 +35,12 @@ public:
   Devices(const Devices&) = delete;
   Devices& operator=(const Devices&) = delete;
 
-  // Whether to look for any. Without this there are none.
-  void look(bool on);
+  // Whether to look for any, and the folder for what has to be remembered about them. Without this
+  // there are none.
+  void look(bool on, const std::filesystem::path& folder = {});
+  // Where they may be if they are not here. Only devices of the same person, because they are
+  // asked.
+  void lookAt(std::vector<std::string> addresses);
   [[nodiscard]] std::vector<Device> list() const;
 
   // Pictures of one, until what it returns is gone. onPicture is called on another thread, and

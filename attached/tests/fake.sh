@@ -3,7 +3,9 @@
 case "$1" in
 watch)
   printf 'one\tcable\t320\t640\t2\tiOS 27\tA phone\n\n'
-  cat >/dev/null
+  while read -r line; do
+    printf '%s\n' "$line" >>log
+  done
   ;;
 use)
   echo "use $2" >>log

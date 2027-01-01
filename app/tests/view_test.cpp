@@ -219,10 +219,12 @@ TEST_CASE("computers nearby and in the tailnet are listed once, unless they are 
 
 TEST_CASE("what Tailscale prints is understood") {
   const auto computers = view::readTailnet(R"({
-    "Self": {"HostName": "me", "TailscaleIPs": ["100.64.0.1"]},
+    "Self": {"HostName": "me", "TailscaleIPs": ["100.64.0.1"], "UserID": 7},
     "Peer": {
       "b": {"HostName": "iPhone", "DNSName": "phone.example.ts.net.",
-            "TailscaleIPs": ["100.64.0.2", "fd7a::2"], "Online": false},
+            "TailscaleIPs": ["100.64.0.2", "fd7a::2"], "Online": false, "OS": "iOS",
+            "UserID": 7},
+      "d": {"HostName": "theirs", "TailscaleIPs": ["100.64.0.4"], "OS": "iOS", "UserID": 8},
       "a": {"HostName": "Desk", "DNSName": "desk.example.ts.net.",
             "TailscaleIPs": ["100.64.0.3"], "Online": true},
       "c": {"HostName": "new"}
@@ -230,7 +232,10 @@ TEST_CASE("what Tailscale prints is understood") {
   CHECK(computers ==
         std::vector<view::TailnetComputer>{
             {.name = "desk", .addresses = {"desk.example.ts.net", "100.64.0.3"}, .isOnline = true},
-            {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.2", "fd7a::2"}}});
+            {.name = "phone",
+             .addresses = {"phone.example.ts.net", "100.64.0.2", "fd7a::2"},
+             .isOwnPhone = true},
+            {.name = "theirs", .addresses = {"100.64.0.4"}}});
   CHECK(view::readTailnet("no such command").empty());
 }
 

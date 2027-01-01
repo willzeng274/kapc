@@ -11,12 +11,15 @@ namespace attached {
 
 // A program that knows one kind of device. It ends when its input does.
 //
-// "HELPER watch" writes a list of all devices whenever it changes, with an empty line at the end.
-// Each line has these, with tabs between them:
-//   an identifier, "cable" or "wifi", the width and height in pixels, how many pixels are one
-//   unit of its apps, its system with the version, and its name.
+// "HELPER watch FOLDER" writes a list of all devices whenever it changes, with an empty line at the
+// end. It may keep what it has to remember about a device in FOLDER/IDENTIFIER. Each line has
+// these, with tabs between them:
+//   an identifier, "cable", "wifi" or "elsewhere", the width and height in pixels, how many pixels
+//   are one unit of its apps, its system with the version, and its name.
+// It reads one command.
+//   places ADDRESS...   Where devices of the same person are online, for example in a VPN.
 //
-// "HELPER use IDENTIFIER" writes the pictures of one device, each as
+// "HELPER use IDENTIFIER FOLDER" writes the pictures of one device, each as
 //   its length (32 bits, little endian), 1 if it does not need an earlier one or 0, and H.265.
 // It reads one command on each line. Places are from 0 to 1, from the top left.
 //   show on|off         Whether pictures are wanted.

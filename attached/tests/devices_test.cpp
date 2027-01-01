@@ -78,6 +78,19 @@ TEST_CASE("a phone is found while someone looks for it") {
   CHECK_FALSE(phone.devices.injector(all[0].id));
 }
 
+TEST_CASE("a phone is looked for at other addresses, and each is only told once") {
+  Phone phone;
+  phone.devices.lookAt({"100.64.0.2", "fd7a::2"});
+  for (int times = 0; times < 3; ++times) {
+    phone.devices.look(true);
+  }
+  CHECK(waitFor([&] { return !phone.log().empty(); }));
+  phone.devices.lookAt({});
+  phone.devices.look(true);
+  CHECK(waitFor([&] { return phone.log().size() == 2; }));
+  CHECK(phone.log() == std::vector<std::string>{"places 100.64.0.2 fd7a::2", "places"});
+}
+
 TEST_CASE("the mouse and the keyboard go to the phone") {
   Phone phone;
   {

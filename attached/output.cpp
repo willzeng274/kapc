@@ -49,6 +49,7 @@ std::optional<Found> toFound(const std::string_view line) {
   }
   return Found{.id = std::string{parts[0]},
                .byCable = parts[1] == "cable",
+               .isElsewhere = parts[1] == "elsewhere",
                .pixels = {*width, *height},
                .scale = *scale,
                .system = std::string{parts[5]},

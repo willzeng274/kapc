@@ -29,7 +29,12 @@ QString findTailscale() {
 
 std::vector<TailnetComputer> readTailnet(const QByteArray& status) {
   std::vector<TailnetComputer> computers;
-  const auto peers = QJsonDocument::fromJson(status).object().value(QStringLiteral("Peer"));
+  const auto all = QJsonDocument::fromJson(status).object();
+  const auto ownerOf = [](const QJsonObject& each) {
+    return each.value(QStringLiteral("UserID")).toInteger();
+  };
+  const auto us = ownerOf(all.value(QStringLiteral("Self")).toObject());
+  const auto peers = all.value(QStringLiteral("Peer"));
   for (const auto& value : peers.toObject()) {
     const auto peer = value.toObject();
     auto addresses = peer.value(QStringLiteral("TailscaleIPs")).toVariant().toStringList();
@@ -46,9 +51,12 @@ std::vector<TailnetComputer> readTailnet(const QByteArray& status) {
     if (!host.isEmpty()) {
       addresses.prepend(host);
     }
-    computers.push_back({.name = name,
-                         .addresses = addresses,
-                         .isOnline = peer.value(QStringLiteral("Online")).toBool()});
+    computers.push_back(
+        {.name = name,
+         .addresses = addresses,
+         .isOnline = peer.value(QStringLiteral("Online")).toBool(),
+         .isOwnPhone = us != 0 && ownerOf(peer) == us &&
+                       peer.value(QStringLiteral("OS")).toString() == QLatin1String("iOS")});
   }
   std::ranges::sort(computers, {},
                     [](const auto& each) { return std::pair{!each.isOnline, each.name}; });

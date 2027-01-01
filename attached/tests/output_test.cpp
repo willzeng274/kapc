@@ -26,6 +26,7 @@ TEST_CASE("a list counts once all of it is there") {
                                          .system = "iOS 27.3",
                                          .name = "William's iPhone"});
   CHECK_FALSE(list->back().byCable);
+  CHECK_FALSE(list->back().isElsewhere);
 
   const auto none = reader.read(bytes("\n"));
   REQUIRE(none);

@@ -74,6 +74,7 @@ private:
   bool isQuiet_{true}; // Nothing would be disturbed by a restart.
   Updates updates_;
   QTimer lookTimer_;
+  QTimer phonesTimer_;
   QTimer inviteTimer_;
   input::StopKey stopKey_;
   QQmlApplicationEngine engine_;

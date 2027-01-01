@@ -57,9 +57,10 @@ video::Picture withoutEdge(const video::Picture& picture, const video::Size scre
 // One device while anyone sees or uses it.
 class InUse {
 public:
-  InUse(const std::filesystem::path& program, const std::string& id, const video::Size screen)
-      : screen_{screen},
-        helper_{startHelper(program, {"use", id}, [this](const auto& part) { read(part); })} {}
+  InUse(const std::filesystem::path& program, const std::string& id,
+        const std::filesystem::path& folder, const video::Size screen)
+      : screen_{screen}, helper_{startHelper(program, {"use", id, folder.string()},
+                                             [this](const auto& part) { read(part); })} {}
 
   [[nodiscard]] bool isRunning() const { return helper_ && helper_->isRunning(); }
   void tell(const std::string& line) const {
@@ -223,30 +224,50 @@ struct Devices::State {
     ListReader reader;
     std::chrono::steady_clock::time_point startedAt{};
     std::unique_ptr<Helper> watch;
+    std::vector<std::string> told; // Places.
   };
   mutable std::mutex mutex;
   std::vector<std::unique_ptr<Kind>> kinds;
-  bool looks{};
+  std::filesystem::path folder;
+  std::vector<std::string> places;
   std::map<std::string, std::weak_ptr<InUse>> inUse;
   std::map<std::string, input::Injector::Seat> seats;
 
   void watch(Kind& kind) {
     const auto now = std::chrono::steady_clock::now();
-    if ((kind.watch && kind.watch->isRunning()) || now < kind.startedAt + kStartAgainAfter) {
+    if (kind.watch && kind.watch->isRunning()) {
+      return tellPlaces(kind);
+    }
+    if (now < kind.startedAt + kStartAgainAfter) {
       return;
     }
     kind.startedAt = now;
     kind.reader = {};
-    kind.watch = startHelper(kind.program, {"watch"}, [this, &kind](const auto& part) {
-      const std::scoped_lock lock{mutex};
-      auto list = part.empty() ? std::vector<Found>{} : kind.reader.read(part);
-      if (list && *list != kind.found) {
-        kind.found = std::move(*list);
-        for (const auto& each : kind.found) {
-          journal::write("attached", {{"system", each.system}, {"by_cable", each.byCable}});
-        }
+    kind.told.clear();
+    kind.watch =
+        startHelper(kind.program, {"watch", folder.string()}, [this, &kind](const auto& part) {
+          const std::scoped_lock lock{mutex};
+          auto list = part.empty() ? std::vector<Found>{} : kind.reader.read(part);
+          if (list && *list != kind.found) {
+            kind.found = std::move(*list);
+            for (const auto& each : kind.found) {
+              journal::write("attached", {{"system", each.system},
+                                          {"by_cable", each.byCable},
+                                          {"elsewhere", each.isElsewhere}});
+            }
+          }
+        });
+  }
+
+  void tellPlaces(Kind& kind) const {
+    if (kind.told != places) {
+      kind.told = places;
+      std::string line{"places"};
+      for (const auto& place : places) {
+        line += " " + place;
       }
-    });
+      kind.watch->tell(line);
+    }
   }
 
   struct Opened {
@@ -262,7 +283,7 @@ struct Devices::State {
       auto& last = inUse[id];
       auto use = last.lock();
       if (!use || !use->isRunning()) {
-        last = use = std::make_shared<InUse>(kind->program, id, found->pixels);
+        last = use = std::make_shared<InUse>(kind->program, id, folder, found->pixels);
       }
       return Opened{.use = std::move(use), .screen = screenOf(*found)};
     }
@@ -281,7 +302,15 @@ Devices::~Devices() {
   look(false);
 }
 
-void Devices::look(const bool on) {
+void Devices::lookAt(std::vector<std::string> addresses) {
+  state_->places = std::move(addresses);
+}
+
+void Devices::look(const bool on, const std::filesystem::path& folder) {
+  {
+    const std::scoped_lock lock{state_->mutex};
+    state_->folder = folder;
+  }
   for (const auto& kind : state_->kinds) {
     if (on) {
       state_->watch(*kind);

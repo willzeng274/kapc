@@ -23,6 +23,8 @@ public:
 
   // What the host knows.
   void set(const View& view);
+  // Addresses of phones of the same person, which are not here now.
+  void lookAt(std::vector<std::string> addresses);
   // Phones do not say when they come and go. Call it every second or so.
   void look();
 

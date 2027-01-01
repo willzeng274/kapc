@@ -1,6 +1,6 @@
 //! Which devices there are, and the way to one.
 
-use crate::Problem;
+use crate::{Problem, elsewhere, elsewhere::Known};
 use idevice::{
     IdeviceService,
     core_device::CoreDeviceServiceClient,
@@ -13,8 +13,11 @@ use idevice::{
 };
 use std::{
     collections::BTreeMap,
+    net::IpAddr,
+    path::Path,
     time::{Duration, Instant},
 };
+use tokio::sync::watch::Receiver;
 
 const LABEL: &str = "kapc";
 const TOUCH: &str = "com.apple.coredevice.hid.universalhidservice";
@@ -26,6 +29,8 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_secs(20);
 const GONE_AFTER: Duration = Duration::from_secs(30);
 /// On busy Wi-Fi, the many small questions before the first answer were seen to take ten seconds.
 const PATIENCE: Duration = Duration::from_secs(25);
+/// One that is elsewhere and did not answer. Each try wakes it, and most are asleep.
+const LOOK_ELSEWHERE_EVERY: Duration = Duration::from_secs(60);
 
 pub struct Open {
     pub tunnel: AdapterHandle,
@@ -33,12 +38,12 @@ pub struct Open {
 }
 
 #[derive(Clone, PartialEq)]
-struct About {
-    name: String,
-    system: String,
-    wide: u64,
-    high: u64,
-    scale: u64,
+pub struct About {
+    pub name: String,
+    pub system: String,
+    pub wide: u64,
+    pub high: u64,
+    pub scale: u64,
 }
 
 struct Seen {
@@ -66,11 +71,14 @@ fn best<'a>(devices: &'a [UsbmuxdDevice], id: &str) -> Option<&'a UsbmuxdDevice>
         .max_by_key(|each| by_cable(each))
 }
 
-pub async fn open(id: &str) -> Result<Open, Problem> {
+pub async fn open(id: &str, folder: &Path) -> Result<Open, Problem> {
     let (devices, address) = devices().await?;
-    let device = best(&devices, id).ok_or("It is not connected.")?;
-    let provider = device.to_provider(address, LABEL);
-    tokio::time::timeout(PATIENCE, reach(&provider)).await?
+    if let Some(device) = best(&devices, id) {
+        let provider = device.to_provider(address, LABEL);
+        return tokio::time::timeout(PATIENCE, reach(&provider)).await?;
+    }
+    let known = Known::load(folder, id).ok_or("It is not connected.")?;
+    tokio::time::timeout(PATIENCE, elsewhere::open(&known)).await?
 }
 
 async fn reach(provider: &dyn IdeviceProvider) -> Result<Open, Problem> {
@@ -151,8 +159,59 @@ pub fn is_dark(information: &plist::Dictionary) -> bool {
     light.is_some_and(|state| !state.starts_with("active"))
 }
 
-pub async fn watch() -> Result<(), Problem> {
+/// One that is not here.
+struct Away {
+    known: Known,
+    is_there: bool,
+    asked: Option<(Instant, Vec<IpAddr>)>,
+}
+
+impl Away {
+    fn new(known: Known) -> Self {
+        Self {
+            known,
+            is_there: false,
+            asked: None,
+        }
+    }
+
+    /// Where it was the last time, if it is still online there, or wherever it answers.
+    async fn look(&mut self, folder: &Path, places: &[IpAddr]) {
+        self.is_there &= self.known.place.is_some_and(|at| places.contains(&at));
+        let waits = self.asked.as_ref().is_some_and(|(at, among)| {
+            at.elapsed() < LOOK_ELSEWHERE_EVERY && among.as_slice() == places
+        });
+        if self.is_there || waits {
+            return;
+        }
+        for &place in places {
+            if elsewhere::is_at(&self.known, place).await {
+                self.is_there = true;
+                self.known.place = Some(place);
+                if let Err(problem) = self.known.save(folder) {
+                    eprintln!("{}: {problem}", self.known.id);
+                }
+                break;
+            }
+        }
+        self.asked = Some((Instant::now(), places.to_vec()));
+    }
+}
+
+fn line(id: &str, way: &str, about: &About) -> String {
+    format!(
+        "{id}\t{way}\t{}\t{}\t{}\t{}\t{}\n",
+        about.wide, about.high, about.scale, about.system, about.name
+    )
+}
+
+/// The places are addresses where devices of the same person are online.
+pub async fn watch(folder: &Path, places: Receiver<Vec<IpAddr>>) -> Result<(), Problem> {
     let mut all: BTreeMap<String, Seen> = BTreeMap::new();
+    let mut away: BTreeMap<String, Away> = BTreeMap::new();
+    for known in elsewhere::all(folder) {
+        away.insert(known.id.clone(), Away::new(known));
+    }
     let mut told = None;
     loop {
         let (found, address) = devices().await?;
@@ -174,23 +233,40 @@ pub async fn watch() -> Result<(), Problem> {
                 let answer = tokio::time::timeout(PATIENCE, ask(device, address.clone())).await;
                 seen.asked = Some(Instant::now());
                 match answer {
-                    Ok(Ok(about)) => seen.about = Some(about),
+                    Ok(Ok(about)) => {
+                        let provider = device.to_provider(address.clone(), LABEL);
+                        let before = Known::load(folder, id);
+                        let met = elsewhere::meet(&provider, id, about.clone(), before).await;
+                        match met.and_then(|known| known.save(folder).map(|()| known)) {
+                            Ok(known) => _ = away.insert(id.clone(), Away::new(known)),
+                            Err(problem) => eprintln!("{id}, for elsewhere: {problem}"),
+                        }
+                        seen.about = Some(about);
+                    }
                     Ok(Err(problem)) => eprintln!("{id}: {problem}"),
                     Err(_) => eprintln!("{id}: It did not answer in time."),
                 }
             }
         }
-        let list: String = all
-            .iter()
-            .filter_map(|(id, seen)| {
-                let about = seen.about.as_ref()?;
+        let mut list = String::new();
+        for (id, seen) in &all {
+            if let Some(about) = &seen.about {
                 let way = if seen.by_cable { "cable" } else { "wifi" };
-                Some(format!(
-                    "{id}\t{way}\t{}\t{}\t{}\t{}\t{}\n",
-                    about.wide, about.high, about.scale, about.system, about.name
-                ))
-            })
-            .collect();
+                list += &line(id, way, about);
+            }
+        }
+        let now = places.borrow().clone();
+        for (id, device) in &mut away {
+            if all.contains_key(id) {
+                device.is_there = false;
+                device.asked = None; // Once it leaves, at once.
+                continue;
+            }
+            device.look(folder, &now).await;
+            if device.is_there {
+                list += &line(id, "elsewhere", &device.known.about);
+            }
+        }
         if told.as_ref() != Some(&list) {
             println!("{list}");
             told = Some(list);
