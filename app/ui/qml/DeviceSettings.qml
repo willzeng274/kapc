@@ -79,9 +79,11 @@ ColumnLayout {
     }
 
     SectionTitle {
+        visible: !settings.device.onlyUses
         text: qsTr("Video")
     }
     Card {
+        visible: !settings.device.onlyUses
         QualityRows {
             Layout.fillWidth: true
             source: settings.device
@@ -169,6 +171,7 @@ ColumnLayout {
         }
     }
     Card {
+        visible: !settings.device.onlyUses
         FormRow {
             text: qsTr("Keep awake")
             Toggle {

@@ -35,9 +35,18 @@ inline constexpr int kMostLeastPerSecond = 60; // What every screen can show.
 enum class Route : std::uint8_t { either = 1, local, tailnet };
 
 // Another computer that this one trusts.
+// What another one is, as it said when it was connected.
+enum class Kind : std::uint8_t {
+  computer,
+  phone,  // That a computer shares.
+  agent,  // A program. This and the next only use others, and have no screen of their own.
+  remote, // The app on a phone.
+};
+
 struct Known {
   net::Key key{};
   std::string name{};
+  Kind kind{};
   bool withoutAsking{};
   bool isGuest{}; // Came with an invitation from here, so it may only find this one at the relay.
   bool wantsUsAwake{};                  // So that it can reach this one.

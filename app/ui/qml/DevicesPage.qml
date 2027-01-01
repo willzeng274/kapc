@@ -81,6 +81,22 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: Scroller {}
 
+            section.property: "onlyUses"
+            section.delegate: Item {
+                required property string section
+
+                readonly property bool isShown: section === "true"
+
+                width: ListView.view.width
+                height: isShown ? 38 : 0
+                SectionTitle {
+                    x: 14
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 6
+                    visible: parent.isShown
+                    text: qsTr("Agents and apps that use your devices")
+                }
+            }
             delegate: DeviceRow {
                 id: row
 

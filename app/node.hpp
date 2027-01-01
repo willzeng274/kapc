@@ -65,6 +65,7 @@ struct Computer {
   std::string address{}; // Where it is now.
   Path path{};
   bool known{};
+  Kind kind{};
   std::chrono::system_clock::time_point lastSeen{}; // When it was connected. Zero for never.
   bool nearby{};
   Stage stage{};

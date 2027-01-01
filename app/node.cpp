@@ -109,6 +109,27 @@ std::string idOf(const net::Key& key) {
   return id;
 }
 
+// Nothing until it said so.
+std::optional<Kind> kindOf(const session::Session& session) {
+  const auto& about = session.about();
+  if (session.isProgram()) {
+    return Kind::agent;
+  }
+  if (!about) {
+    return std::nullopt;
+  }
+  const auto& system = about->status.system;
+  if (system.empty()) { // A computer says it a moment later, and older apps on phones never do.
+    return about->screen == session::Allows::notTheSystem ? std::optional{Kind::remote}
+                                                          : std::nullopt;
+  }
+  if (!system.starts_with("iOS") && !system.starts_with("iPadOS")) {
+    return Kind::computer;
+  }
+  // The app on a phone can never show its screen. A computer that shares the phone can.
+  return about->screen == session::Allows::yes ? Kind::phone : Kind::remote;
+}
+
 // What someone who may share this computer said about a new one.
 struct Introduced {
   net::Key by{};
@@ -1195,6 +1216,11 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     offer(peer);
   }
   auto* const known = settings_.find(peer.key);
+  if (const auto kind = kindOf(session); known != nullptr && kind && *kind != known->kind) {
+    known->kind = *kind;
+    parts_.onSettings(settings_);
+    changed_ = true;
+  }
   if (const auto wants = session.wantsUsAwake(); wants && known != nullptr) {
     known->wantsUsAwake = *wants;
     parts_.onSettings(settings_);
@@ -1711,6 +1737,7 @@ std::vector<Computer> Node::describe() {
   for (const auto& known : settings_.known) {
     auto& computer = add(known.key, known.name);
     computer.known = true;
+    computer.kind = known.kind;
     computer.lastSeen = known.lastSeen;
     if (const auto use = uses_.find(known.key); use != uses_.end()) {
       computer.use = use->second;

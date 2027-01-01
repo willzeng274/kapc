@@ -24,6 +24,8 @@ class Device final : public QObject {
   QML_ELEMENT
   QML_UNCREATABLE("They come from the program.")
 
+  Q_PROPERTY(Kind kind READ kind NOTIFY changed)
+  Q_PROPERTY(bool onlyUses READ onlyUses NOTIFY changed)
   Q_PROPERTY(QString id READ id CONSTANT)
   Q_PROPERTY(QString name READ name WRITE setName NOTIFY changed)
   Q_PROPERTY(bool known READ isKnown NOTIFY changed)
@@ -124,6 +126,10 @@ public:
   };
   Q_ENUM(State)
 
+  // In the order of app::Kind.
+  enum class Kind { Computer, Phone, Agent, Remote };
+  Q_ENUM(Kind)
+
   // In the order of app::Route.
   enum class Route { Automatic = 1, Local, Tailscale };
   Q_ENUM(Route)
@@ -145,6 +151,9 @@ public:
 
   [[nodiscard]] QString id() const;
   [[nodiscard]] QString name() const { return QString::fromStdString(computer_.name); }
+  [[nodiscard]] Kind kind() const { return static_cast<Kind>(computer_.kind); }
+  // It has no screen that could be used from here.
+  [[nodiscard]] bool onlyUses() const { return kind() == Kind::Agent || kind() == Kind::Remote; }
   [[nodiscard]] bool isKnown() const { return computer_.known; }
   [[nodiscard]] bool isOnline() const { return computer_.stage == app::Stage::connected; }
   [[nodiscard]] QString connection() const;

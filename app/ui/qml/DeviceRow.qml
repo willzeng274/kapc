@@ -17,6 +17,7 @@ Item {
     signal settingsAsked
 
     readonly property bool isUsed: device.state !== Device.Unused
+    readonly property bool canBeUsed: !device.onlyUses && (device.online || isUsed)
     // After someone asked for it. It also tries by itself, which is nothing to look at.
     readonly property bool isChecking: patience.running && !device.online
 
@@ -39,12 +40,19 @@ Item {
     }
 
     MouseArea {
+        function open() {
+            if (row.device.onlyUses)
+                row.settingsAsked();
+            else
+                row.talkAsked();
+        }
+
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Open messages for %1").arg(row.device.name)
-        Accessible.onPressAction: row.talkAsked()
-        onClicked: row.talkAsked()
+        Accessible.name: row.device.onlyUses ? qsTr("Open settings for %1").arg(row.device.name) : qsTr("Open messages for %1").arg(row.device.name)
+        Accessible.onPressAction: open()
+        onClicked: open()
     }
 
     TextMetrics {
@@ -75,7 +83,7 @@ Item {
                 anchors.centerIn: parent
                 width: 14
                 height: 14
-                name: "laptop"
+                name: row.device.kind === Device.Agent ? "agent" : row.device.kind === Device.Computer ? "laptop" : "smartphone"
                 color: Theme.color.muted
             }
         }
@@ -97,14 +105,14 @@ Item {
         }
 
         IconButton {
-            visible: row.isNarrow && (row.device.online || row.isUsed)
+            visible: row.isNarrow && row.canBeUsed
             iconName: "chat"
             hint: qsTr("Messages and files")
             Accessible.name: qsTr("Message")
             onTriggered: row.talkAsked()
         }
         IconButton {
-            visible: row.isNarrow && (row.device.online || row.isUsed)
+            visible: row.isNarrow && row.canBeUsed
             iconName: "phone"
             hint: qsTr("Talk with %1").arg(row.device.name)
             Accessible.name: qsTr("Call")
@@ -112,14 +120,14 @@ Item {
             onTriggered: row.call.ring(row.device)
         }
         ActionButton {
-            visible: !row.isNarrow && (row.device.online || row.isUsed)
+            visible: !row.isNarrow && row.canBeUsed
             small: true
             text: qsTr("Message")
             hint: qsTr("Messages and files")
             onTriggered: row.talkAsked()
         }
         ActionButton {
-            visible: !row.isNarrow && (row.device.online || row.isUsed)
+            visible: !row.isNarrow && row.canBeUsed
             small: true
             text: qsTr("Call")
             hint: row.call.isIn ? qsTr("Ask %1 into your call").arg(row.device.name) : qsTr("Talk with %1").arg(row.device.name)
@@ -127,7 +135,7 @@ Item {
             onTriggered: row.call.ring(row.device)
         }
         ActionButton {
-            visible: row.device.online || row.isUsed
+            visible: row.canBeUsed
             // As wide as it ever gets, so that nothing moves.
             Layout.preferredWidth: Math.ceil(widest.advanceWidth) + 22
             small: true
@@ -139,7 +147,7 @@ Item {
             onTriggered: row.useAsked()
         }
         IconButton {
-            visible: !row.device.online && !row.isUsed && !row.isChecking
+            visible: !row.device.onlyUses && !row.device.online && !row.isUsed && !row.isChecking
             iconName: "refresh"
             hint: qsTr("Look for this device now")
             onTriggered: {

@@ -233,3 +233,25 @@ TEST_CASE("what Tailscale prints is understood") {
             {.name = "phone", .addresses = {"phone.example.ts.net", "100.64.0.2", "fd7a::2"}}});
   CHECK(view::readTailnet("no such command").empty());
 }
+
+TEST_CASE("what only uses others is listed last, also while it is away") {
+  Two two;
+  two.pair();
+  const auto kindIs = [&](const Device::Kind kind) {
+    return two.eventually([&] { return two.desk.other()->kind() == kind; });
+  };
+  CHECK(kindIs(Device::Kind::Computer));
+  two.laptop.machine.node().setStatus({.system = "iOS 27.3"}, true, true); // A computer shares it.
+  CHECK(kindIs(Device::Kind::Phone));
+  CHECK_FALSE(two.desk.other()->onlyUses());
+  two.laptop.machine.node().setStatus({.system = "iOS 27.3"}, false, false); // The app on it.
+  CHECK(kindIs(Device::Kind::Remote));
+  CHECK(two.desk.other()->onlyUses());
+
+  auto view = two.desk.machine.view;
+  view.computers.push_back({.key = net::makeKeyPair().open, .name = "Tower", .known = true});
+  view.computers.front().stage = app::Stage::away;
+  two.desk.program.set(view);
+  REQUIRE(two.desk.program.devices()->rowCount() == 2);
+  CHECK(two.desk.other()->name() == "Tower");
+}

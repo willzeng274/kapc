@@ -3,6 +3,7 @@
 #include "../here.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <set>
 
 namespace view {
@@ -27,7 +28,8 @@ Device::Question toQuestion(const app::Question::What what) {
 }
 
 const std::vector<Rows<Device*>::Role> kDevice{
-    {"device", [](Device* const device) { return QVariant::fromValue(device); }}};
+    {"device", [](Device* const device) { return QVariant::fromValue(device); }},
+    {"onlyUses", [](const Device* const device) { return device->onlyUses(); }}};
 
 bool isSameDevice(const Device* const one, const Device* const other) {
   return one == other;
@@ -126,6 +128,7 @@ void Program::set(const app::View& view) {
   for (const auto& [key, device] : all_) {
     device->setCall(call_.isWith(key), call_.isCalling(key));
   }
+  std::ranges::stable_partition(devices, std::not_fn(&Device::onlyUses));
   devices_.set(devices);
   users_.set(users);
   updateNearby();

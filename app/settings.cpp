@@ -30,6 +30,12 @@ std::optional<Quality> toQuality(const std::uint8_t stored) {
              : std::optional{static_cast<Quality>(stored)};
 }
 
+// One from a newer version counts as a computer.
+Kind toKind(const std::uint8_t number) {
+  return number <= static_cast<std::uint8_t>(Kind::remote) ? static_cast<Kind>(number)
+                                                           : Kind::computer;
+}
+
 Route toRoute(const std::optional<std::uint8_t> stored) {
   return stored == static_cast<int>(Route::local)     ? Route::local
          : stored == static_cast<int>(Route::tailnet) ? Route::tailnet
@@ -127,6 +133,7 @@ Loaded load(const fs::path& file) {
       settings.known.push_back(
           {.key = copy<net::Key>(known->key),
            .name = std::string{known->name},
+           .kind = toKind(known->kind.value_or(0)),
            .withoutAsking = known->without_asking,
            .isGuest = known->is_guest.value_or(false),
            .wantsUsAwake = known->wants_us_awake,
@@ -209,7 +216,8 @@ bool save(const Settings& settings, const fs::path& file) {
                             .is_guest = known.isGuest,
                             .keeps_mouse = !known.may.mouse,
                             .keeps_keys = !known.may.keys,
-                            .meets_as = known.meetsAs});
+                            .meets_as = known.meetsAs,
+                            .kind = static_cast<std::uint8_t>(known.kind)});
   }
   return writeRecords(file, records);
 }

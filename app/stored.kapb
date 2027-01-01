@@ -43,6 +43,7 @@ message Known = 2 {
   added keeps_mouse: bool  # These two count if they are there. Older programs only know
   added keeps_keys: bool   # keeps_input, which is there if it may not use both.
   added meets_as: string<64> # Its address at the relay.
+  added kind: u8           # 0 for a computer, 1 for a phone, 2 for an agent and 3 for an app on a phone.
 }
 
 # Only for one that is not as it was at first.
