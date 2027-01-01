@@ -3,7 +3,7 @@
 #include "ui/remote_screen.hpp"
 #include "ui/windows.hpp"
 
-#include <native.hpp>
+#include <input/native.hpp>
 
 #include <doctest/doctest.h>
 

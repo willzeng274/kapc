@@ -45,6 +45,26 @@ void ControlHost::start(net::Link& link) {
   tell(link);
 }
 
+std::optional<input::Injector> ControlHost::make() const {
+  if (!allowed_.mouse && !allowed_.keys) {
+    return std::nullopt;
+  }
+  return apart_ ? makeApart_(*apart_) : make_();
+}
+
+void ControlHost::watch(const std::uint32_t id) {
+  const auto screen = std::ranges::find(screens_, id, &video::Screen::id);
+  const bool isApart = makeApart_ && screen != screens_.end() && screen->isApart;
+  const auto next = isApart ? std::optional{id} : std::nullopt;
+  if (std::exchange(apart_, next) == next) {
+    return;
+  }
+  place_.reset();
+  if (injector_) {
+    injector_ = make(); // Lets go of what the other one held.
+  }
+}
+
 void ControlHost::tell(net::Link& link) const {
   send(Controlled{.allowed = injector_.has_value(), .mouse = allowed_.mouse, .keys = allowed_.keys},
        net::Stream::input, link);
@@ -205,6 +225,7 @@ ControlHost::Used ControlHost::use(const net::ByteView message, const net::Time 
 
 ControlHost::Used ControlHost::useNow(const net::ByteView message, const net::Time now) {
   if (const auto move = kapb::decode<Move>(message)) {
+    watch(move->screen);
     const auto screen = std::ranges::find(screens_, move->screen, &video::Screen::id);
     if (injector_ && screen != screens_.end()) {
       const double x = screen->left + move->x / kWhole * screen->place.width;

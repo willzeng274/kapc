@@ -1,5 +1,5 @@
 add_library(machine STATIC machine.cpp)
-target_include_directories(machine PUBLIC . PRIVATE ../../input)
+target_include_directories(machine PUBLIC .)
 target_link_libraries(machine PUBLIC core world PRIVATE warnings)
 
 add_executable(
@@ -18,7 +18,7 @@ add_executable(
   view_test.cpp
 )
 find_package(Qt6 REQUIRED COMPONENTS Test)
-target_include_directories(app_tests PRIVATE .. ../../input)
+target_include_directories(app_tests PRIVATE ..)
 target_link_libraries(app_tests PRIVATE ui uiplugin viewplugin machine warnings Qt6::Gui Qt6::Test)
 add_test(NAME app COMMAND app_tests)
 if(NOT WIN32) # The path would have a colon, which Qt takes for the end of it.

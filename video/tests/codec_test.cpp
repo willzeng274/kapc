@@ -78,6 +78,29 @@ TEST_CASE("a picture keeps its pixels") {
   CHECK(toPixels(fromPixels(original, size)) == original);
 }
 
+TEST_CASE("an edge can be cut off") {
+  constexpr Size kAll{80, 64};
+  constexpr Size kPart{72, 50};
+  std::vector<std::uint32_t> pixels;
+  for (int y = 0; y < kAll.height; ++y) {
+    for (int x = 0; x < kAll.width; ++x) {
+      const bool isEdge = x >= kPart.width || y >= kPart.height;
+      pixels.push_back(isEdge ? 0xFF000000
+                              : 0xFF000000 | static_cast<unsigned>(x * 3) << 16 |
+                                    static_cast<unsigned>(y));
+    }
+  }
+  const auto all = fromPixels(pixels, kAll);
+  const auto part = video::cut(all, kPart);
+  REQUIRE(part.size() == kPart);
+  const auto left = toPixels(part);
+  for (const auto& [x, y] : {std::pair{0, 0}, {71, 0}, {0, 49}, {71, 49}, {30, 20}}) {
+    CHECK(left[static_cast<std::size_t>(y * kPart.width + x)] ==
+          pixels[static_cast<std::size_t>(y * kAll.width + x)]);
+  }
+  CHECK(video::cut(part, kAll).size() == kPart);
+}
+
 TEST_CASE("pictures look the same after encoding and decoding") {
   for (const auto codec : usable()) {
     for (const auto size : {Size{640, 360}, Size{1366, 768}}) {

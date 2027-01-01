@@ -1,6 +1,6 @@
 #include "connected.hpp"
 
-#include <native.hpp>
+#include <input/native.hpp>
 #include <session.hpp>
 #include <session/session.hpp>
 

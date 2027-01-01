@@ -1,6 +1,6 @@
 #include "machine.hpp"
 
-#include <native.hpp>
+#include <input/native.hpp>
 
 #include <algorithm>
 

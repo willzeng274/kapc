@@ -1,6 +1,6 @@
 #pragma once
 
-#include "native.hpp"
+#include <input/native.hpp>
 
 #include <cstddef>
 #include <string>

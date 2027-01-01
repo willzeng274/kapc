@@ -1,6 +1,6 @@
 #include "node_thread.hpp"
 
-#include <native.hpp>
+#include <input/native.hpp>
 
 #include <doctest/doctest.h>
 

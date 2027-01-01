@@ -8,16 +8,21 @@
 namespace video {
 namespace {
 
-Owned<CVPixelBufferRef> makeBgra(const Size size) {
+Owned<CVPixelBufferRef> makeBuffer(const Size size, const OSType format) {
   // An IOSurface is what the encoder and the graphics processor can share.
   NSDictionary* attributes = @{(__bridge NSString*)kCVPixelBufferIOSurfacePropertiesKey : @{}};
   Owned<CVPixelBufferRef> buffer;
   CVPixelBufferCreate(nullptr, static_cast<std::size_t>(size.width),
-                      static_cast<std::size_t>(size.height), kCVPixelFormatType_32BGRA,
+                      static_cast<std::size_t>(size.height), format,
                       (__bridge CFDictionaryRef)attributes, buffer.out());
   if (!buffer) {
     throw std::bad_alloc{};
   }
+  return buffer;
+}
+
+Owned<CVPixelBufferRef> makeBgra(const Size size) {
+  auto buffer = makeBuffer(size, kCVPixelFormatType_32BGRA);
   CVBufferSetAttachment(buffer.get(), kCVImageBufferColorPrimariesKey,
                         kCVImageBufferColorPrimaries_ITU_R_709_2,
                         kCVAttachmentMode_ShouldPropagate);
@@ -66,6 +71,36 @@ std::vector<std::uint32_t> toPixels(const Picture& picture) {
             std::memcpy(&pixels[row * width], from, width * sizeof(std::uint32_t));
           });
   return pixels;
+}
+
+Picture cut(const Picture& picture, const Size size) {
+  const auto before = picture.size();
+  if (before == size || before.width < size.width || before.height < size.height) {
+    return picture;
+  }
+  const auto from = pixelBuffer(picture);
+  const auto buffer = makeBuffer(size, CVPixelBufferGetPixelFormatType(from));
+  // From the middle of one to the middle of the other.
+  const auto between = [](const int part, const int all) { return (part - all) / 2.0; };
+  NSDictionary* place = @{
+    (__bridge NSString*)kCVImageBufferCleanApertureWidthKey : @(size.width),
+    (__bridge NSString*)kCVImageBufferCleanApertureHeightKey : @(size.height),
+    (__bridge NSString*)
+    kCVImageBufferCleanApertureHorizontalOffsetKey : @(between(size.width, before.width)),
+    (__bridge NSString*)
+    kCVImageBufferCleanApertureVerticalOffsetKey : @(between(size.height, before.height)),
+  };
+  CVBufferSetAttachment(from, kCVImageBufferCleanApertureKey, (__bridge CFDictionaryRef)place,
+                        kCVAttachmentMode_ShouldNotPropagate);
+  Owned<VTPixelTransferSessionRef> transfer;
+  VTPixelTransferSessionCreate(nullptr, transfer.out());
+  VTSessionSetProperty(transfer.get(), kVTPixelTransferPropertyKey_ScalingMode,
+                       kVTScalingMode_CropSourceToCleanAperture);
+  if (VTPixelTransferSessionTransferImage(transfer.get(), from, buffer.get()) != noErr) {
+    throw std::runtime_error{"cannot cut the picture"};
+  }
+  CVBufferRemoveAttachment(from, kCVImageBufferCleanApertureKey);
+  return toPicture(buffer.get());
 }
 
 } // namespace video

@@ -19,6 +19,8 @@ struct Screen {
   int left{};
   int top{};
   Size place;
+  // Of a device with a mouse and keyboard of its own, such as a phone that is connected.
+  bool isApart{};
   bool operator==(const Screen&) const = default;
 };
 

@@ -3,7 +3,7 @@
 #include <session/elements_guest.hpp>
 #include <session/elements_host.hpp>
 
-#include <native.hpp>
+#include <input/native.hpp>
 
 #include <algorithm>
 #include <atomic>

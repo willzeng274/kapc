@@ -50,6 +50,8 @@ private:
   Where where_;
   std::vector<video::Screen> screens_;
   bool isDrawnThere_{};
+  // What is seen has no pointer, such as a phone. The other computer shows where its mouse is.
+  bool isApart_{};
   bool isHidden_{};
   std::optional<desktop::Pointer> shape_; // As the other computer knows it.
   struct Told {
@@ -62,6 +64,7 @@ private:
     std::string who;
     bool operator==(const Told&) const = default;
   };
+  void tell(const Told& next, std::uint32_t moves, net::Link& link);
   std::optional<Told> told_;
   std::optional<std::uint32_t> hidAfter_; // So many moves.
   net::Time lookAt_{};

@@ -69,6 +69,7 @@ public:
     std::function<void(video::Picture)> onPicture;
     ScreenHost::Take take = ScreenHost::takeFromScreen;
     ControlHost::Make makeInjector = input::Injector::make;
+    ControlHost::MakeApart makeInjectorApart{};
     PointerHost::Look look = desktop::currentPointer;
     PointerHost::Where whereIsPointer = desktop::pointerPlace;
     SoundShare::Devices devices = SoundShare::realDevices();

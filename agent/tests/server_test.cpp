@@ -3,7 +3,7 @@
 #include <image/image.hpp>
 #include <server.hpp>
 
-#include <native.hpp>
+#include <input/native.hpp>
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>

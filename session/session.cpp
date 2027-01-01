@@ -19,8 +19,8 @@ constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
-      control_{parts.makeInjector}, pointerHere_{parts.look, parts.whereIsPointer},
-      sound_{parts.wake, parts.devices},
+      control_{parts.makeInjector, parts.makeInjectorApart},
+      pointerHere_{parts.look, parts.whereIsPointer}, sound_{parts.wake, parts.devices},
       elementsHere_{parts.wake, parts.makeReader, parts.makeInjector, parts.makeHands},
       courtesy_{parts.lookForPerson} {
   elementsHere_.askFirst([this](const std::uint32_t window) {
@@ -316,7 +316,8 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
   if (isProgram_ && ControlHost::isUse(message) && !courtesy_.mayUse(std::nullopt, now)) {
     return true;
   }
-  if (kapb::decode<Watch>(message)) {
+  if (const auto watch = kapb::decode<Watch>(message)) {
+    control_.watch(watch->screen);
     pointerHere_.look(message);
     showControl(); // Before the first picture.
   }

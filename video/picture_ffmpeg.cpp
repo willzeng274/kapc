@@ -60,4 +60,17 @@ std::vector<std::uint32_t> toPixels(const Picture& picture) {
   return pixels;
 }
 
+Picture cut(const Picture& picture, const Size size) {
+  if (picture.size().width < size.width || picture.size().height < size.height) {
+    return picture;
+  }
+  OwnedFrame part{av_frame_clone(frame(picture))}; // The same memory.
+  if (!part) {
+    throw std::bad_alloc{};
+  }
+  part->width = size.width;
+  part->height = size.height;
+  return toPicture(std::move(part));
+}
+
 } // namespace video
