@@ -289,6 +289,21 @@ TEST_CASE("Escape declines a request, and Return does not answer it") {
   CHECK(waitFor([&] { return !atLaptop.sees("Desk declined the session"); }));
 }
 
+TEST_CASE("whoever waits for an answer can stop waiting") {
+  Two two;
+  auto atLaptop = two.laptop.person();
+  auto atDesk = two.desk.person();
+  two.pair();
+  atLaptop.press("Control screen");
+  REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
+  REQUIRE(waitFor([&] { return atLaptop.sees("Waiting for the other side…"); }));
+  atLaptop.takePicture("waiting");
+  atLaptop.press("Cancel");
+  CHECK(waitFor([&] { return two.laptop.program->program().used() == nullptr; }));
+  CHECK(waitFor([&] { return atLaptop.sees("Control screen"); }));
+  CHECK(waitFor([&] { return !atDesk.sees("Allow"); })); // Nobody is asked any more.
+}
+
 TEST_CASE("the window stays open during a session, and says why") {
   Two two;
   auto atLaptop = two.laptop.person();

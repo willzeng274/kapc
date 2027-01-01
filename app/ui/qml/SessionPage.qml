@@ -100,6 +100,14 @@ Item {
                 color: Theme.color.muted
                 font.pixelSize: Theme.font.small
             }
+            ActionButton { // There is no bar yet.
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: page.state_ === Device.Asking
+                text: qsTr("Cancel")
+                hint: qsTr("Stop asking")
+                shortcut: page.program.preferences.shortcuts[Preferences.End]
+                onTriggered: page.device.end()
+            }
         }
     }
 
