@@ -20,6 +20,10 @@ A Mac can share the iPhones and iPads that it reaches. Each is then a device of 
 
 It works without a cable on the same Wi-Fi once wireless debugging is on, and takes the cable when there is one, which is faster. If two Macs reach the same phone, the one with the cable shares it. iOS shows that its screen is shared. A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
 
+From somewhere else, the phone has to stay on the cable or the Wi-Fi of the Mac. The Mac then passes it on by the same ways as its own screen, over the local network, a VPN, a direct way or the relay.
+
+[iphone-use](https://github.com/willzeng274/iphone-use) controls an iPhone without kapc, from a small window on the Mac, by voice, or through tools that are made for agents. kapc reaches the phone in the same way, through the developer services of iOS.
+
 For each kind of device there is a helper, a small program that kapc talks to over its pipes. [`helper.hpp`](../attached/helper.hpp) says how, so that there can be one for Android.
 
 ## Windows

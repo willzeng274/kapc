@@ -24,6 +24,8 @@ cmake --build --preset release --target package
 2. On one press **Add a device**, then **Pair**, and type the code that the other one shows.
 3. Press **Control screen**.
 
+A Mac can [share an iPhone](docs/systems.md#iphones) too, which then shows up as a device of its own.
+
 A server without a window runs `kaplet`:
 
 ```sh
