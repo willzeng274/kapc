@@ -10,6 +10,18 @@ ToolTip {
 
     readonly property int gap: 6
 
+    // It was pressed, or is not there any more. Then the mouse does not have to leave it first.
+    property bool isDone: false
+    readonly property bool isWanted: over.visible && (over.hovered || over.visualFocus)
+
+    onIsWantedChanged: isDone = false
+    Connections {
+        target: hint.over
+        function onPressed() {
+            hint.isDone = true;
+        }
+    }
+
     parent: Overlay.overlay
     delay: Theme.time.beforeHint
     closePolicy: Popup.NoAutoClose

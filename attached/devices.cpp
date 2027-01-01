@@ -299,8 +299,11 @@ std::vector<Device> Devices::list() const {
   std::vector<Device> all;
   for (const auto& kind : state_->kinds) {
     for (const auto& each : kind->found) {
-      all.push_back(
-          {.id = each.id, .name = each.name, .system = each.system, .screen = screenOf(each)});
+      all.push_back({.id = each.id,
+                     .name = each.name,
+                     .system = each.system,
+                     .byCable = each.byCable,
+                     .screen = screenOf(each)});
     }
   }
   return all;

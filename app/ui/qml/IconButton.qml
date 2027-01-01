@@ -35,7 +35,7 @@ Button {
     Hint {
         over: button
         text: button.fullHint
-        visible: button.showsHint && (button.hovered || button.visualFocus)
+        visible: button.showsHint && isWanted && !isDone
     }
 
     contentItem: Item {

@@ -15,6 +15,7 @@ Dialog {
                : stage === Device.Waiting ? qsTr("Waiting for approval on the other device…")
                : qsTr("Connecting…")
     hasContent: stage === Device.TypeCode || stage === Device.ShowCode
+    iconName: device?.iconName ?? "laptop"
     shown: device !== null
     floats: stage !== Device.TypeCode
     onOpened: startTyping()
@@ -46,10 +47,12 @@ Dialog {
 
     buttons: [
         ActionButton {
+            Layout.fillWidth: true
             text: qsTr("Cancel")
             onTriggered: dialog.refused()
         },
         ActionButton {
+            Layout.fillWidth: true
             id: enter
             visible: dialog.stage === Device.TypeCode
             kind: ActionButton.Primary
@@ -61,6 +64,7 @@ Dialog {
             }
         },
         ActionButton {
+            Layout.fillWidth: true
             visible: dialog.stage === Device.ShowCode
             kind: ActionButton.Primary
             text: qsTr("Approve")

@@ -25,6 +25,7 @@ class Device final : public QObject {
   QML_UNCREATABLE("They come from the program.")
 
   Q_PROPERTY(Kind kind READ kind NOTIFY changed)
+  Q_PROPERTY(QString iconName READ iconName NOTIFY changed)
   Q_PROPERTY(bool onlyUses READ onlyUses NOTIFY changed)
   Q_PROPERTY(QString id READ id CONSTANT)
   Q_PROPERTY(QString name READ name WRITE setName NOTIFY changed)
@@ -153,6 +154,7 @@ public:
   [[nodiscard]] QString name() const { return QString::fromStdString(computer_.name); }
   [[nodiscard]] Kind kind() const { return static_cast<Kind>(computer_.kind); }
   // It has no screen that could be used from here.
+  [[nodiscard]] QString iconName() const;
   [[nodiscard]] bool onlyUses() const { return kind() == Kind::Agent || kind() == Kind::Remote; }
   [[nodiscard]] bool isKnown() const { return computer_.known; }
   [[nodiscard]] bool isOnline() const { return computer_.stage == app::Stage::connected; }
@@ -185,6 +187,9 @@ public:
   void setDriven(bool on);
   // Takes the mouse and the keyboard there, or gives both back.
   Q_INVOKABLE void drive(bool on);
+  // On a phone: the home screen, and everything that is open.
+  Q_INVOKABLE void goHome();
+  Q_INVOKABLE void showApps();
   [[nodiscard]] bool holdsMouse() const { return holdsMouse_; }
   void setHoldsMouse(bool on);
   [[nodiscard]] bool canHoldMouse() const;
@@ -245,6 +250,7 @@ public:
   // For what shows its screen, and uses it.
   void show(const video::Picture& picture) { emit pictureCame(picture); }
   void control(const app::Node::Control& use) const { controller()(use); }
+  void pressWithCommand(input::Key key);
   // The same from any thread, and also when this is gone.
   using Controller = std::function<void(app::Node::Control use)>;
   [[nodiscard]] Controller controller() const;

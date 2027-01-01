@@ -17,6 +17,7 @@ struct Device {
   std::string id;
   std::string name;
   std::string system; // With its version.
+  bool byCable{};
   video::Screen screen;
   bool operator==(const Device&) const = default;
 };

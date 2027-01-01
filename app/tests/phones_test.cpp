@@ -125,6 +125,19 @@ TEST_CASE(
       return log.find("move 0.500000 0.250000\npress down\n") != std::string::npos;
     }));
 
+    // Another computer that reaches the same phone leaves it to the one that has it.
+    app::Phones others{atLaptop.thread,
+                       std::make_shared<attached::Devices>(std::vector<fs::path>{FAKE_PHONE}),
+                       folder / "others", port};
+    for (const auto end = net::Clock::now() + 2s; net::Clock::now() < end;) {
+      look();
+      others.set(atLaptop.now());
+      others.look();
+      std::this_thread::sleep_for(20ms);
+    }
+    CHECK(atLaptop.now().computers.size() == 2);
+    CHECK_FALSE(fs::exists(folder / "others" / "one" / "settings"));
+
     // Nobody keeps what was taken from them.
     atDesk.thread.tell([&](app::Node& node) { node.forget(keyOf(laptop)); });
     CHECK(waitFor([&] {

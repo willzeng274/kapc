@@ -34,6 +34,19 @@ std::uint16_t portOf(const std::string& id) {
   return static_cast<std::uint16_t>(kFirst + number % kPorts);
 }
 
+// The same on every computer, and nobody can find out the identifier from it.
+std::string nameless(const std::string& id) {
+  constexpr std::string_view kWhat = "kapc phone";
+  const auto hash = net::hash(std::as_bytes(std::span{kWhat}), std::as_bytes(std::span{id}));
+  constexpr std::string_view kDigits = "0123456789abcdef";
+  std::string text;
+  for (const auto byte : std::span{hash}.first<16>()) {
+    text += kDigits[std::to_integer<unsigned>(byte) >> 4];
+    text += kDigits[std::to_integer<unsigned>(byte) & 0xF];
+  }
+  return text;
+}
+
 // A phone plays and hears nothing here.
 session::SoundShare::Devices silent() {
   const auto none = [](const auto&) { return sound::Device{}; };
@@ -87,8 +100,10 @@ session::Session::Parts partsOf(const std::shared_ptr<attached::Devices>& device
 
 struct Phones::Phone {
   std::uint16_t port{};
+  net::Key key{};
   net::Time startedAt{};
   std::map<net::Key, net::Time> invitedAt;
+  std::optional<desktop::Status> told;       // To others.
   std::unique_ptr<desktop::StayAwake> awake; // While someone uses it, this computer has to.
 
   // From its own thread.
@@ -126,6 +141,7 @@ void Phones::start(const attached::Device& device) {
   settings.relay = view_.settings.relay;
   settings.fromAnywhere = view_.settings.fromAnywhere;
   save(settings, file);
+  phone->key = net::keyPairFrom(settings.secret).open;
   phone->state->known = settings.known;
   journal::guard("phone", [&] {
     phone->node = std::make_unique<NodeThread>(
@@ -150,10 +166,6 @@ void Phones::start(const attached::Device& device) {
                     .portOfOthers = portOfOthers_,
                     .session = [parts = partsOf(devices_, device.id)] { return parts; },
                     .takesCalls = false});
-    phone->node->tell([screen = device.screen, system = device.system](Node& node) {
-      node.setScreens({screen});
-      node.setStatus({.system = system, .followsSwipes = true}, true, true);
-    });
   });
 }
 
@@ -166,6 +178,22 @@ std::map<net::Key, session::May> Phones::allowed() const {
     }
   }
   return all;
+}
+
+bool Phones::isSharedElsewhere(const attached::Device& device) const {
+  const auto own = phones_.find(device.id);
+  const auto name = nameless(device.id);
+  return std::ranges::any_of(view_.computers, [&](const Computer& other) {
+    if (other.stage != Stage::connected || !other.about || other.about->status.phone != name ||
+        (own != phones_.end() && own->second->key == other.key)) {
+      return false;
+    }
+    const bool isWired = other.about->status.byCable;
+    // Both decide the same. Without a difference, the one that is there already goes on.
+    return isWired != device.byCable
+               ? isWired
+               : own == phones_.end() || !own->second->node || other.key < own->second->key;
+  });
 }
 
 void Phones::introduce(Phone& phone) {
@@ -229,12 +257,31 @@ void Phones::look() {
     return std::ranges::find(list, entry.first, &attached::Device::id) == list.end();
   });
   for (const auto& device : list) {
+    if (isSharedElsewhere(device)) {
+      const auto own = phones_.find(device.id);
+      const bool isUsed = own != phones_.end() && own->second->awake != nullptr;
+      if (!isUsed) { // Nobody loses the one that they look at.
+        phones_.erase(device.id);
+        continue;
+      }
+    }
     start(device);
     auto& phone = *phones_.at(device.id);
     if (!phone.node) {
       continue;
     }
     introduce(phone);
+    const desktop::Status status{.system = device.system,
+                                 .followsSwipes = true,
+                                 .phone = nameless(device.id),
+                                 .byCable = device.byCable};
+    if (phone.told != status) {
+      phone.told = status;
+      phone.node->tell([screen = device.screen, status](Node& node) {
+        node.setScreens({screen});
+        node.setStatus(status, true, true);
+      });
+    }
     const std::scoped_lock lock{phone.state->mutex};
     if (phone.state->isUsed != (phone.awake != nullptr)) {
       phone.awake = phone.state->isUsed ? std::make_unique<desktop::StayAwake>(false) : nullptr;

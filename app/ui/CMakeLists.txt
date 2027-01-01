@@ -15,6 +15,8 @@ qt_add_qml_module(
   SOURCES
     application.cpp
     application.hpp
+    hover.cpp
+    hover.hpp
     keys.cpp
     keys.hpp
     permissions.cpp

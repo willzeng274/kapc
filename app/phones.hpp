@@ -32,6 +32,8 @@ private:
   // Who may use it, and how much.
   [[nodiscard]] std::map<net::Key, session::May> allowed() const;
   void introduce(Phone& phone);
+  // Two computers can reach the same phone, and only one should share it.
+  [[nodiscard]] bool isSharedElsewhere(const attached::Device& device) const;
 
   NodeThread& host_;
   const std::shared_ptr<attached::Devices> devices_;

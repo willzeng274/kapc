@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import kapc.ui
 import kapc.view
 
@@ -54,8 +55,15 @@ Item {
         }
     }
 
-    // Until there is something to see.
+    // While there is nothing to see, or it does not go on.
     Rectangle {
+        id: stage
+
+        readonly property bool isPaused: page.state_ === Device.Paused
+        readonly property bool isHeldBack: page.state_ === Device.HeldBack
+        readonly property bool isStopped: page.state_ === Device.Stopped
+        readonly property bool isStill: isPaused || isHeldBack || isStopped
+        readonly property bool isDark: (page.device?.whyDark ?? "") !== ""
         readonly property string text: {
             switch (page.state_) {
             case Device.Connecting:
@@ -64,9 +72,15 @@ Item {
                 return qsTr("Waiting for the other side…");
             case Device.Starting:
             case Device.Shown:
-                if (page.device.whyDark)
+                if (isDark)
                     return page.device.whyDark;
                 return screen.hasPicture ? "" : page.device.trouble || qsTr("Starting screen…");
+            case Device.Paused:
+                return qsTr("Paused");
+            case Device.HeldBack:
+                return qsTr("%1 paused sharing").arg(page.device?.name ?? "");
+            case Device.Stopped:
+                return qsTr("Stopped");
             }
             return "";
         }
@@ -75,94 +89,37 @@ Item {
         visible: text !== ""
         color: screen.hasPicture ? Theme.color.dimMore : Theme.color.canvas
 
-        Column {
-            anchors.centerIn: parent
-            spacing: 12
-            Dot {
-                anchors.horizontalCenter: parent.horizontalCenter
-                implicitWidth: 7
-                implicitHeight: 7
-                name: qsTr("Connecting")
-                color: Theme.color.busy
-            }
-            Words {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: page.device?.name ?? ""
-                font.pixelSize: Theme.font.title
-                font.weight: Font.Medium
-            }
-            Words {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(implicitWidth, page.width - page.covered - 2 * Theme.size.dialogPadding)
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: parent.parent.text
-                color: Theme.color.muted
-                font.pixelSize: Theme.font.small
-            }
-            ActionButton { // There is no bar yet.
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: page.state_ === Device.Asking
-                text: qsTr("Cancel")
-                hint: qsTr("Stop asking")
-                shortcut: page.program.preferences.shortcuts[Preferences.End]
-                onTriggered: page.device.end()
-            }
-        }
-    }
-
-    // While it does not go on.
-    Rectangle {
-        readonly property bool isPaused: page.state_ === Device.Paused
-        readonly property bool isHeldBack: page.state_ === Device.HeldBack
-        readonly property bool isStopped: page.state_ === Device.Stopped
-
-        id: still
-        anchors.fill: parent
-        visible: isPaused || isHeldBack || isStopped
-        color: Theme.color.dimMore
-
-        Rectangle {
+        StageCard {
             // In the middle of what the conversation leaves free.
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: -talk.covers / 2
-            width: card.implicitWidth + 56
-            height: card.implicitHeight + 36
-            radius: Theme.radius.huge
-            color: Theme.color.floating
-            border.color: Theme.color.floatingBorder
+            width: Math.min(implicitWidth, page.width - page.covered - 2 * Theme.size.gutter)
+            iconName: page.device?.iconName ?? "laptop"
+            title: page.device?.name ?? ""
+            text: stage.text
+            isBusy: !stage.isStill && !stage.isDark
 
-            Column {
-                id: card
-                anchors.centerIn: parent
-                spacing: 10
-                Icon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    name: still.isStopped ? "stop" : "pause"
-                    color: Theme.color.secondary
+            ActionButton {
+                Layout.fillWidth: true
+                visible: stage.isPaused || stage.isStopped
+                kind: ActionButton.Primary
+                text: stage.isPaused ? qsTr("Resume") : qsTr("Start sharing")
+                hint: text
+                shortcut: page.program.preferences.shortcuts[stage.isPaused ? Preferences.Pause
+                                                                            : Preferences.Show]
+                onTriggered: {
+                    if (stage.isPaused)
+                        page.device.paused = false;
+                    else
+                        page.device.start();
                 }
-                Words {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: still.isStopped ? qsTr("Stopped")
-                        : still.isPaused ? qsTr("Paused")
-                        : qsTr("%1 paused sharing").arg(page.device?.name ?? "")
-                    font.pixelSize: Theme.font.title
-                    font.weight: Font.Medium
-                }
-                ActionButton {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: !still.isHeldBack
-                    text: still.isPaused ? qsTr("Resume") : qsTr("Start sharing")
-                    hint: text
-                    shortcut: page.program.preferences.shortcuts[still.isPaused ? Preferences.Pause
-                                                                                : Preferences.Show]
-                    onTriggered: {
-                        if (still.isPaused)
-                            page.device.paused = false;
-                        else
-                            page.device.start();
-                    }
-                }
+            }
+            ActionButton { // The bar may not be there yet, and can be overlooked.
+                Layout.fillWidth: true
+                text: stage.isStill ? qsTr("End") : qsTr("Cancel")
+                hint: stage.isStill ? qsTr("End this session") : qsTr("Stop asking")
+                shortcut: page.program.preferences.shortcuts[Preferences.End]
+                onTriggered: page.device.end()
             }
         }
     }

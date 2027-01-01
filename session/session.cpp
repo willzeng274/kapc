@@ -142,7 +142,9 @@ void Session::tellAbout(const About& about, net::Link& link) {
               .slow_wifi = about.isOnSlowWifi,
               .meets_as = about.meeting.address,
               .meets_at = about.meeting.relay,
-              .follows_swipes = status.followsSwipes},
+              .follows_swipes = status.followsSwipes,
+              .phone = status.phone,
+              .by_cable = status.byCable},
        net::Stream::control, link);
 }
 
@@ -238,7 +240,9 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
                                         ? std::nullopt
                                         : std::optional<int>{about->battery},
                          .isCharging = about->charging,
-                         .followsSwipes = about->follows_swipes.value_or(false)},
+                         .followsSwipes = about->follows_swipes.value_or(false),
+                         .phone = std::string{about->phone.value_or("")},
+                         .byCable = about->by_cable.value_or(false)},
               .screen = static_cast<Allows>(about->screen),
               .input = static_cast<Allows>(about->input),
               .clipboard = static_cast<Allows>(about->clipboard),

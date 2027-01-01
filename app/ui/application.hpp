@@ -5,6 +5,7 @@
 #include "../phones.hpp"
 #include "../requests.hpp"
 #include "../view/program.hpp"
+#include "hover.hpp"
 
 #include "updates.hpp"
 
@@ -67,6 +68,7 @@ private:
   std::unique_ptr<app::NodeThread> node_;
   std::unique_ptr<app::Desk> desk_;
   std::unique_ptr<app::Phones> phones_;
+  HoverGuard hover_;
   app::Requests requests_;
   std::vector<desktop::Permission> needed_;
   bool isQuiet_{true}; // Nothing would be disturbed by a restart.

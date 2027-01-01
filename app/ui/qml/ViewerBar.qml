@@ -16,6 +16,8 @@ SessionBar {
     readonly property var shortcuts: program.preferences.shortcuts
     readonly property bool isShown: device?.state === Device.Shown || device?.state === Device.Starting
     readonly property bool isStopped: device?.state === Device.Stopped
+    // It plays nothing here, has no clipboard for us, and nobody answers there.
+    readonly property bool isPhone: device?.kind === Device.Phone
 
     place: FloatingWindow.Bottom
     floating: device !== null && device.state !== Device.Asking
@@ -37,6 +39,25 @@ SessionBar {
     textColor: isKeyboardKept || trouble || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
 
     BarDivider {}
+    IconButton {
+        visible: bar.isPhone
+        iconName: "home"
+        hint: qsTr("Home screen")
+        shortcut: "⌘H"
+        whyNot: bar.isShown ? "" : qsTr("Not shown now")
+        onTriggered: bar.device.goHome()
+    }
+    IconButton {
+        visible: bar.isPhone
+        iconName: "apps"
+        hint: qsTr("Open apps")
+        shortcut: "⌘⇥"
+        whyNot: bar.isShown ? "" : qsTr("Not shown now")
+        onTriggered: bar.device.showApps()
+    }
+    BarDivider {
+        visible: bar.isPhone
+    }
     ActionButton {
         visible: (bar.device?.whoWorks ?? "") !== ""
         small: true
@@ -52,6 +73,7 @@ SessionBar {
         onTriggered: bar.device.paused = !bar.device.paused
     }
     IconButton {
+        visible: !bar.isPhone || bar.isStopped // Pause is enough there.
         iconName: bar.isStopped ? "play" : "stop"
         hint: bar.isStopped ? qsTr("Start sharing") : qsTr("Stop sharing")
         shortcut: bar.shortcuts[Preferences.Show]
@@ -73,7 +95,7 @@ SessionBar {
         onTriggered: bar.device.drive(!bar.device.isDriven)
     }
     IconButton {
-        visible: bar.device?.canHoldMouse ?? false
+        visible: !bar.isPhone && (bar.device?.canHoldMouse ?? false)
         iconName: "mouse"
         hint: qsTr("Hold the mouse, for games")
         shortcut: bar.device?.holdsMouse ? bar.shortcuts[Preferences.Control] : ""
@@ -81,6 +103,7 @@ SessionBar {
         onTriggered: bar.device.holdsMouse = !bar.device.holdsMouse
     }
     IconButton {
+        visible: !bar.isPhone
         iconName: "copy"
         hint: bar.device?.clipboard ? qsTr("Pause clipboard sync") : qsTr("Resume clipboard sync")
         shortcut: bar.shortcuts[Preferences.Clipboard]
@@ -88,12 +111,14 @@ SessionBar {
         onTriggered: bar.device.clipboard = !bar.device.clipboard
     }
     IconButton {
+        visible: !bar.isPhone
         iconName: "sound"
         hint: bar.device?.listens ? qsTr("Mute the other device") : qsTr("Hear the other device")
         selected: bar.device?.listens ?? false
         onTriggered: bar.device.listens = !bar.device.listens
     }
     IconButton {
+        visible: !bar.isPhone
         iconName: "microphone"
         hint: bar.device?.speaks ? qsTr("Turn your microphone off there") : qsTr("Use your microphone there")
         selected: bar.device?.speaks ?? false
@@ -101,6 +126,7 @@ SessionBar {
     }
     BarDivider {}
     IconButton {
+        visible: !bar.isPhone
         iconName: "phone"
         hint: bar.device?.inCall ? qsTr("In a call with %1").arg(bar.device?.name ?? "") : qsTr("Call")
         selected: bar.device?.inCall ?? false
@@ -111,6 +137,7 @@ SessionBar {
         }
     }
     IconButton {
+        visible: !bar.isPhone
         iconName: "chat"
         hint: qsTr("Messages and files")
         shortcut: bar.shortcuts[Preferences.Talk]

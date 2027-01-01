@@ -61,6 +61,6 @@ FloatingWindow {
     Component.onCompleted: withHints.forEach(button => button.showsHint = false)
     BarHint {
         bar: bar
-        over: bar.floating ? bar.withHints.find(button => button.hovered && button.visible) ?? null : null
+        over: bar.floating ? bar.withHints.find(button => button.hovered && button.visible && !button.down) ?? null : null
     }
 }

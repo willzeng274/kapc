@@ -431,6 +431,9 @@ message Report = 68 {
   added meets_as: string<64>  # Its address at a relay, where it waits for others. Empty if it does not.
   added meets_at: string<255> # Which relay. Empty for the usual one.
   added follows_swipes: bool
+  # Of a phone that is connected to the computer that answers for it.
+  added phone: string<64>  # The same from every computer that can reach it.
+  added by_cable: bool
 }
 
 # ---- commands ----

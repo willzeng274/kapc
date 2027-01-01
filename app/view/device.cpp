@@ -269,6 +269,36 @@ void Device::setScreen(const int index) {
     });
   }
 }
+void Device::goHome() {
+  constexpr input::Key kH = 0x7000B;
+  pressWithCommand(kH);
+}
+void Device::showApps() {
+  constexpr input::Key kTab = 0x7002B;
+  pressWithCommand(kTab);
+}
+// The same as on the keyboard, so older versions understand it.
+void Device::pressWithCommand(const input::Key key) {
+  constexpr input::Key kCommand = 0x700E3;
+  control([key](session::Controller& controller, net::Link& link) {
+    controller.key(kCommand, true, link);
+    controller.key(key, true, link);
+    controller.key(key, false, link);
+    controller.key(kCommand, false, link);
+  });
+}
+QString Device::iconName() const {
+  switch (kind()) {
+  case Kind::Computer:
+    break;
+  case Kind::Phone:
+  case Kind::Remote:
+    return QStringLiteral("smartphone");
+  case Kind::Agent:
+    return QStringLiteral("agent");
+  }
+  return QStringLiteral("laptop");
+}
 void Device::nextScreen() {
   if (!computer_.screens.empty()) {
     setScreen((screen() + 1) % static_cast<int>(computer_.screens.size()));

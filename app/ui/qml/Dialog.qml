@@ -14,6 +14,7 @@ Item {
 
     required property string title
     property string explanation
+    property string iconName
     property bool shown: false
     // Not for what has to be typed.
     property bool floats: true
@@ -51,6 +52,7 @@ Item {
         width: parent?.width ?? 0
         title: dialog.title
         explanation: dialog.explanation
+        iconName: dialog.iconName
     }
 
     Popup {

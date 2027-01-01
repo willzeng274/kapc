@@ -86,5 +86,6 @@ QtObject {
         readonly property int fast: 120
         readonly property int medium: 200
         readonly property int beforeHint: 420
+        readonly property int turn: 900
     }
 }

@@ -297,6 +297,9 @@ TEST_CASE("whoever waits for an answer can stop waiting") {
   atLaptop.press("Control screen");
   REQUIRE(waitFor([&] { return atDesk.sees("Allow"); }));
   REQUIRE(waitFor([&] { return atLaptop.sees("Waiting for the other side…"); }));
+  // The button that asked was under the mouse, and is gone.
+  QTest::qWait(600);
+  CHECK(!atLaptop.sees("View and control this device"));
   atLaptop.takePicture("waiting");
   atLaptop.press("Cancel");
   CHECK(waitFor([&] { return two.laptop.program->program().used() == nullptr; }));
