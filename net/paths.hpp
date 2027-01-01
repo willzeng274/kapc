@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -40,7 +41,8 @@ private:
     std::map<std::uint64_t, Time> asked{}; // Without an answer yet.
     std::optional<Time> heardAt{};
     std::optional<Time> answeredAt{};
-    std::chrono::microseconds roundTrip{};
+    std::chrono::microseconds roundTrip{};          // The last one.
+    std::deque<std::chrono::microseconds> recent{}; // The last few.
     Time askAt{};
     Clock::duration wait{};
   };

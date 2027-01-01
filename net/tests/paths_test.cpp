@@ -1,3 +1,4 @@
+#include "paths.hpp"
 #include "world.hpp"
 
 #include <net/endpoint.hpp>
@@ -9,6 +10,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <random>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -209,6 +211,43 @@ TEST_CASE("video goes on as fast when the way changes") {
   stream(3s); // To find out, and to begin again.
   REQUIRE(!two.laptop.isDirect());
   CHECK(stream(5s) > direct * 0.4); // It was a sixtieth.
+}
+
+// Two addresses of one computer on the same Wi-Fi, which answers quickly or slowly by chance.
+TEST_CASE("equal ways do not change places because one answer was late") {
+  const auto first = net::toAddress("192.168.1.2:7000");
+  const auto second = net::toAddress("192.168.1.3:7000");
+  auto now = net::Time{} + 1h;
+  net::Paths paths{*first, true, now};
+  paths.offer({*first, *second}, now);
+
+  struct Answer {
+    net::Time at;
+    net::Address from;
+    std::uint64_t number;
+  };
+  std::vector<Answer> answers;
+  std::mt19937 random{1};
+  std::exponential_distribution<double> late{1.0 / 30}; // Milliseconds, as measured on a Mac.
+  int changes = 0;
+  auto before = paths.current();
+  for (const auto end = now + 1h; now < end; now += 1ms) {
+    static_cast<void>(
+        paths.update(false, now, [&](const net::Address& to, const std::uint64_t number) {
+          const auto wait = std::chrono::milliseconds{5 + static_cast<int>(late(random))};
+          answers.push_back({now + wait, to, number});
+        }));
+    std::erase_if(answers, [&](const auto& each) {
+      if (each.at > now) {
+        return false;
+      }
+      paths.arrived(each.from, {.answer = each.number}, now);
+      return true;
+    });
+    changes += paths.current() == before ? 0 : 1;
+    before = paths.current();
+  }
+  CHECK(changes <= 4); // It was 89 when the last answer alone counted.
 }
 
 TEST_CASE("addresses that nobody has do no harm") {
