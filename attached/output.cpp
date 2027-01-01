@@ -13,7 +13,7 @@ constexpr std::size_t kLength = 4;           // Bytes that say how long a pictur
 constexpr std::size_t kHead = kLength + 1;   // and one that says whether it is whole.
 constexpr std::size_t kLargest = 64'000'000; // Nothing makes larger ones.
 constexpr int kLargestSide = 16'384;         // No screen is larger.
-constexpr int kLargestScale = 8;
+constexpr int kLargestScale = 8;             // Phones have 2 or 3.
 
 std::vector<std::string_view> split(std::string_view line, const char by) {
   std::vector<std::string_view> parts;
@@ -36,7 +36,7 @@ std::optional<int> toNumber(const std::string_view text, const int most) {
 }
 
 std::optional<Found> toFound(const std::string_view line) {
-  constexpr std::size_t kParts = 6;
+  constexpr std::size_t kParts = 7; // As in helper.hpp.
   const auto parts = split(line, '\t');
   if (parts.size() != kParts || parts[0].empty()) {
     return std::nullopt;
@@ -51,6 +51,7 @@ std::optional<Found> toFound(const std::string_view line) {
                .byCable = parts[1] == "cable",
                .pixels = {*width, *height},
                .scale = *scale,
+               .system = std::string{parts[5]},
                .name = std::string{parts.back()}};
 }
 

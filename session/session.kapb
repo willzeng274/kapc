@@ -715,3 +715,12 @@ message GoOn = 103 {}
 message TakeOver = 104 {
   on: bool                 # False gives it back.
 }
+
+# ---- connected phones ----
+
+# A phone that is connected to this computer is one of its own for others. Whoever may use this
+# computer without asking gets it from here, and then knows each other without a code.
+message Bring = 117 {
+  invitation: string<8192> # Of the phone.
+  port: u16                # It can also be reached wherever this computer can, at this port.
+}

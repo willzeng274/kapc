@@ -12,11 +12,11 @@ The settings of kapc show what the system still has to allow. macOS asks again a
 
 ## iPhones
 
-A Mac can share an iPhone or iPad that it reaches, so you use the phone from wherever you can use that Mac. It is one more display in the bar of the session. The mouse is a finger, the wheel scrolls, the middle button goes to the home screen, and the keyboard is one that is plugged in. Nothing is installed on the phone.
+A Mac can share the iPhones and iPads that it reaches. Each is then a device of its own in kapc, for everyone who may use that Mac without asking, and from wherever they can reach the Mac. The mouse is a finger, the wheel scrolls, and the keyboard is one that is plugged in. Command and H goes to the home screen, and Command and Tab shows what is open. Nothing is installed on the phone.
 
 1. Connect the phone to the Mac with a cable, and tap **Trust** on it.
 2. Turn on **Settings > Privacy & Security > Developer Mode** there, and open Xcode once with the phone connected. It needs iOS 27, and an Xcode that knows the phone.
-3. Turn on **Share connected iPhones** in the settings of kapc on the Mac. Whoever may control the Mac may then use the phone too.
+3. Turn on **Share connected iPhones** in the settings of kapc on the Mac.
 
 It works without a cable on the same Wi-Fi once wireless debugging is on, and takes the cable when there is one, which is faster. iOS shows that its screen is shared. A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
 

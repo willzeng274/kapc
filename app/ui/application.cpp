@@ -56,7 +56,9 @@ Application::Application(Options options)
     connect(&program_, &view::Program::lookAsked, &tailnet_, &view::Tailnet::look);
   }
   connect(&tailnet_, &view::Tailnet::found, &program_, &view::Program::setTailnet);
-  desk_ = std::make_unique<app::Desk>(*node_, options_.screens, options_.attached);
+  desk_ = std::make_unique<app::Desk>(*node_, options_.screens);
+  phones_ = std::make_unique<app::Phones>(*node_, options_.attached, options_.folder / "phones",
+                                          options_.portOfOthers);
   connect(&program_, &view::Program::inviteAsked, this, &Application::invite);
   connect(&program_, &view::Program::logAsked, this, &Application::saveLog);
   inviteTimer_.setSingleShot(true);
@@ -94,7 +96,8 @@ Application::Application(Options options)
 
 Application::~Application() {
   qGuiApp->removeEventFilter(this);
-  node_.reset(); // It calls the rest of this.
+  phones_.reset(); // It uses the node.
+  node_.reset();   // It calls the rest of this.
 }
 
 // All of these come from the thread of the node, or from others.
@@ -103,6 +106,7 @@ app::Node::Parts Application::parts() {
               [this](app::View view) {
                 QMetaObject::invokeMethod(this, [this, view = std::move(view)] {
                   desk_->set(view);
+                  phones_->set(view);
                   needed_ = app::neededFor(view, false);
                   isQuiet_ = app::isQuiet(view);
                   program_.set(view);
@@ -138,7 +142,7 @@ app::Node::Parts Application::parts() {
           .isFirstTime = [started = std::make_shared<app::Started>(options_.folder / "commands")](
                              const auto& id) { return started->isFirstTime(id); },
           .portOfOthers = options_.portOfOthers,
-          .session = [this] { return app::withAttached(options_.session(), options_.attached); },
+          .session = options_.session,
           .callDevices = options_.callDevices};
 }
 
@@ -187,6 +191,7 @@ void Application::showPictures() {
 
 void Application::look() {
   requests_.look(needed_);
+  phones_->look();
   // While this computer uses another one, the window gets the same keys.
   if (stopKey_.wasPressed() && program_.used() == nullptr) {
     program_.toggleInput();

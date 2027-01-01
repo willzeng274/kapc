@@ -19,8 +19,8 @@ constexpr std::uint64_t kLastEnd = 100'000'000'000;
 
 Session::Session(const Parts& parts)
     : host_{parts.wake, parts.take}, viewer_{parts.wake, parts.onPicture},
-      control_{parts.makeInjector, parts.makeInjectorApart},
-      pointerHere_{parts.look, parts.whereIsPointer}, sound_{parts.wake, parts.devices},
+      control_{parts.makeInjector}, pointerHere_{parts.look, parts.whereIsPointer},
+      sound_{parts.wake, parts.devices},
       elementsHere_{parts.wake, parts.makeReader, parts.makeInjector, parts.makeHands},
       courtesy_{parts.lookForPerson} {
   elementsHere_.askFirst([this](const std::uint32_t window) {
@@ -154,6 +154,11 @@ void Session::tellReach(const std::vector<net::Address>& addresses, net::Link& l
   send(Reach{.addresses = lines}, net::Stream::control, link);
 }
 
+void Session::bring(const Brought& phone, net::Link& link) {
+  send(Bring{.invitation = toText(phone.invitation), .port = phone.port}, net::Stream::control,
+       link);
+}
+
 void Session::introduce(const Introduction& introduction, net::Link& link) {
   const auto until =
       std::chrono::duration_cast<std::chrono::seconds>(introduction.until.time_since_epoch());
@@ -272,6 +277,12 @@ bool Session::onGeneral(const net::ByteView message, net::Link& link) {
     }
     return true;
   }
+  if (const auto bring = kapb::decode<Bring>(message)) {
+    if (auto invitation = toInvitation(bring->invitation)) {
+      brought_ = {.invitation = std::move(*invitation), .port = bring->port};
+    }
+    return true;
+  }
   if (const auto keep = kapb::decode<KeepAwake>(message)) {
     wantsUsAwake_ = keep->on;
     return true;
@@ -316,8 +327,7 @@ bool Session::onUse(const net::ByteView message, net::Link& link, const net::Tim
   if (isProgram_ && ControlHost::isUse(message) && !courtesy_.mayUse(std::nullopt, now)) {
     return true;
   }
-  if (const auto watch = kapb::decode<Watch>(message)) {
-    control_.watch(watch->screen);
+  if (kapb::decode<Watch>(message)) {
     pointerHere_.look(message);
     showControl(); // Before the first picture.
   }

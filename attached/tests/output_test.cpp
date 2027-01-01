@@ -15,14 +15,15 @@ std::span<const std::byte> bytes(const std::string_view text) {
 
 TEST_CASE("a list counts once all of it is there") {
   attached::ListReader reader;
-  CHECK_FALSE(reader.read(bytes("one\tcable\t1320\t2868\t3\tWilliam's iPhone\ntwo\twi")));
-  const auto list = reader.read(bytes("fi\t1668\t2388\t2\tiPad\n\n"));
+  CHECK_FALSE(reader.read(bytes("one\tcable\t1320\t2868\t3\tiOS 27.3\tWilliam's iPhone\ntwo\twi")));
+  const auto list = reader.read(bytes("fi\t1668\t2388\t2\tiPadOS 27\tiPad\n\n"));
   REQUIRE(list);
   REQUIRE(list->size() == 2);
   CHECK(list->front() == attached::Found{.id = "one",
                                          .byCable = true,
                                          .pixels = {1320, 2868},
                                          .scale = 3,
+                                         .system = "iOS 27.3",
                                          .name = "William's iPhone"});
   CHECK_FALSE(list->back().byCable);
 
@@ -33,10 +34,10 @@ TEST_CASE("a list counts once all of it is there") {
 
 TEST_CASE("a line that makes no sense is left out") {
   attached::ListReader reader;
-  const auto list = reader.read(bytes("one\tcable\t0\t10\t3\tno width\n"
-                                      "two\tcable\t10\t10\t99\tscale\n"
+  const auto list = reader.read(bytes("one\tcable\t0\t10\t3\tiOS\tno width\n"
+                                      "two\tcable\t10\t10\t99\tiOS\tscale\n"
                                       "three\tcable\t10\n"
-                                      "four\tcable\t10\t10\t1\tgood\n\n"));
+                                      "four\tcable\t10\t10\t1\tiOS\tgood\n\n"));
   REQUIRE(list);
   REQUIRE(list->size() == 1);
   CHECK(list->front().id == "four");

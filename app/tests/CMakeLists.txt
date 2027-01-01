@@ -17,6 +17,12 @@ add_executable(
   ui_test.cpp
   view_test.cpp
 )
+if(NOT WIN32)
+  target_sources(app_tests PRIVATE phones_test.cpp)
+  target_compile_definitions(
+    app_tests PRIVATE FAKE_PHONE="${CMAKE_SOURCE_DIR}/attached/tests/fake.sh"
+  )
+endif()
 find_package(Qt6 REQUIRED COMPONENTS Test)
 target_include_directories(app_tests PRIVATE ..)
 target_link_libraries(app_tests PRIVATE ui uiplugin viewplugin machine warnings Qt6::Gui Qt6::Test)

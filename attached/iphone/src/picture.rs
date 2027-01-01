@@ -111,7 +111,7 @@ impl Arrived {
     }
 
     fn block(&self, media: u32) -> ReportBlock {
-        const PER_SECOND: f64 = 65536.0;
+        const PER_SECOND: f64 = 65536.0; // As reports of RTP count time.
         let mut block = ReportBlock {
             source_ssrc: media,
             highest_seq: self.newest,

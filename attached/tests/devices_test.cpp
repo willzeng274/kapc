@@ -6,8 +6,8 @@
 
 #include <unistd.h>
 
-#include <atomic>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +44,7 @@ struct Phone {
     fs::current_path(folder);
     std::ofstream{"picture"};
     devices.look(true);
-    REQUIRE(waitFor([&] { return !devices.screens().empty(); }));
+    REQUIRE(waitFor([&] { return !devices.list().empty(); }));
   }
   ~Phone() {
     fs::current_path(before);
@@ -65,43 +65,56 @@ struct Phone {
 
 } // namespace
 
-TEST_CASE("a phone is a screen that is apart") {
+TEST_CASE("a phone is found while someone looks for it") {
   Phone phone;
-  const auto screens = phone.devices.screens();
-  REQUIRE(screens.size() == 1);
-  CHECK(screens[0].name == "A phone");
-  CHECK(screens[0].isApart);
-  CHECK(screens[0].pixels == video::Size{320, 640});
-  CHECK(screens[0].place == video::Size{160, 320});
+  const auto all = phone.devices.list();
+  REQUIRE(all.size() == 1);
+  CHECK(all[0].name == "A phone");
+  CHECK(all[0].system == "iOS 27");
+  CHECK(all[0].screen.pixels == video::Size{320, 640});
+  CHECK(all[0].screen.place == video::Size{160, 320});
   phone.devices.look(false);
-  CHECK(phone.devices.screens().empty());
-  CHECK_FALSE(phone.devices.injector(screens[0].id));
+  CHECK(phone.devices.list().empty());
+  CHECK_FALSE(phone.devices.injector(all[0].id));
 }
 
 TEST_CASE("the mouse and the keyboard go to the phone") {
   Phone phone;
-  const auto screen = phone.devices.screens().front();
   {
-    auto hands = phone.devices.injector(screen.id);
+    auto hands = phone.devices.injector("one");
     REQUIRE(hands);
-    hands->move(screen.left + 40, screen.top + 240);
+    hands->move(40, 240);
+    CHECK(phone.devices.pointer("one") == std::pair{40.0, 240.0});
     hands->button(input::Button::left, true, 1);
     hands->button(input::Button::left, false, 1);
     hands->scroll(0, input::kScrollStep, false);
     hands->key(0x70004, true);
+    hands->key(0x700E3, true);
+    hands->key(0x7000B, true); // Goes home, and the phone hears no H.
+    hands->key(0x7000B, false);
+    hands->key(0x700E3, false);
     hands->write("a\\b");
     // One that leaves lets go.
   }
-  const std::vector<std::string> expected{
-      "use one",    "move 0.250000 0.750000", "press down", "press up", "scroll 0.000000 0.125000",
-      "key 4 down", "write a\\\\b",           "key 4 up",   "left"};
+  const std::vector<std::string> expected{"use one",
+                                          "move 0.250000 0.750000",
+                                          "press down",
+                                          "press up",
+                                          "scroll 0.000000 0.125000",
+                                          "key 4 down",
+                                          "key 227 down",
+                                          "home",
+                                          "key 227 up",
+                                          "write a\\\\b",
+                                          "key 4 up",
+                                          "left"};
   waitFor([&] { return phone.log().size() >= expected.size(); });
   CHECK(phone.log() == expected);
 }
 
 TEST_CASE("whoever uses it hears when it is gone, and can use it again") {
   Phone phone;
-  const auto screen = phone.devices.screens().front().id;
+  const std::string screen = "one";
   auto hands = phone.devices.injector(screen);
   REQUIRE(hands);
   std::atomic<int> ended{};
@@ -135,7 +148,7 @@ TEST_CASE("several can look at one phone") {
     file.write(reinterpret_cast<const char*>(frame->bytes.data()),
                static_cast<std::streamsize>(length));
   }
-  const auto screen = phone.devices.screens().front().id;
+  const std::string screen = "one";
   std::atomic<int> first{};
   std::atomic<int> second{};
   auto one = phone.devices.show(screen, [&](const auto& picture) { first += picture.has_value(); });

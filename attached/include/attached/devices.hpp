@@ -7,13 +7,23 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace attached {
 
-// Phones and tablets that this computer can reach, by cable or on the same network. They cannot
-// run kapc themselves, so this computer shares their screens like its own ones. For each kind there
-// is a helper, which is a program of its own that knows how to talk to them. See helper.hpp.
+struct Device {
+  std::string id;
+  std::string name;
+  std::string system; // With its version.
+  video::Screen screen;
+  bool operator==(const Device&) const = default;
+};
+
+// Phones and tablets that this computer can reach, by cable or on the same network. They do not let
+// kapc on them share their screen, so this computer does it. For each kind there is a helper, which
+// is a program of its own that knows how to talk to them. See helper.hpp.
 class Devices {
 public:
   // The helpers that came with this program.
@@ -25,13 +35,15 @@ public:
 
   // Whether to look for any. Without this there are none.
   void look(bool on);
-  [[nodiscard]] std::vector<video::Screen> screens() const;
+  [[nodiscard]] std::vector<Device> list() const;
 
   // Pictures of one, until what it returns is gone. onPicture is called on another thread, and
   // gets nothing when it ended. Nothing if there is no such device.
-  [[nodiscard]] std::shared_ptr<void> show(std::uint32_t screen,
+  [[nodiscard]] std::shared_ptr<void> show(const std::string& id,
                                            video::Capture::OnPicture onPicture);
-  [[nodiscard]] std::optional<input::Injector> injector(std::uint32_t screen);
+  [[nodiscard]] std::optional<input::Injector> injector(const std::string& id);
+  // Where the mouse is that someone uses it with, in the units of its apps.
+  [[nodiscard]] std::pair<double, double> pointer(const std::string& id) const;
 
 private:
   struct State;

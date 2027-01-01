@@ -69,7 +69,6 @@ public:
     std::function<void(video::Picture)> onPicture;
     ScreenHost::Take take = ScreenHost::takeFromScreen;
     ControlHost::Make makeInjector = input::Injector::make;
-    ControlHost::MakeApart makeInjectorApart{};
     PointerHost::Look look = desktop::currentPointer;
     PointerHost::Where whereIsPointer = desktop::pointerPlace;
     SoundShare::Devices devices = SoundShare::realDevices();
@@ -163,6 +162,14 @@ public:
   // ---- sharing them ----
 
   void introduce(const Introduction& introduction, net::Link& link);
+  // A phone that is connected to this computer.
+  struct Brought {
+    Invitation invitation{};
+    std::uint16_t port{};
+  };
+  static void bring(const Brought& phone, net::Link& link);
+  // One that is connected to the other computer.
+  [[nodiscard]] std::optional<Brought> takeBrought() { return std::exchange(brought_, {}); }
   // Whether the other computer wants to share this one, and may not.
   [[nodiscard]] bool wantsShare() const { return !standing_.may.share && introduction_; }
   // Whom it brought, once it may do that.
@@ -215,6 +222,7 @@ private:
   std::optional<About> about_;
   std::optional<About> told_;
   std::optional<Introduction> introduction_;
+  std::optional<Brought> brought_;
   std::optional<std::vector<net::Address>> reach_;
   Pause paused_;
   std::optional<bool> wantsUsAwake_;

@@ -4,7 +4,6 @@
 #include <journal/journal.hpp>
 
 #include <algorithm>
-#include <iterator>
 #include <utility>
 
 namespace app {
@@ -22,36 +21,10 @@ constexpr auto kLookAfterWifi = 30s;
 
 } // namespace
 
-session::Session::Parts withAttached(session::Session::Parts parts,
-                                     const std::shared_ptr<attached::Devices>& attached) {
-  if (!attached) {
-    return parts;
-  }
-  using session::ScreenHost;
-  struct FromDevice final : ScreenHost::Pictures {
-    std::shared_ptr<void> shown;
-    explicit FromDevice(std::shared_ptr<void> showing) : shown{std::move(showing)} {}
-    bool showPointer(bool) override { return true; } // It has none.
-  };
-  parts.take =
-      [attached, others = std::move(parts.take)](
-          const ScreenHost::Wanted& wanted,
-          const video::Capture::OnPicture& onPicture) -> std::shared_ptr<ScreenHost::Pictures> {
-    if (auto shown = attached->show(wanted.screen, onPicture)) {
-      return std::make_shared<FromDevice>(std::move(shown));
-    }
-    return others(wanted, onPicture);
-  };
-  parts.makeInjectorApart = [attached](const auto screen) { return attached->injector(screen); };
-  return parts;
-}
-
-Desk::Desk(NodeThread& node, Screens screens, std::shared_ptr<attached::Devices> attached)
-    : node_{node}, findScreens_{std::move(screens)}, attached_{std::move(attached)} {}
+Desk::Desk(NodeThread& node, Screens screens) : node_{node}, findScreens_{std::move(screens)} {}
 
 void Desk::set(const View& view) {
   wantsScreen_ = view.settings.virtualScreen;
-  sharesPhones_ = view.settings.phones;
   isExpected_ = std::ranges::any_of(view.settings.known, &Known::wantsUsAwake);
   isUsing_ = std::ranges::any_of(view.computers, [](const auto& each) { return !!each.use; });
   isUsed_ = std::ranges::any_of(
@@ -82,12 +55,7 @@ std::chrono::milliseconds Desk::look() {
   if (needsScreen != (virtualScreen_ != nullptr)) {
     virtualScreen_ = needsScreen ? std::make_unique<desktop::VirtualScreen>() : nullptr;
   }
-  auto screens = findScreens_();
-  if (attached_) {
-    attached_->look(sharesPhones_);
-    std::ranges::move(attached_->screens(), std::back_inserter(screens));
-  }
-  if (screens != screens_) {
+  if (auto screens = findScreens_(); screens != screens_) {
     screens_ = screens;
     node_.tell([screens = std::move(screens)](Node& node) { node.setScreens(screens); });
   }

@@ -14,7 +14,7 @@ namespace attached {
 // "HELPER watch" writes a list of all devices whenever it changes, with an empty line at the end.
 // Each line has these, with tabs between them:
 //   an identifier, "cable" or "wifi", the width and height in pixels, how many pixels are one
-//   unit of its apps, and its name.
+//   unit of its apps, its system with the version, and its name.
 //
 // "HELPER use IDENTIFIER" writes the pictures of one device, each as
 //   its length (32 bits, little endian), 1 if it does not need an earlier one or 0, and H.265.

@@ -26,7 +26,7 @@ const TOUCH_SCREEN: u64 = 0x04;
 const CONSUMER: u64 = 0x0C;
 const HOME: u64 = 0x40;
 const SHIFT: u64 = 0xE1;
-const WHOLE: f64 = 65535.0;
+const WHOLE: f64 = 65535.0; // The far edge, in 16 bits.
 /// As long as a person holds it. Shorter ones can be missed.
 const PRESS: Duration = Duration::from_millis(90);
 /// Two presses this close after each other show all apps.
@@ -299,7 +299,7 @@ impl Hands {
     async fn pinch(&mut self, larger: f64) -> Result<(), Problem> {
         const START: f64 = 0.15; // Leaves as much room for larger as for smaller.
         const CLOSEST: f64 = 0.03; // Two fingers next to each other.
-        const WIDEST: f64 = 0.45;
+        const WIDEST: f64 = 0.45; // Almost to both edges from the middle.
         let before = match self.fingers {
             Fingers::Pressing => return Ok(()),
             Fingers::Pinching { apart, .. } => apart,

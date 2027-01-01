@@ -24,7 +24,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 const ASK_AGAIN_AFTER: Duration = Duration::from_secs(20);
 /// A phone that sleeps leaves Wi-Fi for some seconds, and is still there.
 const GONE_AFTER: Duration = Duration::from_secs(30);
-const PATIENCE: Duration = Duration::from_secs(8);
+/// On busy Wi-Fi, the many small questions before the first answer were seen to take ten seconds.
+const PATIENCE: Duration = Duration::from_secs(25);
 
 pub struct Open {
     pub tunnel: AdapterHandle,
@@ -34,6 +35,7 @@ pub struct Open {
 #[derive(Clone, PartialEq)]
 struct About {
     name: String,
+    system: String,
     wide: u64,
     high: u64,
     scale: u64,
@@ -103,11 +105,22 @@ pub async fn information(open: &mut Open, feature: &str) -> Result<plist::Dictio
 async fn ask(device: &UsbmuxdDevice, address: UsbmuxdAddr) -> Result<About, Problem> {
     let provider = device.to_provider(address, LABEL);
     let mut lockdown = LockdownClient::connect(&provider).await?;
+    lockdown
+        .start_session(&provider.get_pairing_file().await?)
+        .await?;
     let name = lockdown.get_value(Some("DeviceName"), None).await?;
+    let family = lockdown.get_value(Some("DeviceClass"), None).await?;
+    let version = lockdown.get_value(Some("ProductVersion"), None).await?;
+    let system = if family.as_string() == Some("iPad") {
+        "iPadOS"
+    } else {
+        "iOS"
+    };
     let mut open = reach(&provider).await?;
     let screen = information(&mut open, "getdisplayinfo").await?;
     let (wide, high, scale) = size(&screen).ok_or("It did not say how large its screen is.")?;
     Ok(About {
+        system: format!("{system} {}", version.as_string().unwrap_or_default()),
         name: name
             .as_string()
             .unwrap_or("iPhone")
@@ -173,8 +186,8 @@ pub async fn watch() -> Result<(), Problem> {
                 let about = seen.about.as_ref()?;
                 let way = if seen.by_cable { "cable" } else { "wifi" };
                 Some(format!(
-                    "{id}\t{way}\t{}\t{}\t{}\t{}\n",
-                    about.wide, about.high, about.scale, about.name
+                    "{id}\t{way}\t{}\t{}\t{}\t{}\t{}\n",
+                    about.wide, about.high, about.scale, about.system, about.name
                 ))
             })
             .collect();

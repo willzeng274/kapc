@@ -48,10 +48,8 @@ void PointerHost::startAgain() {
 
 void PointerHost::look(const net::ByteView message) {
   if (const auto watch = kapb::decode<Watch>(message)) {
-    const auto screen = std::ranges::find(screens_, watch->screen, &video::Screen::id);
-    isApart_ = screen != screens_.end() && screen->isApart;
     // Where the system does not say where it is, it stays in the video.
-    isDrawnThere_ = watch->draws_pointer.value_or(false) && (isApart_ || where_().has_value());
+    isDrawnThere_ = watch->draws_pointer.value_or(false) && where_().has_value();
     startAgain();
   }
 }
@@ -73,10 +71,6 @@ void PointerHost::sendShape(const desktop::Pointer& pointer, net::Link& link) {
 net::Time PointerHost::update(const Now& state, net::Link& link, const net::Time now) {
   if (!state.isControlled && !(isDrawnThere_ && state.isWatched)) {
     startAgain();
-    return net::Time::max();
-  }
-  if (isApart_) {
-    tell({.isHidden = !state.isControlled, .isTheirs = true, .who = {}}, state.moves, link);
     return net::Time::max();
   }
   const auto place = where_();
@@ -119,14 +113,7 @@ net::Time PointerHost::update(const Now& state, net::Link& link, const net::Time
   }
   next.staysHidden = hidAfter_ && state.moves > *hidAfter_ && now - state.movedAt >= kSettle;
   // Only the newest place counts, so none waits behind others.
-  if (link.unsent(net::Stream::control) == 0) {
-    tell(next, state.moves, link);
-  }
-  return isTheirs ? lookAt_ : std::min(lookAt_, now + kFollowEvery);
-}
-
-void PointerHost::tell(const Told& next, const std::uint32_t moves, net::Link& link) {
-  if (next != told_) {
+  if (next != told_ && link.unsent(net::Stream::control) == 0) {
     if (!told_ || told_->isHidden != next.isHidden || told_->isTheirs != next.isTheirs) {
       journal::write("pointer", {{"hidden", next.isHidden}, {"theirs", next.isTheirs}});
     }
@@ -135,11 +122,12 @@ void PointerHost::tell(const Told& next, const std::uint32_t moves, net::Link& l
                    .y = next.y,
                    .hidden = next.isHidden,
                    .yours = next.isTheirs,
-                   .moves = moves,
+                   .moves = state.moves,
                    .who = next.who},
          net::Stream::control, link);
-    told_ = next;
+    told_ = std::move(next);
   }
+  return isTheirs ? lookAt_ : std::min(lookAt_, now + kFollowEvery);
 }
 
 void PointerGuest::startAgain() {

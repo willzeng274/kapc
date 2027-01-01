@@ -7,6 +7,7 @@
 #include <journal/journal.hpp>
 #include <video/receiver.hpp>
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
@@ -22,18 +23,13 @@ using namespace std::chrono_literals;
 
 // A helper that ended is started again, but not all the time if it cannot work.
 constexpr auto kStartAgainAfter = 10s;
-// Far from every desktop, so that no mouse gets there by itself.
-constexpr int kLeft = 1'000'000;
 
-// The same for one device whenever it comes back.
-std::uint32_t screenOf(const std::string_view id) {
-  constexpr std::uint32_t kStart = 2'166'136'261; // FNV-1a
-  constexpr std::uint32_t kTimes = 16'777'619;
-  std::uint32_t hash = kStart;
-  for (const char each : id) {
-    hash = (hash ^ static_cast<unsigned char>(each)) * kTimes;
-  }
-  return hash;
+// It has only one.
+video::Screen screenOf(const Found& found) {
+  return {.id = 1,
+          .name = found.name,
+          .pixels = found.pixels,
+          .place = {found.pixels.width / found.scale, found.pixels.height / found.scale}};
 }
 
 // Always with a point, whatever the language of the system.
@@ -52,7 +48,7 @@ std::string text(const double first, const double second) {
 // The video of a device is a little larger than its screen, by less than the largest block of
 // H.265.
 video::Picture withoutEdge(const video::Picture& picture, const video::Size screen) {
-  constexpr int kBlock = 64;
+  constexpr int kBlock = 64; // Pixels.
   const auto size = picture.size();
   const bool isEdge = size.width - screen.width < kBlock && size.height - screen.height < kBlock;
   return isEdge ? video::cut(picture, screen) : picture;
@@ -70,6 +66,15 @@ public:
     if (helper_) {
       helper_->tell(line);
     }
+  }
+
+  void pointsAt(const std::pair<double, double>& place) {
+    const std::scoped_lock lock{mutex_};
+    pointer_ = place;
+  }
+  [[nodiscard]] std::pair<double, double> pointer() const {
+    const std::scoped_lock lock{mutex_};
+    return pointer_;
   }
 
   int show(video::Capture::OnPicture onPicture) {
@@ -119,7 +124,8 @@ private:
   }
 
   const video::Size screen_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
+  std::pair<double, double> pointer_;
   PictureReader reader_;
   std::map<int, std::unique_ptr<Viewer>> viewers_;
   int next_{};
@@ -146,8 +152,8 @@ public:
       : device_{std::move(device)}, screen_{std::move(screen)} {}
 
   void move(const double x, const double y, const std::set<input::Button>&) override {
-    device_->tell("move " + text((x - screen_.left) / screen_.place.width,
-                                 (y - screen_.top) / screen_.place.height));
+    device_->pointsAt({x, y});
+    device_->tell("move " + text(x / screen_.place.width, y / screen_.place.height));
   }
   void moveBy(int, int, const std::set<input::Button>&) override {} // Nothing holds a finger.
   void button(const input::Button button, const bool down, int) override {
@@ -166,15 +172,39 @@ public:
   void key(int, const input::Key key, const bool down, const bool repeats) override {
     constexpr input::Key kPage = 0x10000;
     constexpr input::Key kKeyboard = 0x07;
+    // As in iPhone Mirroring. The phone does not do it for a keyboard of this kind.
+    constexpr input::Key kH = 0x7000B;
+    constexpr input::Key kTab = 0x7002B;
+    constexpr input::Key kLeftCommand = 0x700E3;
+    constexpr input::Key kRightCommand = 0x700E7;
+    if (key == kLeftCommand || key == kRightCommand) {
+      withCommand_ = down;
+    }
+    if (withCommand_ && (key == kH || key == kTab)) {
+      if (down && !repeats) {
+        device_->tell(key == kH ? "home" : "apps");
+      }
+      return;
+    }
     if (!repeats && key / kPage == kKeyboard) { // It repeats by itself.
       device_->tell("key " + std::to_string(key % kPage) + (down ? " down" : " up"));
     }
   }
   void write(const std::string& letters) override { device_->tell("write " + escaped(letters)); }
   void pinch(input::Phase, const double larger) override { device_->tell("pinch " + text(larger)); }
+  void swipe(const input::SwipeMove& move) override {
+    const auto swipe = swipes_.read(move);
+    if (swipe == input::Swipe::up) {
+      device_->tell("apps");
+    } else if (swipe == input::Swipe::down) {
+      device_->tell("home");
+    }
+  }
   [[nodiscard]] bool isAllowed() const override { return device_->isRunning(); }
 
 private:
+  bool withCommand_{};
+  input::SwipeReader swipes_;
   std::shared_ptr<InUse> device_;
   video::Screen screen_;
 };
@@ -189,12 +219,6 @@ struct Devices::State {
     std::chrono::steady_clock::time_point startedAt{};
     std::unique_ptr<Helper> watch;
   };
-  struct Device {
-    std::filesystem::path program;
-    std::string id;
-    video::Screen screen;
-  };
-
   mutable std::mutex mutex;
   std::vector<std::unique_ptr<Kind>> kinds;
   bool looks{};
@@ -214,46 +238,28 @@ struct Devices::State {
       if (list && *list != kind.found) {
         kind.found = std::move(*list);
         for (const auto& each : kind.found) {
-          journal::write("attached", {{"screen", screenOf(each.id)}, {"by_cable", each.byCable}});
+          journal::write("attached", {{"system", each.system}, {"by_cable", each.byCable}});
         }
       }
     });
   }
 
-  [[nodiscard]] std::vector<Device> devices() const {
-    std::vector<Device> all;
-    for (const auto& kind : kinds) {
-      for (const auto& each : kind->found) {
-        all.push_back(
-            {.program = kind->program,
-             .id = each.id,
-             .screen = {.id = screenOf(each.id),
-                        .name = each.name,
-                        .pixels = each.pixels,
-                        .left = kLeft,
-                        .top = 0,
-                        .place = {each.pixels.width / each.scale, each.pixels.height / each.scale},
-                        .isApart = true}});
-      }
-    }
-    return all;
-  }
-
   struct Opened {
-    Device device;
     std::shared_ptr<InUse> use;
+    video::Screen screen;
   };
-  [[nodiscard]] std::optional<Opened> open(const std::uint32_t screen) {
-    for (auto& device : devices()) {
-      if (device.screen.id != screen) {
+  [[nodiscard]] std::optional<Opened> open(const std::string& id) {
+    for (const auto& kind : kinds) {
+      const auto found = std::ranges::find(kind->found, id, &Found::id);
+      if (found == kind->found.end()) {
         continue;
       }
-      auto& last = inUse[device.id];
+      auto& last = inUse[id];
       auto use = last.lock();
       if (!use || !use->isRunning()) {
-        last = use = std::make_shared<InUse>(device.program, device.id, device.screen.pixels);
+        last = use = std::make_shared<InUse>(kind->program, id, found->pixels);
       }
-      return Opened{.device = std::move(device), .use = std::move(use)};
+      return Opened{.use = std::move(use), .screen = screenOf(*found)};
     }
     return std::nullopt;
   }
@@ -283,34 +289,39 @@ void Devices::look(const bool on) {
   }
 }
 
-std::vector<video::Screen> Devices::screens() const {
+std::vector<Device> Devices::list() const {
   const std::scoped_lock lock{state_->mutex};
-  std::vector<video::Screen> all;
-  for (auto& device : state_->devices()) {
-    all.push_back(std::move(device.screen));
+  std::vector<Device> all;
+  for (const auto& kind : state_->kinds) {
+    for (const auto& each : kind->found) {
+      all.push_back(
+          {.id = each.id, .name = each.name, .system = each.system, .screen = screenOf(each)});
+    }
   }
   return all;
 }
 
-std::shared_ptr<void> Devices::show(const std::uint32_t screen,
-                                    video::Capture::OnPicture onPicture) {
+std::shared_ptr<void> Devices::show(const std::string& id, video::Capture::OnPicture onPicture) {
   const std::scoped_lock lock{state_->mutex};
-  const auto opened = state_->open(screen);
-  if (!opened) {
-    return nullptr;
-  }
-  return std::make_shared<Look>(opened->use, std::move(onPicture));
+  const auto opened = state_->open(id);
+  return opened ? std::make_shared<Look>(opened->use, std::move(onPicture)) : nullptr;
 }
 
-std::optional<input::Injector> Devices::injector(const std::uint32_t screen) {
+std::optional<input::Injector> Devices::injector(const std::string& id) {
   const std::scoped_lock lock{state_->mutex};
-  auto opened = state_->open(screen);
+  auto opened = state_->open(id);
   if (!opened) {
     return std::nullopt;
   }
-  return state_->seats[opened->device.id].join([&] {
-    return std::make_unique<Hands>(std::move(opened->use), std::move(opened->device.screen));
-  });
+  return state_->seats[id].join(
+      [&] { return std::make_unique<Hands>(std::move(opened->use), std::move(opened->screen)); });
+}
+
+std::pair<double, double> Devices::pointer(const std::string& id) const {
+  const std::scoped_lock lock{state_->mutex};
+  const auto found = state_->inUse.find(id);
+  const auto use = found == state_->inUse.end() ? nullptr : found->second.lock();
+  return use ? use->pointer() : std::pair<double, double>{};
 }
 
 } // namespace attached

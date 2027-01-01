@@ -2,7 +2,6 @@
 
 #include "node_thread.hpp"
 
-#include <attached/devices.hpp>
 #include <clipboard/clipboard.hpp>
 #include <desktop/power.hpp>
 #include <desktop/status.hpp>
@@ -19,17 +18,12 @@
 
 namespace app {
 
-// Shows and uses phones that are connected to this computer like its own screens.
-[[nodiscard]] session::Session::Parts
-withAttached(session::Session::Parts parts, const std::shared_ptr<attached::Devices>& attached);
-
 // What this computer does for the others besides talking to them: it stays awake, has
 // a screen, and shares what is copied. For the thread that handles events of the system.
 class Desk {
 public:
   using Screens = std::function<std::vector<video::Screen>()>;
-  explicit Desk(NodeThread& node, Screens screens = video::screens,
-                std::shared_ptr<attached::Devices> attached = nullptr);
+  explicit Desk(NodeThread& node, Screens screens = video::screens);
 
   void set(const View& view);
   // Neither screens nor macOS's clipboard tell when they change. Returns when to look again.
@@ -41,9 +35,7 @@ private:
 
   NodeThread& node_;
   const Screens findScreens_;
-  const std::shared_ptr<attached::Devices> attached_;
   bool wantsScreen_{};
-  bool sharesPhones_{};
   bool isUsed_{};     // By another computer.
   bool isUsing_{};    // Another computer.
   bool isExpected_{}; // Another computer wants to be able to reach this one.

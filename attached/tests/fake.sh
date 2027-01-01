@@ -2,7 +2,7 @@
 # Stands in for a helper, in the folder of the test. See helper.hpp.
 case "$1" in
 watch)
-  printf 'one\tcable\t320\t640\t2\tA phone\n\n'
+  printf 'one\tcable\t320\t640\t2\tiOS 27\tA phone\n\n'
   cat >/dev/null
   ;;
 use)

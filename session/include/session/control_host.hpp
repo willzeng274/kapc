@@ -17,11 +17,7 @@ class ControlHost {
 public:
   using Make = std::function<std::optional<input::Injector>()>;
 
-  // For a screen that is apart.
-  using MakeApart = std::function<std::optional<input::Injector>(std::uint32_t screen)>;
-
-  explicit ControlHost(Make make = input::Injector::make, MakeApart makeApart = {})
-      : make_{std::move(make)}, makeApart_{std::move(makeApart)} {}
+  explicit ControlHost(Make make = input::Injector::make) : make_{std::move(make)} {}
 
   void setScreens(std::vector<video::Screen> screens) { screens_ = std::move(screens); }
   [[nodiscard]] bool isControlled() const { return injector_.has_value(); }
@@ -57,8 +53,6 @@ public:
   }
   // The same until it goes on.
   void pause(bool on, net::Link& link);
-  // The mouse and the keyboard are for what the other computer sees.
-  void watch(std::uint32_t screen);
   // False if the message is about something else.
   bool on(net::ByteView message, net::Link& link, net::Time now);
   // Returns when to call it again.
@@ -78,7 +72,9 @@ private:
   [[nodiscard]] bool isAllowed(net::ByteView message) const;
   void tell(net::Link& link) const;
   // Nothing if this computer or its system does not allow it.
-  [[nodiscard]] std::optional<input::Injector> make() const;
+  [[nodiscard]] std::optional<input::Injector> make() const {
+    return allowed_.mouse || allowed_.keys ? make_() : std::nullopt;
+  }
   // Someone can allow it or take that back at any time.
   void checkPermission(net::Link& link);
 
@@ -107,8 +103,6 @@ private:
   std::deque<net::Bytes> later_; // What came since a button had to wait.
 
   Make make_;
-  MakeApart makeApart_;
-  std::optional<std::uint32_t> apart_; // The screen that is used, if it is one of these.
   net::Time checkPermissionAt_{};
   std::vector<video::Screen> screens_;
   Allowed allowed_;

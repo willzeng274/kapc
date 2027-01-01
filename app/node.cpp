@@ -341,6 +341,30 @@ void Node::share(const net::Key& key, const session::Introduction& introduction)
   }
 }
 
+void Node::bring(const net::Key& key, const session::Session::Brought& phone) {
+  if (key == own_) {
+    joinPhone(phone, {}, *net::toAddress("127.0.0.1"));
+  } else if (auto* const link = linkTo(key)) {
+    session::Session::bring(phone, *link);
+  }
+}
+
+// It may do nothing here. It belongs to the computer that brought it, and goes with it.
+void Node::joinPhone(const session::Session::Brought& phone, const net::Key& by,
+                     const net::Address& place) {
+  auto invitation = phone.invitation;
+  const auto isSame = [&](const auto& call) { return call->key == invitation.key; };
+  if (settings_.find(invitation.key) != nullptr || std::ranges::any_of(calls_, isSame)) {
+    return;
+  }
+  auto nearby = place;
+  nearby.port = phone.port;
+  invitation.addresses.insert(invitation.addresses.begin(), net::toString(nearby));
+  join(invitation);
+  calls_.back()->introduced = {
+      .by = by, .may = {.screen = false, .mouse = false, .keys = false, .clipboard = false}};
+}
+
 void Node::refuseShare(const net::Key& key) {
   if (linkTo(key) != nullptr) {
     find(key)->session->refuseIntroduction();
@@ -1163,6 +1187,9 @@ void Node::onSession(Peer& peer, const net::Event& event, net::Link& link, const
     }
   }
   followIntroduction(peer);
+  if (const auto phone = session.takeBrought(); phone && settings_.find(peer.key) != nullptr) {
+    joinPhone(*phone, peer.key, peer.address);
+  }
   if (const auto reach = session.reach()) {
     peer.reach = *reach;
     offer(peer);

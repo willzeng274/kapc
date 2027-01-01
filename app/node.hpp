@@ -219,6 +219,9 @@ public:
   // there. Does nothing while that one is away.
   void share(const net::Key& key, const session::Introduction& introduction);
   void refuseShare(const net::Key& key);
+  // Lets that computer use a phone that is connected to this one. With the key of this computer,
+  // it gets it itself.
+  void bring(const net::Key& key, const session::Session::Brought& phone);
   // Runs a command there, as soon as that computer can be reached and someone there allows it.
   // With an id that is known already it only follows that one.
   void run(const net::Key& key, const session::CommandId& id, const shell::Wish& wish);
@@ -334,6 +337,8 @@ private:
   void remember(const Peer& peer);
   // Pairs with whom it brought, if it may do that.
   void followIntroduction(Peer& peer);
+  void joinPhone(const session::Session::Brought& phone, const net::Key& by,
+                 const net::Address& place);
   void forgetEnded();
   // While there is only the relay, both tell each other where else they may be reached.
   void findDirectWays();

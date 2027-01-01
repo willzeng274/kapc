@@ -18,6 +18,7 @@ struct Found {
   bool byCable{};
   video::Size pixels;
   int scale{1};
+  std::string system;
   std::string name;
   bool operator==(const Found&) const = default;
 };

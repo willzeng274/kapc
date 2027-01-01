@@ -34,7 +34,7 @@ using namespace std::chrono_literals;
 
 // It lifts the fingers and says goodbye, which takes one answer of the device.
 constexpr auto kPatience = 2s;
-constexpr auto kLookEvery = 100ms;
+constexpr int kLookEvery = 100;       // Milliseconds.
 constexpr std::size_t kRead = 65'536; // What fits into a pipe.
 
 class PosixHelper final : public Helper {
@@ -137,7 +137,7 @@ private:
     auto endAt = std::chrono::steady_clock::time_point::max();
     while (true) {
       pollfd ready{.fd = from, .events = POLLIN, .revents = 0};
-      const int found = poll(&ready, 1, static_cast<int>(kLookEvery / 1ms));
+      const int found = poll(&ready, 1, kLookEvery);
       const auto now = std::chrono::steady_clock::now();
       if (now >= endAt) {
         kill(child, SIGKILL);
