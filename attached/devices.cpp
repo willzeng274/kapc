@@ -100,12 +100,17 @@ private:
     Viewer(video::Capture::OnPicture to, const InUse& from)
         : onPicture{std::move(to)}, receiver{[this, &from](video::Receiver::Decoded decoded) {
             if (decoded.picture) {
-              onPicture(withoutEdge(*decoded.picture, from.screen_));
+              // A phone sends the same one again and again while nothing moves.
+              if (!last || !video::isSame(*last, *decoded.picture)) {
+                last = decoded.picture;
+                onPicture(withoutEdge(*decoded.picture, from.screen_));
+              }
             } else if (decoded.wantsWhole) {
               from.tell("whole");
             }
           }} {}
     video::Capture::OnPicture onPicture;
+    std::optional<video::Picture> last;
     video::Receiver receiver;
   };
 

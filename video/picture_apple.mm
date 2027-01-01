@@ -2,6 +2,7 @@
 
 #include <VideoToolbox/VideoToolbox.h>
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 
@@ -71,6 +72,42 @@ std::vector<std::uint32_t> toPixels(const Picture& picture) {
             std::memcpy(&pixels[row * width], from, width * sizeof(std::uint32_t));
           });
   return pixels;
+}
+
+bool isSame(const Picture& one, const Picture& other) {
+  const auto a = pixelBuffer(one);
+  const auto b = pixelBuffer(other);
+  if (one.size() != other.size() ||
+      CVPixelBufferGetPixelFormatType(a) != CVPixelBufferGetPixelFormatType(b)) {
+    return false;
+  }
+  CVPixelBufferLockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+  CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+  const auto isSamePlane = [&](const std::size_t plane) {
+    const auto width = CVPixelBufferGetWidthOfPlane(a, plane);
+    const auto strideA = CVPixelBufferGetBytesPerRowOfPlane(a, plane);
+    const auto strideB = CVPixelBufferGetBytesPerRowOfPlane(b, plane);
+    const auto used = strideA / width * width; // The rest of a row can be anything.
+    const auto* const rowsA =
+        static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(a, plane));
+    const auto* const rowsB =
+        static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(b, plane));
+    for (std::size_t row = 0; row < CVPixelBufferGetHeightOfPlane(a, plane); ++row) {
+      if (std::memcmp(rowsA + row * strideA, rowsB + row * strideB, used) != 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+  bool same = true;
+  // One that is not in planes has a single one.
+  const auto planes = std::max<std::size_t>(CVPixelBufferGetPlaneCount(a), 1);
+  for (std::size_t plane = 0; same && plane < planes; ++plane) {
+    same = isSamePlane(plane);
+  }
+  CVPixelBufferUnlockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+  CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+  return same;
 }
 
 Picture cut(const Picture& picture, const Size size) {

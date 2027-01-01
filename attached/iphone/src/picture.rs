@@ -22,8 +22,11 @@ pub struct Wanted {
 /// What the device expects from whoever watches, as Apple's own tools do it.
 const TELL_ARRIVED_EVERY: Duration = Duration::from_millis(50);
 const TELL_ALIVE_EVERY: Duration = Duration::from_millis(900);
-/// It also says something while nothing on its screen moves. A new picture shows whether it is there.
-const QUIET_AFTER: Duration = Duration::from_secs(2);
+/// Eight seconds after the last whole picture or change it sends no more, and does not start again
+/// when something changes. Only a request for a whole one wakes it, which takes another second.
+const KEEP_AWAKE_EVERY: Duration = Duration::from_secs(5);
+/// If it stopped anyway, nobody should wait for longer.
+const WAKE_AFTER: Duration = Duration::from_millis(300);
 /// It slept, or the network was gone. Wi-Fi alone can pause for some seconds.
 const START_AGAIN_AFTER: Duration = Duration::from_secs(8);
 /// To start or to stop the video.
@@ -136,6 +139,7 @@ async fn receive(
     let mut arrived = Arrived::default();
     let (mut port, mut media, mut pictures) = (SENDS_FROM, None, 0u16);
     let (mut told_arrived, mut told_alive, mut heard) = (start, start, start);
+    let (mut last_picture, mut last_whole) = (start, start);
     let mut whole_asked = wanted.borrow().whole;
     let (mut needs_whole, mut asked_at, mut asks) = (false, None::<Instant>, 0u8);
     let mut picture = Vec::new();
@@ -150,7 +154,8 @@ async fn receive(
         if heard.elapsed() > START_AGAIN_AFTER {
             return Ok(());
         }
-        needs_whole |= heard.elapsed() > QUIET_AFTER;
+        needs_whole |=
+            last_picture.elapsed() > WAKE_AFTER || last_whole.elapsed() > KEEP_AWAKE_EVERY;
         if let Some(media) = media {
             if told_arrived.elapsed() >= TELL_ARRIVED_EVERY {
                 told_arrived = Instant::now();
@@ -198,8 +203,9 @@ async fn receive(
         }
         let whole = give(&mut picture)?;
         if whole {
-            (needs_whole, asked_at) = (false, None);
+            (needs_whole, asked_at, last_whole) = (false, None, Instant::now());
         }
+        last_picture = Instant::now();
         pictures = pictures.wrapping_add(1);
         let acknowledge = build_frame_ack(source, part.timestamp);
         video.send_to(port, acknowledge).await?;

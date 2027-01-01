@@ -16,7 +16,7 @@ use std::{collections::VecDeque, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::{mpsc, watch},
-    time::{Instant, sleep, sleep_until},
+    time::sleep,
 };
 
 type Stream = Box<dyn ReadWrite>;
@@ -31,8 +31,19 @@ const WHOLE: f64 = 65535.0; // The far edge, in 16 bits.
 const PRESS: Duration = Duration::from_millis(90);
 /// Two presses this close after each other show all apps.
 const BETWEEN_PRESSES: Duration = Duration::from_millis(65);
-/// After the last turn of the wheel. The finger rests for that time, so that the page stops there.
-const LIFT_AFTER: Duration = Duration::from_millis(120);
+/// After the last turn of the wheel the finger rests for so many reports. Otherwise the device takes
+/// it for one that still moves, and the page flies on when it lifts.
+const RESTS: u32 = 10;
+/// Half a point on a phone. A device leaves out reports that say the same, and no real finger is
+/// that still.
+const TREMBLE: f64 = 0.0005;
+const BETWEEN_RESTS: Duration = Duration::from_millis(16);
+/// Programs scroll far at once. The device takes a finger that jumps for another one, so it glides.
+const STEP: f64 = 0.03;
+/// As often as its screen looks for fingers.
+const BETWEEN_STEPS: Duration = Duration::from_millis(16);
+/// A page only follows a finger that clearly moved, by ten points. So it does that first.
+const CLEAR: f64 = 0.0125;
 /// Scrolling goes on with a new finger before it reaches the edge, where swipes mean something else.
 const EDGE: f64 = 0.12;
 
@@ -55,6 +66,18 @@ impl Place {
             y: self.y.clamp(EDGE, 1.0 - EDGE),
         }
     }
+}
+
+fn steps(from: Place, to: Place) -> impl Iterator<Item = Place> {
+    let (right, down) = (to.x - from.x, to.y - from.y);
+    let count = (right.hypot(down) / STEP).ceil().max(1.0);
+    (1..=count as u32).map(move |step| {
+        let part = f64::from(step) / count;
+        Place {
+            x: from.x + right * part,
+            y: from.y + down * part,
+        }
+    })
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,12 +177,12 @@ enum Fingers {
     Pressing,
     Scrolling {
         at: Place,
-        lift: Instant,
+        rests: u32,
     },
     /// Around where the mouse is, this far to each side.
     Pinching {
         apart: f64,
-        lift: Instant,
+        rests: u32,
     },
 }
 
@@ -218,8 +241,8 @@ impl Hands {
                     Some(command) => add(&mut line, command),
                     None => break Ok(()),
                 },
-                () = lift_at(self.fingers) => {
-                    if let Err(problem) = self.let_go().await {
+                () = while_resting(self.fingers) => {
+                    if let Err(problem) = self.rest().await {
                         break Err(problem);
                     }
                 }
@@ -281,18 +304,26 @@ impl Hands {
                 self.let_go().await?;
                 let start = self.at.inside();
                 self.put(true, &[start]).await?;
-                start
+                sleep(BETWEEN_STEPS).await;
+                let far = by.x.hypot(by.y);
+                let part = if far > 0.0 { CLEAR / far } else { 0.0 };
+                let clear = Place {
+                    x: start.x - by.x * part,
+                    y: start.y - by.y * part,
+                };
+                self.put(true, &[clear]).await?;
+                clear
             }
         };
-        let at = Place {
+        let to = Place {
             x: (from.x - by.x).clamp(0.0, 1.0),
             y: (from.y - by.y).clamp(0.0, 1.0),
         };
-        self.put(true, &[at]).await?;
-        self.fingers = Fingers::Scrolling {
-            at,
-            lift: Instant::now() + LIFT_AFTER,
-        };
+        for at in steps(from, to) {
+            sleep(BETWEEN_STEPS).await;
+            self.put(true, &[at]).await?;
+            self.fingers = Fingers::Scrolling { at, rests: 0 };
+        }
         Ok(())
     }
 
@@ -311,10 +342,7 @@ impl Hands {
         };
         let apart = (before * (1.0 + larger)).clamp(CLOSEST, WIDEST);
         self.put(true, &self.around(apart)).await?;
-        self.fingers = Fingers::Pinching {
-            apart,
-            lift: Instant::now() + LIFT_AFTER,
-        };
+        self.fingers = Fingers::Pinching { apart, rests: 0 };
         Ok(())
     }
 
@@ -323,6 +351,27 @@ impl Hands {
             x: (self.at.x + side).clamp(0.0, 1.0),
             y: self.at.y,
         })
+    }
+
+    async fn rest(&mut self) -> Result<(), Problem> {
+        match &mut self.fingers {
+            Fingers::Scrolling { rests, .. } | Fingers::Pinching { rests, .. }
+                if *rests < RESTS =>
+            {
+                *rests += 1;
+            }
+            _ => return self.let_go().await,
+        }
+        match self.fingers {
+            Fingers::Scrolling { at, rests } => {
+                let y = at.y + tremble(rests);
+                self.put(true, &[Place { y, ..at }]).await
+            }
+            Fingers::Pinching { apart, rests } => {
+                self.put(true, &self.around(apart + tremble(rests))).await
+            }
+            Fingers::Up | Fingers::Pressing => Ok(()),
+        }
     }
 
     async fn let_go(&mut self) -> Result<(), Problem> {
@@ -363,9 +412,17 @@ impl Hands {
     }
 }
 
-async fn lift_at(fingers: Fingers) {
+fn tremble(rests: u32) -> f64 {
+    if rests.is_multiple_of(2) {
+        0.0
+    } else {
+        TREMBLE
+    }
+}
+
+async fn while_resting(fingers: Fingers) {
     match fingers {
-        Fingers::Scrolling { lift, .. } | Fingers::Pinching { lift, .. } => sleep_until(lift).await,
+        Fingers::Scrolling { .. } | Fingers::Pinching { .. } => sleep(BETWEEN_RESTS).await,
         Fingers::Up | Fingers::Pressing => std::future::pending().await,
     }
 }
@@ -410,6 +467,16 @@ mod tests {
             all(&["scroll 0 0.25", "scroll 0.5 0.25"]),
             [Command::Scroll(Place { x: 0.5, y: 0.5 })]
         );
+    }
+
+    #[test]
+    fn a_finger_glides_and_ends_where_it_should() {
+        let (from, to) = (Place { x: 0.5, y: 0.8 }, Place { x: 0.5, y: 0.25 });
+        let all: Vec<_> = steps(from, to).collect();
+        assert!(all.windows(2).all(|two| two[0].y - two[1].y <= STEP + 1e-9));
+        assert!(from.y - all[0].y <= STEP + 1e-9);
+        assert!((all.last().unwrap().y - to.y).abs() < 1e-9);
+        assert_eq!(steps(from, from).count(), 1);
     }
 
     #[test]

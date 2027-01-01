@@ -78,6 +78,17 @@ TEST_CASE("a picture keeps its pixels") {
   CHECK(toPixels(fromPixels(original, size)) == original);
 }
 
+TEST_CASE("a single pixel makes another picture") {
+  constexpr Size kSize{66, 34};
+  std::vector<std::uint32_t> pixels(std::size_t{66} * 34, 0xFF204060);
+  const auto one = fromPixels(pixels, kSize);
+  CHECK(video::isSame(one, one));
+  CHECK(video::isSame(one, fromPixels(pixels, kSize)));
+  pixels.back() = 0xFF204061;
+  CHECK_FALSE(video::isSame(one, fromPixels(pixels, kSize)));
+  CHECK_FALSE(video::isSame(one, video::fromPixels(pixels, {34, 66})));
+}
+
 TEST_CASE("an edge can be cut off") {
   constexpr Size kAll{80, 64};
   constexpr Size kPart{72, 50};

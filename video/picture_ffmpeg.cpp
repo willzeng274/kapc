@@ -60,6 +60,32 @@ std::vector<std::uint32_t> toPixels(const Picture& picture) {
   return pixels;
 }
 
+bool isSame(const Picture& one, const Picture& other) {
+  const auto& a = *frame(one);
+  const auto& b = *frame(other);
+  if (one.size() != other.size() || a.format != b.format) {
+    return false;
+  }
+  const auto format = static_cast<AVPixelFormat>(a.format);
+  const auto* const about = av_pix_fmt_desc_get(format);
+  for (int plane = 0; plane < av_pix_fmt_count_planes(format); ++plane) {
+    const bool isColour = plane == 1 || plane == 2;
+    const int rows = isColour ? AV_CEIL_RSHIFT(a.height, about->log2_chroma_h) : a.height;
+    const int used = av_image_get_linesize(format, a.width, plane);
+    if (a.data[plane] == nullptr || b.data[plane] == nullptr || used < 0) {
+      return false;
+    }
+    for (int row = 0; row < rows; ++row) {
+      if (std::memcmp(a.data[plane] + row * a.linesize[plane],
+                      b.data[plane] + row * b.linesize[plane],
+                      static_cast<std::size_t>(used)) != 0) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 Picture cut(const Picture& picture, const Size size) {
   if (picture.size().width < size.width || picture.size().height < size.height) {
     return picture;

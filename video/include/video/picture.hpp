@@ -35,6 +35,9 @@ private:
 [[nodiscard]] Picture fromPixels(std::span<const std::uint32_t> pixels, Size size);
 [[nodiscard]] std::vector<std::uint32_t> toPixels(const Picture& picture);
 
+// Whether every pixel is the same. Much faster than making a frame of it.
+[[nodiscard]] bool isSame(const Picture& one, const Picture& other);
+
 // What is at the top left, of this size. Some encoders add an edge, so that it suits their blocks.
 // The same picture if it is not larger.
 [[nodiscard]] Picture cut(const Picture& picture, Size size);

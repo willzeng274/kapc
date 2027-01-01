@@ -27,8 +27,8 @@ constexpr auto kStartAgainAfter = 30s;
 
 // The same whenever it comes back, and next to those of kapc and kapc-agent.
 std::uint16_t portOf(const std::string& id) {
-  constexpr std::uint16_t kFirst = kPort + 16;
-  constexpr std::uint16_t kPorts = 1024;
+  constexpr std::uint16_t kFirst = kPort + 16; // Those before it are for programs of kapc.
+  constexpr std::uint16_t kPorts = 1024;       // So that two phones rarely want the same one.
   const auto hash = net::hash({}, std::as_bytes(std::span{id}));
   const auto number = std::to_integer<unsigned>(hash[0]) << 8 | std::to_integer<unsigned>(hash[1]);
   return static_cast<std::uint16_t>(kFirst + number % kPorts);
