@@ -219,7 +219,8 @@ struct Link::State {
     if (const auto at = askAgainAt(); at && now >= *at) {
       askAgain();
     }
-    if (trial.isDue(rate.bytesPerSecond(), hasRoom() && rate.isUsed(now), now)) {
+    if (trial.isDue(rate.bytesPerSecond(), hasRoom() && (rate.isUsed(now) || isShowing(now)),
+                    now)) {
       return trialPacket(now);
     }
     const bool heldBack = hasData() && !hasRoom();
@@ -259,6 +260,9 @@ struct Link::State {
     }
     const bool hasVideo = std::ranges::any_of(
         packet.pieces, [](const auto& piece) { return piece.stream == Stream::video; });
+    if (hasVideo) {
+      lastVideo = now;
+    }
     packet.needsReport = !text.empty();
     if (reportAt && text.size() + kOverhead<wire::Report> + wire::Arrival::kSize <= kRoom) {
       addReport(text, packet, now);
@@ -311,6 +315,13 @@ struct Link::State {
     if (carries) {
       rate.proven(*carries, now);
     }
+  }
+
+  // Someone looks at a picture here. A slow connection makes it small, and then it uses so little
+  // that nothing else would find out that the network carries more.
+  [[nodiscard]] bool isShowing(const Time now) const {
+    constexpr auto kSinceVideo = 5s; // A screen on which nothing changes sends nothing for a while.
+    return now - lastVideo <= kSinceVideo;
   }
 
   [[nodiscard]] bool hasRoom() const { return static_cast<double>(onTheWay) < rate.mostOnTheWay(); }
@@ -617,6 +628,7 @@ struct Link::State {
   Time patienceUntil{};
   Time lastReceived;
   Time lastSent;
+  Time lastVideo{};
   Time lastAsked{};
   Time maySend;
   std::size_t onTheWay{};
@@ -677,6 +689,11 @@ void Link::changeWay(const Time now) {
   state_->rate = Rate{now};
   state_->trial.reset();
   state_->changedWayAt = now;
+}
+void Link::beginToShow(const Time now) {
+  if (!state_->isShowing(now) && state_->rate.bytesPerSecond() < Rate{now}.bytesPerSecond()) {
+    changeWay(now);
+  }
 }
 void Link::ask() {
   state_->ping = true;

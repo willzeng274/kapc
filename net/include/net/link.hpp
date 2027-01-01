@@ -77,6 +77,8 @@ public:
 
   // Packets take another way from now on, which may be slower or faster.
   void changeWay(Time now);
+  // Someone begins to look at a picture. What a quiet connection seemed to carry says little.
+  void beginToShow(Time now);
   // Sends something soon, also if there is nothing to say.
   void ask();
   // Something that was sent is not confirmed yet.

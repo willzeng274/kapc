@@ -168,6 +168,9 @@ void ScreenHost::hurry(const bool on) {
 
 bool ScreenHost::on(const net::ByteView message, net::Link& link, const net::Time now) {
   if (const auto watch = kapb::decode<Watch>(message)) {
+    if (!watched_) {
+      link.beginToShow(now);
+    }
     watched_.reset();
     watched_ = std::make_unique<Watched>(*watch, wake_);
     watched_->hurry(inHurry_);

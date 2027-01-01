@@ -366,6 +366,49 @@ TEST_CASE("a still picture does not change the rate") {
   CHECK(measure(network, 1s).arrived > 0.5);
 }
 
+TEST_CASE("a picture begins well after a bad moment that nobody saw") {
+  Network network{{.delay = 5ms, .bytesPerSecond = perSecond(0.3), .longestQueue = 100ms}};
+  auto& link = network.a().link;
+  link.send(net::Stream::bulk, net::Bytes(1'000'000));
+  network.run(40s);
+  network.options().bytesPerSecond = perSecond(80);
+  network.run(10s);
+  REQUIRE(link.statistics().bytesPerSecond < perSecond(2));
+  link.beginToShow(network.now());
+  CHECK(link.statistics().bytesPerSecond > perSecond(4));
+
+  // But whoever looks at one already, and for example wants another size, learns nothing new.
+  Video video{network};
+  network.options().bytesPerSecond = perSecond(0.5);
+  measure(network, 10s);
+  const auto slow = link.statistics().bytesPerSecond;
+  link.beginToShow(network.now());
+  CHECK(link.statistics().bytesPerSecond == slow);
+}
+
+TEST_CASE("a small picture gets large again although it uses little") {
+  // A desktop that hardly changes needs a tenth of what a slow connection has. So nothing ever
+  // asked for more, and the picture stayed small on a fast network.
+  constexpr int kRuns = 12;
+  for (int run = 0; run < kRuns; ++run) {
+    CAPTURE(run);
+    Network network{{.delay = 5ms,
+                     .bytesPerSecond = perSecond(80),
+                     .longestQueue = 100ms,
+                     .likeWifi = true,
+                     .startsAt = run * 1370ms},
+                    static_cast<std::uint64_t>(run)};
+    Video video{network};
+    network.options().bytesPerSecond = perSecond(0.3);
+    measure(network, 5s);
+    network.options().bytesPerSecond = perSecond(80);
+    video.busy = 0.1;
+    measure(network, 8s);
+    // Below this the app says that the connection is slow. It was 0.6 for good.
+    CHECK(network.a().link.statistics().bytesPerSecond > perSecond(2));
+  }
+}
+
 TEST_CASE("packets that overtake each other are not taken for lost") {
   Network network{{.delay = 5ms, .jitter = 20ms, .bytesPerSecond = perSecond(20)}};
   Video video{network};

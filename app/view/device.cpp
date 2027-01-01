@@ -207,9 +207,9 @@ QString Device::trouble() const {
   case app::Trouble::What::silent:
     return tr("Waiting for %1…").arg(name());
   case app::Trouble::What::narrow:
-    return tr("Slow connection, %1 Mbit/s").arg(amount / 1000.0, 0, 'f', 1);
+    return tr("Less sharp, because only %1 Mbit/s get through").arg(amount / 1000.0, 0, 'f', 1);
   case app::Trouble::What::late:
-    return tr("Slow, %1 ms").arg(amount);
+    return tr("Delayed by %1 ms").arg(amount);
   }
   return {};
 }
