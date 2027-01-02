@@ -16,6 +16,8 @@ use idevice::{
 };
 use std::{
     collections::BTreeMap,
+    fs::File,
+    io::Write,
     path::Path,
     time::{Duration, Instant},
 };
@@ -61,6 +63,9 @@ fn by_cable(device: &UsbmuxdDevice) -> bool {
 
 async fn devices() -> Result<(Vec<UsbmuxdDevice>, UsbmuxdAddr), Problem> {
     let address = UsbmuxdAddr::UnixSocket(UsbmuxdAddr::SOCKET_FILE.into());
+    if cfg!(target_os = "ios") {
+        return Ok((Vec::new(), address)); // Nothing is connected to a phone.
+    }
     let devices = address.connect(1).await?.get_devices().await?;
     Ok((devices, address))
 }
@@ -208,7 +213,11 @@ fn line(id: &str, way: &str, about: &About) -> String {
 }
 
 /// The places are addresses where devices of the same person are online.
-pub async fn watch(folder: &Path, places: Receiver<Vec<Place>>) -> Result<(), Problem> {
+pub async fn watch(
+    folder: &Path,
+    places: Receiver<Vec<Place>>,
+    mut output: File,
+) -> Result<(), Problem> {
     let mut all: BTreeMap<String, Seen> = BTreeMap::new();
     let mut away: BTreeMap<String, Away> = BTreeMap::new();
     for known in elsewhere::all(folder) {
@@ -270,7 +279,7 @@ pub async fn watch(folder: &Path, places: Receiver<Vec<Place>>) -> Result<(), Pr
             }
         }
         if told.as_ref() != Some(&list) {
-            println!("{list}");
+            writeln!(output, "{list}")?;
             told = Some(list);
         }
         tokio::time::sleep(LOOK_EVERY).await;

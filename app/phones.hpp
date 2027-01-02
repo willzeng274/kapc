@@ -11,6 +11,11 @@
 
 namespace app {
 
+// What a session with a phone shows and does, in place of this computer.
+[[nodiscard]] session::Session::Parts
+partsOfPhone(const std::shared_ptr<attached::Devices>& devices, const std::string& id);
+[[nodiscard]] desktop::Status statusOfPhone(const attached::Device& device);
+
 // Makes each phone that is connected to this computer one of its own for others, with its own key.
 // Whoever may use this computer without asking may also use those, as much as this one, and hears
 // of them from it. For the thread that handles events of the system.

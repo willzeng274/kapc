@@ -3,6 +3,7 @@
 use crate::{Problem, device::Open};
 use idevice::{ReadWrite, RsdService, core_device::*, tcp::handle::UdpSocketHandle};
 use std::{
+    fs::File,
     io::Write,
     time::{Duration, Instant},
 };
@@ -41,14 +42,18 @@ const MAIN_SCREEN: i64 = 1;
 type Display = DisplayServiceClient<Box<dyn ReadWrite>>;
 
 /// Whenever it is wanted, until something fails.
-pub async fn show(mut open: Open, mut wanted: watch::Receiver<Wanted>) -> Result<(), Problem> {
+pub async fn show(
+    mut open: Open,
+    mut wanted: watch::Receiver<Wanted>,
+    mut output: File,
+) -> Result<(), Problem> {
     loop {
         if wanted.wait_for(|each| each.shows).await.is_err() {
             return std::future::pending().await; // The other one ends this.
         }
         let source = Uuid::new_v4().as_u128() as u32;
         let (mut display, video) = timeout(PATIENCE, start(&mut open, source)).await??;
-        let result = receive(&video, source, &mut wanted).await;
+        let result = receive(&video, source, &mut wanted, &mut output).await;
         timeout(PATIENCE, display.stop_media_stream()).await??;
         result?;
     }
@@ -133,6 +138,7 @@ async fn receive(
     video: &UdpSocketHandle,
     source: u32,
     wanted: &mut watch::Receiver<Wanted>,
+    output: &mut File,
 ) -> Result<(), Problem> {
     let start = Instant::now();
     let mut codec = HevcDepacketizer::new();
@@ -201,7 +207,7 @@ async fn receive(
         if !part.marker {
             continue;
         }
-        let whole = give(&mut picture)?;
+        let whole = give(&mut picture, output)?;
         if whole {
             (needs_whole, asked_at, last_whole) = (false, None, Instant::now());
         }
@@ -213,7 +219,7 @@ async fn receive(
 }
 
 /// Whether it stands on its own. Each starts with its length and that.
-fn give(picture: &mut Vec<u8>) -> Result<bool, Problem> {
+fn give(picture: &mut Vec<u8>, output: &mut File) -> Result<bool, Problem> {
     // The device adds this to the last part of some pictures. Decoders do not know it.
     const AFTER: [u8; 14] = [4, 240, 10, 192, 0, 0, 3, 0, 0, 4, 236, 10, 176, 3];
     if picture.ends_with(&AFTER) {
@@ -223,11 +229,9 @@ fn give(picture: &mut Vec<u8>) -> Result<bool, Problem> {
         return Ok(false);
     }
     let whole = is_whole(picture);
-    let mut out = std::io::stdout().lock();
-    out.write_all(&u32::try_from(picture.len())?.to_le_bytes())?;
-    out.write_all(&[u8::from(whole)])?;
-    out.write_all(picture)?;
-    out.flush()?;
+    output.write_all(&u32::try_from(picture.len())?.to_le_bytes())?;
+    output.write_all(&[u8::from(whole)])?;
+    output.write_all(picture)?;
     picture.clear();
     Ok(whole)
 }

@@ -1,7 +1,7 @@
 //! A mouse and a keyboard, as fingers and keys of the device.
 
 use crate::{
-    Problem,
+    Lines, Problem,
     device::{self, Open},
     picture::Wanted,
 };
@@ -13,11 +13,7 @@ use idevice::{
     },
 };
 use std::{collections::VecDeque, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    sync::{mpsc, watch},
-    time::sleep,
-};
+use tokio::{sync::watch, time::sleep};
 
 type Stream = Box<dyn ReadWrite>;
 
@@ -214,21 +210,17 @@ impl Hands {
     }
 
     /// Until the input ends.
-    pub async fn work(mut self, ask: watch::Sender<Wanted>) -> Result<(), Problem> {
-        let (give, mut take) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(tokio::io::stdin()).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                let Some(command) = read(&line) else { continue };
-                if give.send(command).is_err() {
-                    return;
-                }
-            }
-        });
+    pub async fn work(
+        mut self,
+        mut take: Lines,
+        ask: watch::Sender<Wanted>,
+    ) -> Result<(), Problem> {
         let mut line = VecDeque::new();
         let result = loop {
-            while let Ok(command) = take.try_recv() {
-                add(&mut line, command);
+            while let Ok(text) = take.try_recv() {
+                read(&text)
+                    .into_iter()
+                    .for_each(|next| add(&mut line, next));
             }
             if let Some(command) = line.pop_front() {
                 if let Err(problem) = self.act(command, &ask).await {
@@ -237,8 +229,8 @@ impl Hands {
                 continue;
             }
             tokio::select! {
-                command = take.recv() => match command {
-                    Some(command) => add(&mut line, command),
+                text = take.recv() => match text {
+                    Some(text) => read(&text).into_iter().for_each(|next| add(&mut line, next)),
                     None => break Ok(()),
                 },
                 () = while_resting(self.fingers) => {

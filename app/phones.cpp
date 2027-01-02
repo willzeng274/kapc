@@ -69,8 +69,10 @@ private:
   }
 };
 
-session::Session::Parts partsOf(const std::shared_ptr<attached::Devices>& devices,
-                                const std::string& id) {
+} // namespace
+
+session::Session::Parts partsOfPhone(const std::shared_ptr<attached::Devices>& devices,
+                                     const std::string& id) {
   using session::ScreenHost;
   struct Shown final : ScreenHost::Pictures {
     std::shared_ptr<void> shown;
@@ -96,7 +98,12 @@ session::Session::Parts partsOf(const std::shared_ptr<attached::Devices>& device
           .lookForPerson = [] { return std::nullopt; }};
 }
 
-} // namespace
+desktop::Status statusOfPhone(const attached::Device& device) {
+  return {.system = device.system,
+          .followsSwipes = true,
+          .phone = nameless(device.id),
+          .byCable = device.byCable};
+}
 
 struct Phones::Phone {
   std::uint16_t port{};
@@ -164,7 +171,7 @@ void Phones::start(const attached::Device& device) {
                     .onTalk = [](const auto&, const auto&) {},
                     .onNotice = [](const auto&) {},
                     .portOfOthers = portOfOthers_,
-                    .session = [parts = partsOf(devices_, device.id)] { return parts; },
+                    .session = [parts = partsOfPhone(devices_, device.id)] { return parts; },
                     .takesCalls = false});
   });
 }
@@ -282,10 +289,7 @@ void Phones::look() {
       continue;
     }
     introduce(phone);
-    const desktop::Status status{.system = device.system,
-                                 .followsSwipes = true,
-                                 .phone = nameless(device.id),
-                                 .byCable = device.byCable};
+    const auto status = statusOfPhone(device);
     if (phone.told != status) {
       phone.told = status;
       phone.node->tell([screen = device.screen, status](Node& node) {
