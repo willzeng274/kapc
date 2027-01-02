@@ -100,13 +100,6 @@ Flickable {
                 onAsked: on => page.preferences.virtualScreen = on
             }
             ToggleRow {
-                visible: Qt.platform.os !== "windows"
-                text: qsTr("Share connected phones")
-                hint: qsTr("Each phone or tablet that trusts this computer becomes a device of its own, for everyone who may use this computer without asking")
-                on: page.preferences.phones
-                onAsked: on => page.preferences.phones = on
-            }
-            ToggleRow {
                 visible: page.updates.canBeAutomatic
                 text: qsTr("Download updates automatically")
                 hint: qsTr("A new version only starts when you restart kapc")

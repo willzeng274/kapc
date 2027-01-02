@@ -485,14 +485,12 @@ void Node::allowPorts() {
       ports->allow({});
     } else {
       auto allowed = known->ports;
-      if (const auto wanted = ports->waiting();
-          settings_.phones && wanted && wanted->what == session::kWayToPhone) {
+      if (const auto wanted = ports->waiting(); wanted && wanted->what == session::kWayToPhone) {
         waysToPhones_[key] = wanted->port;
         settings_.find(key)->kind = Kind::remote;
         parts_.onSettings(settings_);
       }
-      if (const auto way = waysToPhones_.find(key);
-          settings_.phones && way != waysToPhones_.end()) {
+      if (const auto way = waysToPhones_.find(key); way != waysToPhones_.end()) {
         allowed.push_back(way->second);
       }
       ports->allow(allowed);
@@ -1812,7 +1810,7 @@ std::vector<Computer> Node::describe() {
     if (const auto ports = ports_.find(peer->key); ports != ports_.end()) {
       computer.wantsPort = ports->second->waiting();
       if (computer.wantsPort && computer.wantsPort->what == session::kWayToPhone) {
-        computer.wantsPort.reset(); // Nobody has to answer that. Sharing phones does.
+        computer.wantsPort.reset(); // Nobody has to answer that.
       }
       computer.openPorts = ports->second->open();
       if (const auto way = waysToPhones_.find(computer.key);

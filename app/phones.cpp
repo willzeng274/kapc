@@ -269,7 +269,7 @@ void Phones::look() {
     }
   }
   devices_->lookAt(std::move(places));
-  devices_->look(view_.settings.phones, folder_);
+  devices_->look(true, folder_);
   const auto list = devices_->list();
   std::erase_if(phones_, [&](const auto& entry) {
     return std::ranges::find(list, entry.first, &attached::Device::id) == list.end();

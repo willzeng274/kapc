@@ -117,7 +117,6 @@ Loaded load(const fs::path& file) {
   settings.background = general->background;
   settings.detailedJournal = !general->short_journal.value_or(false);
   settings.relay = general->relay.value_or("");
-  settings.phones = general->phones.value_or(false);
   settings.fromAnywhere = !general->only_nearby.value_or(false);
   settings.stream = {.quality = toQuality(general->quality).value_or(Quality::maximum),
                      .perSecond = general->per_second,
@@ -175,7 +174,7 @@ bool save(const Settings& settings, const fs::path& file) {
                              .short_journal = !settings.detailedJournal,
                              .relay = settings.relay,
                              .only_nearby = !settings.fromAnywhere,
-                             .phones = settings.phones});
+                             .phones = true});
   for (std::size_t action = 0; action < kActions; ++action) {
     if (const auto& shortcut = settings.shortcuts[action]; shortcut != defaultShortcuts()[action]) {
       addRecord(records, stored::Shortcut{.action = static_cast<std::uint8_t>(action),

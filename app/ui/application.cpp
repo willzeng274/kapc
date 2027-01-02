@@ -89,7 +89,7 @@ Application::Application(Options options)
     phones_->lookAt(std::move(phones));
   });
   connect(&phonesTimer_, &QTimer::timeout, this, [this] {
-    if (options_.usesTailscale && program_.preferences()->settings().phones) {
+    if (options_.usesTailscale) {
       tailnet_.look();
     }
   });

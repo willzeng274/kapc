@@ -69,7 +69,6 @@ struct Program {
 app::Settings named(const std::string& name) {
   return {.secret = net::makeKeyPair().secret,
           .name = name,
-          .phones = true,
           .relay = "http://127.0.0.1:9", // None, so that this only needs this computer.
           .known = {}};
 }

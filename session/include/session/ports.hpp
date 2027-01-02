@@ -43,9 +43,8 @@ private:
 };
 
 // What a phone says that its port is for, when it leads to the phone itself. Whoever connects to it
-// first says which of the ports there they want, with 2 bytes, the higher one first. Only a
-// computer that shares phones takes it, and does so without asking, because it opens nothing of its
-// own.
+// first says which of the ports there they want, with 2 bytes, the higher one first. Nobody here is
+// asked, because it opens nothing of this computer.
 inline constexpr const char* kWayToPhone = "kapc: the way to this phone";
 
 // Ports of this computer that lead to another one. Only programs here reach them.

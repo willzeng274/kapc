@@ -81,11 +81,30 @@ fn best<'a>(devices: &'a [UsbmuxdDevice], id: &str) -> Option<&'a UsbmuxdDevice>
 pub async fn open(id: &str, folder: &Path) -> Result<Open, Problem> {
     let (devices, address) = devices().await?;
     if let Some(device) = best(&devices, id) {
-        let provider = device.to_provider(address, LABEL);
-        return tokio::time::timeout(PATIENCE, reach(&provider)).await?;
+        let provider = device.to_provider(address.clone(), LABEL);
+        let open = tokio::time::timeout(PATIENCE, reach(&provider)).await??;
+        // Only once someone uses it here, and not for every phone that is only charged.
+        if Known::load(folder, id).is_none()
+            && let Err(problem) = remember(device, address, folder).await
+        {
+            eprintln!("{id}, for elsewhere: {problem}");
+        }
+        return Ok(open);
     }
     let known = Known::load(folder, id).ok_or("It is not connected.")?;
     tokio::time::timeout(PATIENCE, elsewhere::open(&known)).await?
+}
+
+async fn remember(
+    device: &UsbmuxdDevice,
+    address: UsbmuxdAddr,
+    folder: &Path,
+) -> Result<(), Problem> {
+    let about = ask(device, address.clone()).await?;
+    let provider = device.to_provider(address, LABEL);
+    elsewhere::meet(&provider, &device.udid, about)
+        .await?
+        .save(folder)
 }
 
 async fn reach(provider: &dyn IdeviceProvider) -> Result<Open, Problem> {
@@ -237,23 +256,20 @@ pub async fn watch(
             seen.by_cable = cable;
             seen.at = Instant::now();
         }
-        all.retain(|_, seen| seen.at.elapsed() < GONE_AFTER);
+        all.retain(|id, seen| {
+            let stays = seen.at.elapsed() < GONE_AFTER;
+            if !stays && let Some(known) = Known::load(folder, id) {
+                away.insert(id.clone(), Away::new(known));
+            }
+            stays
+        });
         for (id, seen) in &mut all {
             let waits = seen.asked.is_some_and(|at| at.elapsed() < ASK_AGAIN_AFTER);
             if let (None, false, Some(device)) = (&seen.about, waits, best(&found, id)) {
                 let answer = tokio::time::timeout(PATIENCE, ask(device, address.clone())).await;
                 seen.asked = Some(Instant::now());
                 match answer {
-                    Ok(Ok(about)) => {
-                        let provider = device.to_provider(address.clone(), LABEL);
-                        let before = Known::load(folder, id);
-                        let met = elsewhere::meet(&provider, id, about.clone(), before).await;
-                        match met.and_then(|known| known.save(folder).map(|()| known)) {
-                            Ok(known) => _ = away.insert(id.clone(), Away::new(known)),
-                            Err(problem) => eprintln!("{id}, for elsewhere: {problem}"),
-                        }
-                        seen.about = Some(about);
-                    }
+                    Ok(Ok(about)) => seen.about = Some(about),
                     Ok(Err(problem)) => eprintln!("{id}: {problem}"),
                     Err(_) => eprintln!("{id}: It did not answer in time."),
                 }

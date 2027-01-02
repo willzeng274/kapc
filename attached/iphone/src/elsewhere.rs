@@ -152,22 +152,15 @@ pub fn all(folder: &Path) -> Vec<Known> {
     ids.filter_map(|id| Known::load(folder, &id)).collect()
 }
 
-/// For one that is here. Nothing changes if the two know each other already.
+/// For one that is here.
 pub async fn meet(
     provider: &dyn IdeviceProvider,
     id: &str,
     about: About,
-    before: Option<Known>,
 ) -> Result<Known, Problem> {
-    let (mut pairing, place) = before.map_or_else(
-        || {
-            let mut new = RpPairingFile::generate(LABEL);
-            // It would be the same for every Mac, and the device only keeps one for each.
-            new.identifier = Uuid::new_v4().to_string().to_uppercase();
-            (new, None)
-        },
-        |known| (known.pairing, known.place),
-    );
+    let mut pairing = RpPairingFile::generate(LABEL);
+    // It would be the same for every Mac, and the device only keeps one for each.
+    pairing.identifier = Uuid::new_v4().to_string().to_uppercase();
     let service = RemotePairingLockdownService::connect(provider).await?;
     let mut client = service.into_client(LABEL)?;
     let pin = || async { String::from("000000") }; // Only an Apple TV has one.
@@ -175,7 +168,7 @@ pub async fn meet(
     Ok(Known {
         id: id.into(),
         about,
-        place,
+        place: None,
         pairing,
     })
 }
