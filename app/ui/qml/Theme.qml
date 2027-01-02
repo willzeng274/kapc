@@ -80,6 +80,7 @@ QtObject {
         readonly property int gutter: 12
         readonly property int dialog: 380
         readonly property int dialogPadding: 24
+        readonly property int hint: 300 // Longer ones get another line.
     }
 
     readonly property QtObject time: QtObject {

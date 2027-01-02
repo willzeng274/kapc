@@ -35,25 +35,24 @@ Rectangle {
         Words {
             width: parent.width
             topPadding: 14
+            bottomPadding: 6
             text: card.title
             font.pixelSize: Theme.font.heading
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
         }
         Row {
-            id: now
             readonly property real wheel: card.isBusy ? turning.width + spacing : 0
 
             anchors.horizontalCenter: parent.horizontalCenter
-            topPadding: 6
             spacing: 7
             Spinner {
                 id: turning
-                y: now.topPadding + 1
+                anchors.verticalCenter: parent.verticalCenter
                 visible: card.isBusy
             }
             Words {
-                width: Math.min(implicitWidth, card.room - now.wheel)
+                width: Math.min(implicitWidth, card.room - parent.wheel)
                 text: card.text
                 color: Theme.color.secondary
                 wrapMode: Text.Wrap

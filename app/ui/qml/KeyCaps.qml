@@ -6,7 +6,7 @@ Row {
 
     property string shortcut
 
-    spacing: 3
+    spacing: 4
 
     Repeater {
         model: caps.shortcut.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘+]+/g) ?? []

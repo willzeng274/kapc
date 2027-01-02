@@ -13,7 +13,7 @@ ScrollBar {
         radius: width / 2
         color: scroller.pressed ? Theme.color.scrollerPressed
              : scroller.hovered ? Theme.color.scrollerHover : Theme.color.scroller
-        opacity: scroller.active && scroller.size < 1 ? 0.9 : 0
+        opacity: (scroller.active || scroller.policy === ScrollBar.AlwaysOn) && scroller.size < 1 ? 0.9 : 0
         Behavior on opacity {
             NumberAnimation { duration: Theme.time.medium }
         }

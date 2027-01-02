@@ -103,6 +103,7 @@ private:
   bool isFloating_{};
   bool wasMoved_{};
   int shownWidth_{};
+  int shownHeight_{};
 };
 
 } // namespace ui

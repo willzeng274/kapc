@@ -106,9 +106,11 @@ MainWindow {
         }
     }
 
-    Item {
+    Rectangle {
         id: titleBar
 
+        z: 1 // Without a graphics card, icons of a page that is scrolled would lie on it.
+        color: Theme.color.canvas
         width: parent.width
         height: window.hasTitle ? 34 : 0
         visible: window.hasTitle
@@ -197,9 +199,10 @@ MainWindow {
         readonly property real covered: window.page === Main.Session ? session.covered : devices.covered
         readonly property real free: parent.width - covered
 
-        x: Math.round(((free > width + 2 * Theme.size.gutter ? free : parent.width) - width) / 2)
+        hasRoom: free > width + 2 * Theme.size.gutter
+        x: Math.round(((hasRoom ? free : parent.width) - width) / 2)
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 62
+        anchors.bottomMargin: 62 + viewerBar.noteRoom
         program: window.program
         talksWith: window.talksWith
         onOpenAsked: device => window.talkWith(device)
@@ -215,7 +218,7 @@ MainWindow {
     }
     CallBar {
         program: window.program
-        row: viewerBar.floating ? 1 : 0
+        row: !viewerBar.floating ? 0 : viewerBar.note ? 2 : 1
         onAddAsked: {
             window.page = Main.Devices;
             window.bringUp();

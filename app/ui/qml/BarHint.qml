@@ -12,7 +12,7 @@ FloatingWindow {
 
     place: FloatingWindow.Beside
     floating: false
-    width: label.implicitWidth + 18
+    width: label.width + 18
     height: label.implicitHeight + 10
 
     onOverChanged: {
@@ -37,6 +37,8 @@ FloatingWindow {
     Words {
         id: label
         anchors.centerIn: parent
+        width: Math.ceil(Math.min(implicitWidth, Theme.size.hint))
+        wrapMode: Text.Wrap
         text: hint.over?.fullHint ?? ""
         font.pixelSize: Theme.font.small
     }

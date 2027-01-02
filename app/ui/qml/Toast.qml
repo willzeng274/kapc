@@ -12,9 +12,11 @@ Rectangle {
 
     readonly property bool isShown: program.message !== ""
                                     && (program.messageFrom === null || program.messageFrom !== talksWith)
+                                    && (hasRoom || !isHint)
     readonly property bool isProblem: program.messageKind === Program.Problem
     readonly property int widest: 460
     property bool isHint: false
+    required property bool hasRoom // Without lying on something else.
 
     signal openAsked(Device device)
 
@@ -89,7 +91,7 @@ Rectangle {
             Layout.topMargin: 6
             Layout.bottomMargin: 6
             wrapMode: Text.Wrap
-            maximumLineCount: 3
+            maximumLineCount: 6
             Accessible.role: Accessible.AlertMessage
             Accessible.name: toast.isHint ? keys.shortcut + " " + text : text
         }

@@ -29,8 +29,9 @@ FloatingWindow::FloatingWindow(QWindow* const parent) : QQuickWindow{parent} {
   setColor(Qt::transparent);
   setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint |
            Qt::WindowDoesNotAcceptFocus);
-  connect(this, &QWindow::widthChanged, this, &FloatingWindow::applyPlace);
-  connect(this, &QWindow::heightChanged, this, &FloatingWindow::applyPlace);
+  // Afterwards, because a new place in the middle of a new size makes Qt lose one of them.
+  connect(this, &QWindow::widthChanged, this, &FloatingWindow::applyPlace, Qt::QueuedConnection);
+  connect(this, &QWindow::heightChanged, this, &FloatingWindow::applyPlace, Qt::QueuedConnection);
   connect(this, &FloatingWindow::placeChanged, this, &FloatingWindow::applyPlace);
 }
 FloatingWindow::~FloatingWindow() = default;
@@ -59,9 +60,11 @@ void FloatingWindow::applyPlace() {
       return std::clamp(at, start, std::max(start, start + whole - size));
     };
     next = {within(x() + (shownWidth_ - width()) / 2, width(), room.x(), room.width()),
-            within(y(), height(), room.y(), room.height())};
+            within(place_ == Bottom ? y() + shownHeight_ - height() : y(), height(), room.y(),
+                   room.height())};
   }
   shownWidth_ = width();
+  shownHeight_ = height();
   setPosition(next);
 }
 

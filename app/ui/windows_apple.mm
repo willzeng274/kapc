@@ -89,8 +89,9 @@ FloatingWindow::FloatingWindow(QWindow* const parent)
   setColor(Qt::transparent);
   // Or showing it takes the keyboard from the screen of the other computer.
   setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
-  connect(this, &QWindow::widthChanged, this, &FloatingWindow::applyPlace);
-  connect(this, &QWindow::heightChanged, this, &FloatingWindow::applyPlace);
+  // Afterwards, because a new place in the middle of a new size makes Qt lose one of them.
+  connect(this, &QWindow::widthChanged, this, &FloatingWindow::applyPlace, Qt::QueuedConnection);
+  connect(this, &QWindow::heightChanged, this, &FloatingWindow::applyPlace, Qt::QueuedConnection);
   connect(this, &FloatingWindow::placeChanged, this, &FloatingWindow::applyPlace);
 }
 

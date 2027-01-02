@@ -36,9 +36,12 @@ ToolTip {
         y = Math.round(above >= gap ? above : top.y + over.height + gap);
     }
 
+    contentWidth: Math.ceil(Math.min(label.implicitWidth, Theme.size.hint))
     contentItem: Words {
+        id: label
         text: hint.text
         font.pixelSize: Theme.font.small
+        wrapMode: Text.Wrap
     }
     background: Rectangle {
         radius: Theme.radius.small

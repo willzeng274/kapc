@@ -9,6 +9,7 @@
 
 #include <QGuiApplication>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QScreen>
 #include <QTemporaryDir>
 #include <QTest>
@@ -671,6 +672,95 @@ TEST_CASE("someone stops everyone who uses their computer, and lets them back in
   atDesk.press("Allow again");
   CHECK(waitFor([&] { return !atDesk.sees("Stopped. Nobody can use this computer."); }));
   CHECK(!two.desk.program->program().isStopped());
+}
+
+TEST_CASE("nothing that is written is cut off") {
+  Two two;
+  two.pair();
+  auto atLaptop = two.laptop.person();
+  auto* const window = two.laptop.program->window();
+  window->resize(480, 400);
+  const auto texts = [](const QQuickWindow& in) {
+    std::vector<QQuickItem*> all{in.contentItem()};
+    for (std::size_t at = 0; at < all.size(); ++at) {
+      for (auto* const each : all[at]->childItems()) {
+        if (each->isVisible()) {
+          all.push_back(each);
+        }
+      }
+    }
+    std::erase_if(all, [](const auto* each) { return !each->property("truncated").isValid(); });
+    return all;
+  };
+  const auto isWhole = [&](const QQuickWindow& in) {
+    return std::ranges::none_of(
+        texts(in), [](const auto* each) { return each->property("truncated").toBool(); });
+  };
+
+  atLaptop.press("Settings");
+  atLaptop.scroll(-400);
+  atLaptop.hover("Save the log");
+  QQuickItem* hint = nullptr;
+  CHECK(waitFor([&] {
+    for (auto* const each : texts(*window)) {
+      if (each->property("text").toString().startsWith("One file in")) {
+        hint = each;
+      }
+    }
+    return hint != nullptr;
+  }));
+  REQUIRE(hint != nullptr);
+  atLaptop.takePicture("long hint");
+  CHECK(QRectF{window->contentItem()->boundingRect()}.contains(
+      hint->mapRectToScene(hint->boundingRect())));
+  CHECK(isWhole(*window));
+  atLaptop.press("Close settings");
+
+  atLaptop.press("Control screen");
+  two.desk.person().press("Allow");
+  auto& program = two.laptop.program->program();
+  REQUIRE(waitFor([&] {
+    return program.used() != nullptr && program.used()->state() == view::Device::State::Shown;
+  }));
+  auto atBar = two.laptop.atBar();
+  const auto before = atBar.window()->geometry();
+  const auto warn = [&](const QString& what) {
+    QQmlProperty{atBar.window(), "note"}.write(what); // In place of what is wrong now.
+    atBar.takePicture("warning " + QString::number(what.size()));
+    CHECK(atBar.sees(what));
+    CHECK(atBar.sees("End"));
+    CHECK(isWhole(*atBar.window()));
+    CHECK(waitFor([&] {
+      const auto now = atBar.window()->geometry();
+      return now.bottom() == before.bottom() && now.center().x() == before.center().x();
+    }));
+  };
+  warn("Delayed by 300 ms");
+  warn("Slow: both are on 2.4 GHz Wi-Fi, try 5 GHz");
+  warn(
+      "The person who uses \"The old computer in the living room\" does not allow control yet, and "
+      "has to do that there");
+}
+
+// Someone has to read all of a command before they allow it, and still see the buttons.
+TEST_CASE("a long command can be read before it is allowed") {
+  const auto port = static_cast<std::uint16_t>(20'000 + std::random_device{}() % 20'000);
+  const Computer desk{"Desk", port, static_cast<std::uint16_t>(port + 1)};
+  std::string command;
+  while (command.size() < 1500) {
+    command += "cmake --build build/debug && ";
+  }
+  const app::View view{.computers = {{.key = net::makeKeyPair().open,
+                                      .name = "Kap",
+                                      .known = true,
+                                      .stage = app::Stage::connected,
+                                      .wantsShell = command}},
+                       .settings = {.known = {}}};
+  desk.program->program().set(view);
+  const auto person = desk.person();
+  CHECK(person.sees("Allow Kap to run commands?"));
+  CHECK(person.sees(QString::fromStdString(command)));
+  CHECK(person.sees("Allow"));
 }
 
 TEST_CASE("the bar is on the same screen as kapc and stays inside of it") {

@@ -31,12 +31,12 @@ SessionBar {
 
     dotColor: isShown && !trouble ? Theme.color.online : Theme.color.busy
     dotName: isShown ? qsTr("Connected") : qsTr("Not shown now")
-    text: isKeyboardKept && device?.controls ? qsTr("Keyboard paused (secure input)")
-        : device && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
-        : device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
+    note: isKeyboardKept && device?.controls ? qsTr("macOS keeps the keyboard for a password field on this computer")
+        : device && isShown && !device.mayControl ? qsTr("%1 does not allow control yet").arg(device.name)
+        : trouble
+    text: device?.whoWaits ? qsTr("%1, %2 waits for you").arg(device.name).arg(device.whoWorks)
         : device?.whoWorks ? qsTr("%1, %2").arg(device.name).arg(device.whoWorks)
-        : whoHasInput + (trouble ? " · " + trouble : "")
-    textColor: isKeyboardKept || trouble || (device && !device.mayControl) ? Theme.color.busy : Theme.color.secondary
+        : whoHasInput
 
     BarDivider {}
     IconButton {
