@@ -10,4 +10,5 @@ file(
 file(
   DOWNLOAD "https://raw.githubusercontent.com/Genymobile/scrcpy/v${SCRCPY_VERSION}/LICENSE"
   "${SCRCPY_SERVER}-license.txt"
+  EXPECTED_HASH SHA256=01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0
 )
