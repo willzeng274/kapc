@@ -106,11 +106,9 @@ MainWindow {
         }
     }
 
-    Rectangle {
+    Item {
         id: titleBar
 
-        z: 1 // Without a graphics card, icons of a page that is scrolled would lie on it.
-        color: Theme.color.canvas
         width: parent.width
         height: window.hasTitle ? 34 : 0
         visible: window.hasTitle

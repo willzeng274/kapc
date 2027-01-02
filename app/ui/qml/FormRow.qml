@@ -12,6 +12,7 @@ RowLayout {
     Words {
         id: label
         Layout.fillWidth: true
+        wrapMode: Text.Wrap
     }
     Item {
         id: place

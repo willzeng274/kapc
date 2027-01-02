@@ -11,7 +11,16 @@ Rectangle {
 
     signal asked(var value)
 
-    implicitWidth: Math.max(Theme.size.column, row.implicitWidth + 4)
+    // All are as wide as the widest.
+    readonly property real widest: {
+        let result = 0;
+        for (let index = 0; index < all.count; ++index)
+            result = Math.max(result, all.itemAt(index)?.implicitWidth ?? 0);
+        return Math.ceil(result);
+    }
+
+    implicitWidth: Math.max(Theme.size.column,
+                            (widest + row.spacing) * choices.length - row.spacing + 2 * row.anchors.margins)
     implicitHeight: Theme.size.control
     radius: Theme.radius.medium
     color: Theme.color.input
@@ -24,6 +33,7 @@ Rectangle {
         spacing: 1
 
         Repeater {
+            id: all
             model: segments.choices
 
             AbstractButton {
@@ -34,8 +44,7 @@ Rectangle {
 
                 width: (row.width - row.spacing * (segments.choices.length - 1)) / segments.choices.length
                 height: row.height
-                // All are as wide as the widest, so the row asks for that.
-                implicitWidth: label.implicitWidth + 20
+                implicitWidth: label.implicitWidth + 8
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 text: modelData.text

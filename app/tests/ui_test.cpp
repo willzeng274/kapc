@@ -692,9 +692,16 @@ TEST_CASE("nothing that is written is cut off") {
     std::erase_if(all, [](const auto* each) { return !each->property("truncated").isValid(); });
     return all;
   };
-  const auto isWhole = [&](const QQuickWindow& in) {
-    return std::ranges::none_of(
-        texts(in), [](const auto* each) { return each->property("truncated").toBool(); });
+  const auto cutOff = [&](const QQuickWindow& in) {
+    QStringList found;
+    for (const auto* const each : texts(in)) {
+      // What an empty field suggests may be longer than the field.
+      const bool isSuggestion = each->parentItem()->property("placeholderText").isValid();
+      if (each->property("truncated").toBool() && !isSuggestion) {
+        found.push_back(each->property("text").toString());
+      }
+    }
+    return found;
   };
 
   atLaptop.press("Settings");
@@ -713,7 +720,7 @@ TEST_CASE("nothing that is written is cut off") {
   atLaptop.takePicture("long hint");
   CHECK(QRectF{window->contentItem()->boundingRect()}.contains(
       hint->mapRectToScene(hint->boundingRect())));
-  CHECK(isWhole(*window));
+  CHECK(cutOff(*window).join(", ").toStdString() == "");
   atLaptop.press("Close settings");
 
   atLaptop.press("Control screen");
@@ -729,7 +736,7 @@ TEST_CASE("nothing that is written is cut off") {
     atBar.takePicture("warning " + QString::number(what.size()));
     CHECK(atBar.sees(what));
     CHECK(atBar.sees("End"));
-    CHECK(isWhole(*atBar.window()));
+    CHECK(cutOff(*atBar.window()).join(", ").toStdString() == "");
     CHECK(waitFor([&] {
       const auto now = atBar.window()->geometry();
       return now.bottom() == before.bottom() && now.center().x() == before.center().x();
