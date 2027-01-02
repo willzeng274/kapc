@@ -125,6 +125,24 @@ TEST_CASE(
       return log.find("move 0.500000 0.250000\npress down\n") != std::string::npos;
     }));
 
+    // The app on a phone can lead here to the phone itself, without a question.
+    const auto way = static_cast<std::uint16_t>(port + 2);
+    atLaptop.thread.tell([&](app::Node& node) {
+      node.openPort(keyOf(desk), way, {.target = 1, .what = session::kWayToPhone, .idle = 1h});
+    });
+    CHECK(waitFor([&] {
+      look();
+      std::ifstream file{folder / "log"};
+      const std::string log{std::istreambuf_iterator<char>{file}, {}};
+      return log.find("places 127.0.0.1:" + std::to_string(way) + "\n") != std::string::npos;
+    }));
+    CHECK_FALSE(atDesk.find("Laptop")->wantsPort);
+    CHECK(atDesk.find("Laptop")->openPorts.empty());
+    atLaptop.thread.tell([&](app::Node& node) {
+      node.openPort(keyOf(desk), way + 1, {.target = 1, .what = "a website", .idle = 1h});
+    });
+    CHECK(waitFor([&] { return atDesk.find("Laptop")->wantsPort.has_value(); }));
+
     // Another computer that reaches the same phone leaves it to the one that has it.
     app::Phones others{atLaptop.thread,
                        std::make_shared<attached::Devices>(std::vector<fs::path>{FAKE_PHONE}),

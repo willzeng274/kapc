@@ -8,7 +8,8 @@ mod elsewhere;
 mod hands;
 mod picture;
 
-use std::{net::IpAddr, path::Path};
+use elsewhere::Place;
+use std::path::Path;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     sync::watch::{Sender, channel},
@@ -38,7 +39,7 @@ async fn main() {
 }
 
 /// Until the input ends.
-async fn read_places(tell: Sender<Vec<IpAddr>>) {
+async fn read_places(tell: Sender<Vec<Place>>) {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(places) = line.strip_prefix("places") {

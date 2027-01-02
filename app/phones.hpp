@@ -42,6 +42,7 @@ private:
   const std::filesystem::path folder_;
   const std::uint16_t portOfOthers_;
   View view_;
+  std::vector<std::string> addresses_;
   std::map<std::string, std::unique_ptr<Phone>> phones_;
 };
 

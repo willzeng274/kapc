@@ -481,7 +481,20 @@ session::PortHost& Node::portsOf(const net::Key& key) {
 void Node::allowPorts() {
   for (const auto& [key, ports] : ports_) {
     const auto* const known = settings_.find(key);
-    ports->allow(known == nullptr || isClosed_ ? std::vector<std::uint16_t>{} : known->ports);
+    if (known == nullptr || isClosed_) {
+      ports->allow({});
+    } else {
+      auto allowed = known->ports;
+      if (const auto wanted = ports->waiting();
+          settings_.phones && wanted && wanted->what == session::kWayToPhone) {
+        waysToPhones_[key] = wanted->port;
+      }
+      if (const auto way = waysToPhones_.find(key);
+          settings_.phones && way != waysToPhones_.end()) {
+        allowed.push_back(way->second);
+      }
+      ports->allow(allowed);
+    }
     if (isClosed_) {
       ports->refuse();
     }
@@ -1795,6 +1808,10 @@ std::vector<Computer> Node::describe() {
     if (const auto ports = ports_.find(peer->key); ports != ports_.end()) {
       computer.wantsPort = ports->second->waiting();
       computer.openPorts = ports->second->open();
+      if (const auto way = waysToPhones_.find(computer.key);
+          way != waysToPhones_.end() && std::erase(computer.openPorts, way->second) > 0) {
+        computer.wayToPhone = way->second;
+      }
     }
     if (const auto doors = doors_.find(peer->key); doors != doors_.end()) {
       computer.portsThere = doors->second->ports();

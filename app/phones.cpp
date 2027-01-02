@@ -248,15 +248,20 @@ void Phones::introduce(Phone& phone) {
 }
 
 void Phones::lookAt(std::vector<std::string> addresses) {
-  if (devices_) {
-    devices_->lookAt(std::move(addresses));
-  }
+  addresses_ = std::move(addresses);
 }
 
 void Phones::look() {
   if (!devices_) {
     return;
   }
+  auto places = addresses_;
+  for (const auto& computer : view_.computers) {
+    if (computer.wayToPhone) {
+      places.push_back("127.0.0.1:" + std::to_string(*computer.wayToPhone));
+    }
+  }
+  devices_->lookAt(std::move(places));
   devices_->look(view_.settings.phones, folder_);
   const auto list = devices_->list();
   std::erase_if(phones_, [&](const auto& entry) {

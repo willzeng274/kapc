@@ -93,7 +93,8 @@ struct Computer {
   bool wantsShare{};
   std::string wantsShell{}; // The command.
   std::optional<session::PortHost::Wanted> wantsPort{};
-  std::vector<std::uint16_t> openPorts{};                         // Here, that lead there.
+  std::optional<std::uint16_t> wayToPhone{}; // A port here that leads to the phone itself.
+  std::vector<std::uint16_t> openPorts{};    // Here, that lead there.
   std::map<std::uint16_t, session::PortGuest::Port> portsThere{}; // That lead here.
   std::vector<std::string> commands{};                            // That it runs here now.
   std::optional<bool> staysAwake{};
@@ -399,6 +400,7 @@ private:
   std::map<net::Key, Use> uses_;
   std::map<net::Key, net::Time> invitations_;                    // By their secret, and until when.
   std::map<net::Key, std::unique_ptr<session::PortHost>> ports_; // Here.
+  std::map<net::Key, std::uint16_t> waysToPhones_;               // Some of those.
   std::map<net::Key, std::unique_ptr<session::PortGuest>> doors_; // There.
   std::map<net::Key, Nearby> found_;
   net::Time lookAgainAt_{net::Time::max()};

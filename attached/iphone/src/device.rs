@@ -1,6 +1,9 @@
 //! Which devices there are, and the way to one.
 
-use crate::{Problem, elsewhere, elsewhere::Known};
+use crate::{
+    Problem, elsewhere,
+    elsewhere::{Known, Place},
+};
 use idevice::{
     IdeviceService,
     core_device::CoreDeviceServiceClient,
@@ -13,7 +16,6 @@ use idevice::{
 };
 use std::{
     collections::BTreeMap,
-    net::IpAddr,
     path::Path,
     time::{Duration, Instant},
 };
@@ -163,7 +165,7 @@ pub fn is_dark(information: &plist::Dictionary) -> bool {
 struct Away {
     known: Known,
     is_there: bool,
-    asked: Option<(Instant, Vec<IpAddr>)>,
+    asked: Option<(Instant, Vec<Place>)>,
 }
 
 impl Away {
@@ -176,7 +178,7 @@ impl Away {
     }
 
     /// Where it was the last time, if it is still online there, or wherever it answers.
-    async fn look(&mut self, folder: &Path, places: &[IpAddr]) {
+    async fn look(&mut self, folder: &Path, places: &[Place]) {
         self.is_there &= self.known.place.is_some_and(|at| places.contains(&at));
         let waits = self.asked.as_ref().is_some_and(|(at, among)| {
             at.elapsed() < LOOK_ELSEWHERE_EVERY && among.as_slice() == places
@@ -206,7 +208,7 @@ fn line(id: &str, way: &str, about: &About) -> String {
 }
 
 /// The places are addresses where devices of the same person are online.
-pub async fn watch(folder: &Path, places: Receiver<Vec<IpAddr>>) -> Result<(), Problem> {
+pub async fn watch(folder: &Path, places: Receiver<Vec<Place>>) -> Result<(), Problem> {
     let mut all: BTreeMap<String, Seen> = BTreeMap::new();
     let mut away: BTreeMap<String, Away> = BTreeMap::new();
     for known in elsewhere::all(folder) {
