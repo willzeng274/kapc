@@ -113,6 +113,8 @@ Application::Application(Options options)
 
 Application::~Application() {
   qGuiApp->removeEventFilter(this);
+  // Ends with an answer if Tailscale is still being asked, and nobody is left for that.
+  tailnet_.disconnect();
   phones_.reset(); // It uses the node.
   node_.reset();   // It calls the rest of this.
 }
