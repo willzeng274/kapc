@@ -10,7 +10,9 @@ namespace attached {
 namespace {
 
 constexpr std::size_t kLength = 4;           // Bytes that say how long a picture is,
-constexpr std::size_t kHead = kLength + 1;   // and one that says whether it is whole.
+constexpr std::size_t kHead = kLength + 1;   // and one about it, as in helper.hpp.
+constexpr std::byte kWhole{1};               // As helper.hpp says.
+constexpr std::byte kH264{2};                // The same.
 constexpr std::size_t kLargest = 64'000'000; // Nothing makes larger ones.
 constexpr int kLargestSide = 16'384;         // No screen is larger.
 constexpr int kLargestScale = 8;             // Phones have 2 or 3.
@@ -94,8 +96,9 @@ bool PictureReader::read(const std::span<const std::byte> part,
       break;
     }
     const auto start = bytes_.begin() + static_cast<std::ptrdiff_t>(at + kHead);
-    onFrame({.codec = video::Codec::hevc,
-             .whole = bytes_[at + kLength] != std::byte{0},
+    const auto about = bytes_[at + kLength];
+    onFrame({.codec = (about & kH264) != std::byte{} ? video::Codec::h264 : video::Codec::hevc,
+             .whole = (about & kWhole) != std::byte{},
              .bytes = {start, start + length}});
     at += kHead + length;
   }

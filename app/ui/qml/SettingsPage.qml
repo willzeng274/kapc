@@ -100,9 +100,9 @@ Flickable {
                 onAsked: on => page.preferences.virtualScreen = on
             }
             ToggleRow {
-                visible: Qt.platform.os === "osx"
-                text: qsTr("Share connected iPhones")
-                hint: qsTr("Each iPhone or iPad that trusts this Mac becomes a device of its own, for everyone who may use this Mac without asking")
+                visible: Qt.platform.os !== "windows"
+                text: qsTr("Share connected phones")
+                hint: qsTr("Each phone or tablet that trusts this computer becomes a device of its own, for everyone who may use this computer without asking")
                 on: page.preferences.phones
                 onAsked: on => page.preferences.phones = on
             }

@@ -11,6 +11,12 @@ if(APPLE)
   if(KAPC_IPHONE_HELPER)
     install(PROGRAMS "${KAPC_IPHONE_HELPER}" DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
   endif()
+  install(TARGETS kapc-android RUNTIME DESTINATION kapc.app/Contents/Helpers COMPONENT kapc)
+  install(
+    FILES "${KAPC_ANDROID_SERVER}" "${KAPC_ANDROID_SERVER}-license.txt"
+    DESTINATION kapc.app/Contents/Resources
+    COMPONENT kapc
+  )
   include(Sparkle)
   # The services are for programs in a sandbox, which kapc is not.
   install(
@@ -62,6 +68,12 @@ elseif(WIN32)
   set(CPACK_GENERATOR ZIP)
 else()
   install(TARGETS kapc kaplet kapc-agent RUNTIME DESTINATION bin COMPONENT kapc)
+  install(TARGETS kapc-android RUNTIME DESTINATION lib/kapc COMPONENT kapc)
+  install(
+    FILES "${KAPC_ANDROID_SERVER}" "${KAPC_ANDROID_SERVER}-license.txt"
+    DESTINATION lib/kapc
+    COMPONENT kapc
+  )
   install(FILES app/package/kapc.desktop DESTINATION share/applications COMPONENT kapc)
   install(FILES app/package/kapc.png DESTINATION share/icons/hicolor/256x256/apps COMPONENT kapc)
   # Gets new versions without asking anyone for a password. It only takes what we signed.

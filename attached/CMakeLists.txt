@@ -9,6 +9,11 @@ endif()
 target_include_directories(attached PUBLIC include PRIVATE .)
 target_link_libraries(attached PUBLIC input video PRIVATE Threads::Threads journal warnings)
 
+if(NOT WIN32 AND NOT IOS)
+  add_subdirectory(android)
+  set(KAPC_ANDROID_SERVER "${KAPC_ANDROID_SERVER}" PARENT_SCOPE)
+endif()
+
 # The libraries that know Apple's protocols are in Rust.
 if(APPLE)
   find_program(CARGO cargo)

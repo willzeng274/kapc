@@ -17,10 +17,12 @@ namespace attached {
 //   an identifier, "cable", "wifi" or "elsewhere", the width and height in pixels, how many pixels
 //   are one unit of its apps, its system with the version, and its name.
 // It reads one command.
-//   places ADDRESS...   Where devices of the same person are online, for example in a VPN.
+//   places ADDRESS...   Where devices of the same person are online, for example in a VPN. One
+//                       with a port is the way to all ports of a device, as kWayToPhone says.
 //
 // "HELPER use IDENTIFIER FOLDER" writes the pictures of one device, each as
-//   its length (32 bits, little endian), 1 if it does not need an earlier one or 0, and H.265.
+//   its length (32 bits, little endian), a byte about it, and then the video. That byte is 1 if
+//   the picture does not need an earlier one, and 2 more if it is H.264 and not H.265.
 // It reads one command on each line. Places are from 0 to 1, from the top left.
 //   show on|off         Whether pictures are wanted.
 //   whole               The next one must not need an earlier one.

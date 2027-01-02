@@ -138,6 +138,7 @@ TEST_CASE(
     }));
     CHECK_FALSE(atDesk.find("Laptop")->wantsPort);
     CHECK(atDesk.find("Laptop")->openPorts.empty());
+    CHECK(waitFor([&] { return atDesk.find("Laptop")->kind == app::Kind::remote; }));
     atLaptop.thread.tell([&](app::Node& node) {
       node.openPort(keyOf(desk), way + 1, {.target = 1, .what = "a website", .idle = 1h});
     });

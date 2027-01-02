@@ -178,19 +178,25 @@ std::unique_ptr<Helper> startHelper(const std::filesystem::path& program,
 }
 
 std::vector<std::filesystem::path> helpers() {
+  std::filesystem::path folder;
+  std::error_code ignored;
 #ifdef __APPLE__
   std::array<char, PATH_MAX> own{};
   auto size = static_cast<std::uint32_t>(own.size());
   if (_NSGetExecutablePath(own.data(), &size) == 0) {
-    auto iphone =
-        std::filesystem::path{own.data()}.parent_path().parent_path() / "Helpers" / "kapc-iphone";
-    std::error_code ignored;
-    if (std::filesystem::exists(iphone, ignored)) {
-      return {std::move(iphone)};
+    folder = std::filesystem::path{own.data()}.parent_path().parent_path() / "Helpers";
+  }
+#else
+  folder = std::filesystem::read_symlink("/proc/self/exe", ignored).parent_path().parent_path() /
+           "lib/kapc";
+#endif
+  std::vector<std::filesystem::path> all;
+  for (const auto* const name : {"kapc-iphone", "kapc-android"}) {
+    if (std::filesystem::exists(folder / name, ignored)) {
+      all.push_back(folder / name);
     }
   }
-#endif
-  return {};
+  return all;
 }
 
 } // namespace attached

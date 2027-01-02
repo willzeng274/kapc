@@ -16,17 +16,28 @@ A Mac can share the iPhones and iPads that it reaches. Each is then a device of 
 
 1. Connect the phone to the Mac with a cable, and tap **Trust** on it.
 2. Turn on **Settings > Privacy & Security > Developer Mode** there, and open Xcode once with the phone connected. It needs iOS 27, and an Xcode that knows the phone.
-3. Turn on **Share connected iPhones** in the settings of kapc on the Mac.
+3. Turn on **Share connected phones** in the settings of kapc on the Mac.
 
 It works without a cable on the same Wi-Fi once wireless debugging is on, and takes the cable when there is one, which is faster. If two Macs reach the same phone, the one with the cable shares it. iOS shows that its screen is shared. A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
 
 You can be anywhere, because the Mac passes the phone on by the same ways as its own screen, over the local network, a VPN, a direct way or the relay.
 
-The phone can be somewhere else too, if it and the Mac both run [Tailscale](https://tailscale.com) with the same account. It has to be connected to the Mac once before, with **Share connected iPhones** on. kapc then finds it by itself, and only asks phones of that account.
+The phone can be somewhere else too. It has to be connected to the Mac once before, with **Share connected phones** on, and then there are two ways. Either it and the Mac both run [Tailscale](https://tailscale.com) with the same account. Or an app on it that has the engine of kapc opens a small VPN, which leads only computers that it knows to the phone, directly or through the relay. iOS allows one VPN at a time. kapc finds the phone by itself.
 
 [iphone-use](https://github.com/willzeng274/iphone-use) controls an iPhone without kapc, from a small window on the Mac, by voice, or through tools that are made for agents. kapc reaches the phone in the same way, through the developer services of iOS.
 
-For each kind of device there is a helper, a small program that kapc talks to over its pipes. [`helper.hpp`](../attached/helper.hpp) says how, so that there can be one for Android.
+For each kind of device there is a helper, a small program that kapc talks to over its pipes. [`helper.hpp`](../attached/helper.hpp) says how.
+
+## Android
+
+A Mac or a Linux computer shares Android phones and tablets in the same way.
+
+1. Install Google's [platform tools](https://developer.android.com/tools/releases/platform-tools) on the computer, for example with `brew install android-platform-tools` or `apt install adb`.
+2. On the phone, tap **Settings > About phone > Build number** seven times, and turn on **USB debugging** in the new **Developer options**.
+3. Connect it with a cable, and allow the computer on the phone.
+4. Turn on **Share connected phones** in the settings of kapc.
+
+For Wi-Fi, turn on **Wireless debugging** there too, and pair once with `adb pair`. The screen and the touches go through the server of [scrcpy](https://github.com/Genymobile/scrcpy), which runs only while someone uses the phone and installs nothing. The keyboard is one that is plugged in, and letters that it does not have are pasted, which replaces what was copied on the phone. Escape goes back.
 
 ## Windows
 

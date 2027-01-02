@@ -49,7 +49,7 @@ TEST_CASE("pictures come out whole, however they are cut") {
   constexpr auto kAll = "\x03\0\0\0\x01"
                         "abc"
                         "\0\0\0\0\0"
-                        "\x01\0\0\0\0"
+                        "\x01\0\0\0\x02"
                         "d"sv;
   for (std::size_t size = 1; size <= kAll.size(); ++size) {
     attached::PictureReader reader;
@@ -63,6 +63,8 @@ TEST_CASE("pictures come out whole, however they are cut") {
     CHECK(frames[0].bytes.size() == 3);
     CHECK(frames[1].bytes.empty());
     CHECK_FALSE(frames[2].whole);
+    CHECK(frames[0].codec == video::Codec::hevc);
+    CHECK(frames[2].codec == video::Codec::h264);
     CHECK(frames[2].bytes == std::vector{std::byte{'d'}});
   }
   attached::PictureReader reader;
