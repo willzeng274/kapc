@@ -257,9 +257,9 @@ void use(const std::string& id, const std::filesystem::path& file) {
   }}.detach();
 
   constexpr std::uint64_t kSession = 1ULL << 63; // See Streamer.java of scrcpy.
-  constexpr std::uint64_t kSetup = 1ULL << 62; // The same.
-  constexpr std::uint64_t kWhole = 1ULL << 61; // The same.
-  constexpr std::size_t kHead = 12; // The flags and a length.
+  constexpr std::uint64_t kSetup = 1ULL << 62;   // The same.
+  constexpr std::uint64_t kWhole = 1ULL << 61;   // The same.
+  constexpr std::size_t kHead = 12;              // The flags and a length.
   auto& video = server.video();
   static_cast<void>(video.readText(4)); // The codec, which we chose.
   std::vector<std::byte> setup;

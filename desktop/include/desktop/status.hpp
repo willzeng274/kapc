@@ -14,7 +14,8 @@ struct Status {
   bool followsSwipes{}; // Those of a trackpad that a program makes.
   // For a phone that a computer shares. Says which one it is, and nothing else about it.
   std::string phone{};
-  bool byCable{}; // How that computer reaches it.
+  bool byCable{};  // How that computer reaches it.
+  bool isItself{}; // No computer is between, because an app on it does this.
   bool operator==(const Status&) const = default;
 };
 [[nodiscard]] Status currentStatus();

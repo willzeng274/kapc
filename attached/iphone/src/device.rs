@@ -2,7 +2,7 @@
 
 use crate::{
     Problem, elsewhere,
-    elsewhere::{Known, Place},
+    elsewhere::{App, Known, Place},
 };
 use idevice::{
     IdeviceService,
@@ -105,6 +105,20 @@ async fn remember(
     elsewhere::meet(&provider, &device.udid, about)
         .await?
         .save(folder)
+}
+
+/// An app on it with kapc's engine can do all this by itself, with a key of its own.
+pub async fn free(id: &str) -> Result<(), Problem> {
+    let (devices, address) = devices().await?;
+    let Some(device) = best(&devices, id) else {
+        return Ok(());
+    };
+    let provider = device.to_provider(address.clone(), LABEL);
+    let Some(app) = App::missing_key(&provider).await? else {
+        return Ok(());
+    };
+    let about = ask(device, address).await?;
+    app.give(elsewhere::meet(&provider, id, about).await?).await
 }
 
 async fn reach(provider: &dyn IdeviceProvider) -> Result<Open, Problem> {

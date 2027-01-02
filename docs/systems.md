@@ -12,17 +12,17 @@ The settings of kapc show what the system still has to allow. macOS asks again a
 
 ## iPhones
 
-A Mac can share the iPhones and iPads that it reaches. Each is then a device of its own in kapc, for everyone who may use that Mac without asking, and from wherever they can reach the Mac. The mouse is a finger, the wheel scrolls, and the keyboard is one that is plugged in. The bar has buttons for the home screen and for what is open, which are also Command and H, and Command and Tab. Nothing is installed on the phone.
+An iPhone or iPad that trusts your Mac shows up in kapc by itself. The mouse is a finger, the wheel scrolls, and the keyboard is one that is plugged in. The bar has buttons for the home screen and for what is open, which are also Command and H, and Command and Tab. iOS shows that the screen is shared.
 
 1. Connect the phone to the Mac with a cable, and tap **Trust** on it.
 2. Turn on **Settings > Privacy & Security > Developer Mode** there, and open Xcode once with the phone connected. It needs iOS 27, and an Xcode that knows the phone.
-3. The phone shows up in kapc by itself. Press **Control screen**.
+3. Press **Control screen** next to it in kapc.
 
-It works without a cable on the same Wi-Fi once wireless debugging is on, and takes the cable when there is one, which is faster. If two Macs reach the same phone, the one with the cable shares it. iOS shows that its screen is shared. A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
+It also works on the same Wi-Fi once wireless debugging is on. Devices that may use the Mac without asking can use the phone too, from wherever they are. If two Macs reach the same phone, the one with the cable goes first.
 
-You can be anywhere, because the Mac passes the phone on by the same ways as its own screen, over the local network, a VPN, a direct way or the relay.
+**Without a computer next to it**, the phone needs an app with the engine of kapc, such as Kap. The Mac gives that app a key the first time someone controls the phone from there. From then on the app controls the phone through a small VPN, and the phone is a device like any other. iOS allows one VPN at a time. A Mac that used the phone once also finds it through [Tailscale](https://tailscale.com), if both have the same account.
 
-The phone can be somewhere else too. Someone has to have used it once from that Mac while it was connected, and then there are two ways. Either it and the Mac both run [Tailscale](https://tailscale.com) with the same account. Or an app on it that has the engine of kapc opens a small VPN, which leads only computers that it knows to the phone, directly or through the relay. iOS allows one VPN at a time. kapc finds the phone by itself.
+A phone that is locked has to be unlocked with its passcode, and one that is turned sideways is still shown upright. Writing only knows the letters of a US keyboard.
 
 [iphone-use](https://github.com/willzeng274/iphone-use) controls an iPhone without kapc, from a small window on the Mac, by voice, or through tools that are made for agents. kapc reaches the phone in the same way, through the developer services of iOS.
 

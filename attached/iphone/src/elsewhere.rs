@@ -11,6 +11,8 @@ use crate::{
 };
 use idevice::{
     IdeviceService,
+    afc::{AfcClient, opcode::AfcFopenMode},
+    house_arrest::HouseArrestClient,
     provider::{IdeviceProvider, RsdProvider},
     remote_pairing::{
         RemotePairingClient, RemotePairingLockdownService, RpPairingFile, RpPairingSocket,
@@ -113,7 +115,7 @@ impl Known {
         })
     }
 
-    pub fn save(&self, folder: &Path) -> Result<(), Problem> {
+    fn to_plist(&self) -> Dictionary {
         let mut all = Dictionary::new();
         all.insert("name".into(), self.about.name.clone().into());
         all.insert("system".into(), self.about.system.clone().into());
@@ -124,7 +126,12 @@ impl Known {
         if let Some(place) = self.place {
             all.insert("place".into(), place.to_string().into());
         }
+        all
+    }
+
+    pub fn save(&self, folder: &Path) -> Result<(), Problem> {
         let path = file(folder, &self.id);
+        let all = self.to_plist();
         let parent = path.parent().ok_or("It has no folder.")?;
         fs::DirBuilder::new()
             .recursive(true)
@@ -171,6 +178,38 @@ pub async fn meet(
         place: None,
         pairing,
     })
+}
+
+/// The one that comes with Kap. Others that have the engine can be added here.
+const APP: &str = "run.awz.kap";
+/// Where it looks for a key, and says that it has one.
+const SETUP: &str = "Library/Application Support/setup";
+
+pub struct App(AfcClient);
+
+impl App {
+    /// Nothing if it has one, or is not there.
+    pub async fn missing_key(provider: &dyn IdeviceProvider) -> Result<Option<Self>, Problem> {
+        let house = HouseArrestClient::connect(provider).await?;
+        let Ok(mut files) = house.vend_container(APP).await else {
+            return Ok(None);
+        };
+        let there = files.list_dir(SETUP).await.unwrap_or_default();
+        Ok((!there.iter().any(|each| each == "ready")).then_some(Self(files)))
+    }
+
+    pub async fn give(mut self, known: Known) -> Result<(), Problem> {
+        let mut text = Vec::new();
+        plist::to_writer_xml(&mut text, &known.to_plist())?;
+        let folder = format!("{SETUP}/{}", known.id);
+        _ = self.0.remove_all(&folder).await; // From the last time, if nobody took it.
+        self.0.mk_dir(&folder).await?;
+        let path = format!("{folder}/elsewhere.plist");
+        let mut file = self.0.open(path, AfcFopenMode::WrOnly).await?;
+        file.write_entire(&text).await?;
+        file.close().await?;
+        Ok(())
+    }
 }
 
 type Client = RemotePairingClient<RpPairingSocket<TcpStream>>;

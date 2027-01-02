@@ -195,6 +195,9 @@ bool Phones::isSharedElsewhere(const attached::Device& device) const {
         (own != phones_.end() && own->second->key == other.key)) {
       return false;
     }
+    if (other.about->status.isItself) { // It needs nobody.
+      return true;
+    }
     const bool isWired = other.about->status.byCable;
     // Both decide the same. Without a difference, the one that is there already goes on.
     return isWired != device.byCable

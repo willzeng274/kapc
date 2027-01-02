@@ -109,8 +109,15 @@ async fn use_one(id: &str, folder: &Path, lines: Lines, output: File) -> Result<
     let mut open = device::open(id, folder).await?;
     let hands = hands::Hands::connect(&mut open).await?;
     let (ask, asked) = channel(picture::Wanted::default());
+    let free = async {
+        if let Err(problem) = device::free(id).await {
+            eprintln!("{id}, for itself: {problem}");
+        }
+        std::future::pending().await // The others go on.
+    };
     // An answer about a touch takes as long as some pictures, so neither waits for the other.
     tokio::select! {
+        () = free => Ok(()),
         result = hands.work(lines, ask) => result,
         result = picture::show(open, asked, output) => result,
     }

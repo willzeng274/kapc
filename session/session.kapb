@@ -434,6 +434,7 @@ message Report = 68 {
   # Of a phone that is connected to the computer that answers for it.
   added phone: string<64>  # The same from every computer that can reach it.
   added by_cable: bool
+  added itself: bool       # A phone that no computer shares.
 }
 
 # ---- commands ----
