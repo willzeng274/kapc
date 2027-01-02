@@ -71,8 +71,15 @@ pub unsafe extern "C" fn kapc_iphone_run(
             OwnedFd::from_raw_fd(output),
         )
     };
-    if let Err(problem) = run(&words, input.into(), output.into()) {
-        eprintln!("{problem}");
+    // As much as a program has on a Mac. Other threads in an app have less than this needs.
+    const STACK: usize = 8 << 20;
+    let work = move || {
+        if let Err(problem) = run(&words, input.into(), output.into()) {
+            eprintln!("{problem}");
+        }
+    };
+    if let Ok(thread) = std::thread::Builder::new().stack_size(STACK).spawn(work) {
+        _ = thread.join();
     }
 }
 

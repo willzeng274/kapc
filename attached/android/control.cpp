@@ -175,7 +175,7 @@ Bytes Control::letGo() {
 }
 
 Bytes Control::keys() const {
-  constexpr std::uint16_t kLength = 2 + kKeysAtOnce;
+  constexpr std::uint16_t kLength = 2 + kKeysAtOnce; // The modifiers, and a byte that is empty.
   std::uint8_t modifiers{};
   Bytes pressed;
   for (const auto key : held_) {
